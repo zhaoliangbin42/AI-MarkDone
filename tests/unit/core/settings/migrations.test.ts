@@ -253,6 +253,7 @@ describe('settings migrations', () => {
             promptLabelMode: 'head',
             hideOfficialNavigation: false,
             rightInsetPx: 40,
+            previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
         });
@@ -271,6 +272,7 @@ describe('settings migrations', () => {
             promptLabelMode: 'headTail',
             hideOfficialNavigation: true,
             rightInsetPx: 0,
+            previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
         });
@@ -512,4 +514,12 @@ it('uses the agreed defaults while preserving explicit choices and retiring anno
     expect(stored.chatgptDirectory).toMatchObject({ enabled: false, previewAssistant: false });
     expect(stored.formula.assetActions.copyPng).toBe(false);
     expect(stored.formula.composerAssetActions?.copySvg).toBe(true);
+});
+
+it('normalizes directory preview font size independently of existing preferences', () => {
+    const read = (value: unknown) => loadAndNormalize({ version: 6, chatgptDirectory: { previewFontSizePx: value } } as any).chatgptDirectory.previewFontSizePx;
+    expect(read(undefined)).toBe(13); expect(read('bad')).toBe(13);
+    expect(read(0)).toBe(10); expect(read(17.6)).toBe(18); expect(read(999)).toBe(24);
+    expect(read(20)).toBe(20);
+    expect(loadAndNormalize({ version: 6, chatgptDirectory: { previewFontScale: 140 } } as any).chatgptDirectory.previewFontSizePx).toBe(18);
 });

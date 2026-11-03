@@ -935,6 +935,10 @@ describe('ChatGPTDirectoryController', () => {
         rail.setPreviewMaxChars(200);
         document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!.querySelector('.rail__item')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
         const preview = document.getElementById('aimd-chatgpt-directory-preview')!;
+        controller.setPreviewFontSizePx(18);
+        expect(preview.style.getPropertyValue('--_directory-preview-font-size-px')).toBe('18px');
+        controller.setPreviewFontSizePx(5);
+        expect(preview.style.getPropertyValue('--_directory-preview-font-size-px')).toBe('10px');
         expect(preview.textContent).not.toContain('onerror');
         controller.setPreviewAssistant(true);
         expect(preview.textContent).toContain('Question remains visible');

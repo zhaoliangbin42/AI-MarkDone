@@ -1598,6 +1598,9 @@
         "message": "Increase this if the message directory overlaps the page scrollbar.",
         "description": "Message for chatgptDirectoryRightInsetDesc"
     },
+    "chatgptDirectoryPreviewFontSizePxLabel": {"message": "Directory preview text size"},
+    "settingsPreferenceChatgptDirectoryPreviewFontSizePx": {"message": "Directory preview text size"},
+    "chatgptDirectoryPreviewFontSizePxDesc": {"message": "Adjust the text size in the page directory hover preview without changing directory labels or other surfaces."},
     "chatgptDirectoryPreviewMaxCharsLabel": {
         "message": "Directory preview length",
         "description": "Message for chatgptDirectoryPreviewMaxCharsLabel"

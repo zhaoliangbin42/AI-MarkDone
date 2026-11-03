@@ -69,6 +69,7 @@ export const PORTABLE_SETTINGS_FIELDS: Readonly<Record<string, FieldRule>> = Obj
     'chatgptDirectory.promptLabelMode': choice('head', 'headTail'),
     'chatgptDirectory.hideOfficialNavigation': bool, 'chatgptDirectory.rightInsetPx': number(0, 40, 4),
     'chatgptDirectory.previewAssistant': bool,
+    'chatgptDirectory.previewFontSizePx': number(10, 24, 1),
     'chatgptDirectory.previewMaxChars': number(200, 2000, 200),
     'chatgptBehavior.restorePositionAfterSend': bool,
     'chatgptBehavior.atomicMarkdownCopyShortcut': choice('none', 'mod-c', 'mod-shift-c'),
@@ -177,6 +178,14 @@ export function parseSettingsFile(text: string, currentAppVersion?: string): {
             if (key === '__proto__' || key === 'prototype' || key === 'constructor')
                 throw new Error('SETTINGS_FILE_INVALID');
             const path = prefix ? `${prefix}.${key}` : key;
+            if (path === 'chatgptDirectory.previewFontScale') {
+                if (!valid(rawValue, number(80, 150, 10))) throw new Error('SETTINGS_FILE_INVALID');
+                if (!Object.prototype.hasOwnProperty.call(record, 'previewFontSizePx')) {
+                    writePath(settings, 'chatgptDirectory.previewFontSizePx', Math.round(13 * Number(rawValue) / 100));
+                    count += 1;
+                }
+                continue;
+            }
             const value = normalizeLegacyPageWidth(path, rawValue);
             const rule = Object.prototype.hasOwnProperty.call(PORTABLE_SETTINGS_FIELDS, path) ? PORTABLE_SETTINGS_FIELDS[path] : undefined;
             if (rule) {

@@ -20,7 +20,7 @@ import {
     type ChatGPTDirectoryMode,
     type ChatGPTDirectoryPromptLabelMode,
 } from '../../../core/settings/types';
-import { normalizeChatGPTDirectoryPreviewMaxChars } from '../../../core/settings/migrations';
+import { normalizeChatGPTDirectoryPreviewMaxChars, normalizeChatGPTDirectoryPreviewFontSizePx } from '../../../core/settings/migrations';
 import { MessageToolbar, type MessageToolbarAction } from '../MessageToolbar';
 import { TooltipDelegate } from '../../../utils/tooltip';
 
@@ -317,6 +317,12 @@ export class ChatGPTDirectoryRail {
 
     setPreviewAssistant(value: boolean): void {
         this.previewAssistant = Boolean(value);
+        this.renderPreview();
+    }
+
+    setPreviewFontSizePx(value: number): void {
+        const size = normalizeChatGPTDirectoryPreviewFontSizePx(value);
+        this.previewEl.style.setProperty('--_directory-preview-font-size-px', `${size}px`);
         this.renderPreview();
     }
 
@@ -861,7 +867,7 @@ export class ChatGPTDirectoryRail {
 }
 .aimd-chatgpt-directory-preview__body {
   color: var(--aimd-text-primary);
-  font-size: var(--aimd-font-size-sm);
+  font-size: var(--_directory-preview-font-size-px, var(--aimd-font-size-sm));
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

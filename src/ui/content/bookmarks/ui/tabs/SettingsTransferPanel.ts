@@ -368,6 +368,7 @@ const PREFERENCE_LABELS: Record<string, string> = {
     "chatgptDirectory.hideOfficialNavigation": "settingsPreferenceChatgptDirectoryHideOfficialNavigation",
     "chatgptDirectory.rightInsetPx": "settingsPreferenceChatgptDirectoryRightInsetPx",
     "chatgptDirectory.previewAssistant": "chatgptDirectoryPreviewAssistantLabel",
+    "chatgptDirectory.previewFontSizePx": "settingsPreferenceChatgptDirectoryPreviewFontSizePx",
     "chatgptDirectory.previewMaxChars": "settingsPreferenceChatgptDirectoryPreviewMaxChars",
     "chatgptBehavior.restorePositionAfterSend": "settingsPreferenceChatgptBehaviorRestorePositionAfterSend",
     "chatgptBehavior.atomicMarkdownCopyShortcut": "settingsPreferenceChatgptBehaviorAtomicMarkdownCopyShortcut",

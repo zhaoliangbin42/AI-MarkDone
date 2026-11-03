@@ -615,6 +615,7 @@ if (adapter) {
         };
         chatGptDirectory.setDisplayMode(next.mode === 'expanded' ? 'expanded' : 'preview');
         chatGptDirectory.setPromptLabelMode(next.promptLabelMode === 'headTail' ? 'headTail' : 'head');
+        chatGptDirectory.setPreviewFontSizePx?.(next.previewFontSizePx);
         chatGptDirectory.setPreviewMaxChars?.(next.previewMaxChars);
         chatGptDirectory.setPreviewAssistant?.(next.previewAssistant);
         chatGptDirectory.setRightInsetPx(next.rightInsetPx);

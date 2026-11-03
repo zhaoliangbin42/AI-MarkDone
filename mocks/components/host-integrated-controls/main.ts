@@ -159,6 +159,7 @@ function mountDirectory(): void {
     directory.setActivePosition(3, { follow: false });
     directory.setDisplayMode(directoryFixtureParams.get('directoryMode') === 'expanded' ? 'expanded' : 'preview');
     directory.setPreviewAssistant(directoryFixtureParams.get('replies') === '1');
+    directory.setPreviewFontSizePx(Number(directoryFixtureParams.get('previewFontSizePx') ?? 13));
     document.body.appendChild(directory.getElement());
 }
 

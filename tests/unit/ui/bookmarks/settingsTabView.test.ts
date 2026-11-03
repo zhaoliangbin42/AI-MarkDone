@@ -255,6 +255,12 @@ describe('SettingsTabView', () => {
         const mode = root.querySelector<HTMLElement>('[data-role="settings-chatgpt-directory-mode"]')!;
         const promptLabelMode = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-prompt-label-mode"]')!;
         const rightInset = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-right-inset"]')!;
+        const previewFontSizePx = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-preview-font-size-px"]')!;
+        expect(previewFontSizePx.value).toBe('13');
+        expect(previewFontSizePx.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectory');
+        previewFontSizePx.value = '18';
+        previewFontSizePx.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(onSetChatGptDirectorySettings).toHaveBeenCalledWith({ previewFontSizePx: 18 });
         const previewMaxChars = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-preview-max-chars"]')!;
 
         expect(root.querySelector('[data-role="settings-chatgpt-directory-retired-notice"]')).toBeNull();

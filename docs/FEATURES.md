@@ -535,3 +535,11 @@ Message time prefers passive host-cache reply metadata. When absent, the driver
 may use one official separator time within the exact matched `data-turn-key`,
 with an explicit Prompt label. It never borrows time from preceding turns or
 parses relative display strings. Missing/invalid/ambiguous time stays hidden.
+
+### Directory preview text size
+
+`chatgptDirectory.previewFontSizePx` adjusts hover-preview body text from 10px to
+24px in 1px steps, defaulting to 13px. It is
+saved and included in portable settings, without changing rail labels or the
+underlying message. A missing value uses the default-theme 13px; previously
+stored development percentages convert using that 13px baseline.

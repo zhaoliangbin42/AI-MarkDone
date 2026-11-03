@@ -2,7 +2,7 @@ import type { Theme } from '../../../core/types/theme';
 import type { SiteAdapter } from '../../../drivers/content/adapters/base';
 import type { ChatGPTConversationRound } from '../../../drivers/content/chatgpt/types';
 import type { ChatGPTDirectoryMode, ChatGPTDirectoryPromptLabelMode } from '../../../core/settings/types';
-import { DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS } from '../../../core/settings/types';
+import { DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX, DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS } from '../../../core/settings/types';
 import {
     ChatGPTDirectoryRail,
     type ChatGPTDirectoryPreviewActionsFactory,
@@ -61,6 +61,7 @@ export class ChatGPTDirectoryController {
     private displayMode: ChatGPTDirectoryMode = 'preview';
     private promptLabelMode: ChatGPTDirectoryPromptLabelMode = 'head';
     private previewAssistant = false;
+    private previewFontSizePx = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX;
     private previewMaxChars = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS;
     private previewActionsFactory: ChatGPTDirectoryPreviewActionsFactory | null = null;
     private navigationControls: { previous: HTMLButtonElement; next: HTMLButtonElement } | null = null;
@@ -186,6 +187,11 @@ export class ChatGPTDirectoryController {
         this.rail?.setPreviewAssistant(value);
     }
 
+    setPreviewFontSizePx(value: number): void {
+        this.previewFontSizePx = value;
+        this.rail?.setPreviewFontSizePx(value);
+    }
+
     setPreviewMaxChars(value: number): void {
         this.previewMaxChars = value;
         this.rail?.setPreviewMaxChars(value);
@@ -221,6 +227,7 @@ export class ChatGPTDirectoryController {
         this.renderedContentToken = null;
         this.rail.setDisplayMode(this.displayMode);
         this.rail.setPromptLabelMode(this.promptLabelMode);
+        this.rail.setPreviewFontSizePx(this.previewFontSizePx);
         this.rail.setPreviewMaxChars(this.previewMaxChars);
         this.rail.setPreviewAssistant(this.previewAssistant);
         this.rail.setPreviewActionsFactory(this.previewActionsFactory);

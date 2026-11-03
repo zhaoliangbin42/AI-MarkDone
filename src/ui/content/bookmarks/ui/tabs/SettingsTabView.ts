@@ -9,6 +9,9 @@ import { SettingsTransferPanel, type SettingsTransferActions } from './SettingsT
 import { SettingsCatalog, type SettingsCategoryId } from './SettingsCatalog';
 import type { AppSettings } from '../../../../../core/settings/types';
 import {
+    CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP,
+    MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
+    MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
     CHATGPT_DIRECTORY_RIGHT_INSET_STEP_PX,
     CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS_STEP,
     CHATGPT_NAVIGATION_SEEK_STEP_PX_STEP,
@@ -32,6 +35,7 @@ import {
 import {
     normalizeChatGPTAtomicMarkdownCopyShortcut,
     normalizeChatGPTDirectoryRightInsetPx,
+    normalizeChatGPTDirectoryPreviewFontSizePx,
     normalizeChatGPTDirectoryPreviewMaxChars,
     normalizeChatGPTDirectorySettings,
     normalizeChatGPTNavigationSeekStepPx,
@@ -187,6 +191,7 @@ type Refs = {
         mode: SelectRef;
         promptLabelMode: HTMLInputElement;
         rightInset: SliderFieldRef;
+        previewFontSizePx: SliderFieldRef;
         previewMaxChars: SliderFieldRef;
         previewAssistant: HTMLInputElement;
     };
@@ -342,6 +347,16 @@ export class SettingsTabView {
         );
         const chatGptDirectoryPreviewAssistant = this.createToggle(
             chatGptDirectoryGroup.body, t('chatgptDirectoryPreviewAssistantLabel'), t('chatgptDirectoryPreviewAssistantDesc'),
+        );
+        const chatGptDirectoryPreviewFontSizePx = this.createSliderRow(
+            chatGptDirectoryGroup.body,
+            t('chatgptDirectoryPreviewFontSizePxLabel'),
+            t('chatgptDirectoryPreviewFontSizePxDesc'),
+            MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
+            MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
+            CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP,
+            'settings-chatgpt-directory-preview-font-size-px-value',
+            (value) => `${value}px`,
         );
         const chatGptDirectoryPreviewMaxChars = this.createSliderRow(
             chatGptDirectoryGroup.body,
@@ -637,6 +652,7 @@ export class SettingsTabView {
                 mode: chatGptDirectoryMode,
                 promptLabelMode: chatGptDirectoryPromptLabelMode.input,
                 rightInset: chatGptDirectoryRightInset,
+                previewFontSizePx: chatGptDirectoryPreviewFontSizePx,
                 previewMaxChars: chatGptDirectoryPreviewMaxChars,
                 previewAssistant: chatGptDirectoryPreviewAssistant.input,
             },
@@ -683,6 +699,7 @@ export class SettingsTabView {
         this.refs.chatgptDirectory.promptLabelMode.dataset.role = 'settings-chatgpt-directory-prompt-label-mode';
         this.refs.chatgptDirectory.rightInset.input.dataset.role = 'settings-chatgpt-directory-right-inset';
         this.refs.chatgptDirectory.previewAssistant.dataset.role = 'settings-chatgpt-directory-preview-assistant';
+        this.refs.chatgptDirectory.previewFontSizePx.input.dataset.role = 'settings-chatgpt-directory-preview-font-size-px';
         this.refs.chatgptDirectory.previewMaxChars.input.dataset.role = 'settings-chatgpt-directory-preview-max-chars';
         this.refs.reader.defaultOpenMode.trigger.dataset.role = 'settings-reader-default-open-mode';
         this.refs.reader.renderCode.dataset.role = 'settings-render-code-reader';
@@ -790,7 +807,7 @@ export class SettingsTabView {
         const staging = document.createElement('div');
         const r = this.refs;
         add('appearance', r.advanced.fontSize!.root, this.root.querySelector<HTMLElement>('.settings-color-row')!, r.language.root, r.chatgptDirectory.pageWidthScale.root);
-        add('reading', r.chatgptDirectory.enabled, r.chatgptDirectory.mode.root, r.chatgptDirectory.promptLabelMode, r.chatgptDirectory.rightInset.root, r.chatgptDirectory.previewMaxChars.root, r.chatgptDirectory.previewAssistant, r.chatgptDirectory.restorePositionAfterSend);
+        add('reading', r.chatgptDirectory.enabled, r.chatgptDirectory.mode.root, r.chatgptDirectory.promptLabelMode, r.chatgptDirectory.rightInset.root, r.chatgptDirectory.previewMaxChars.root, r.chatgptDirectory.previewFontSizePx.root, r.chatgptDirectory.previewAssistant, r.chatgptDirectory.restorePositionAfterSend);
         const contentCleanup = this.createActionRow(staging, t('settingsContentCleanupTitle'), t('settingsContentCleanupDesc'), 'settings-content-cleanup');
         contentCleanup.button.addEventListener('click', () => this.openContentCleanupSettings());
         add('reading', contentCleanup.root);
@@ -1329,6 +1346,15 @@ export class SettingsTabView {
             this.settings.chatgptDirectory.previewAssistant = previewAssistant;
             void this.actions.setChatGptDirectorySettings?.({ previewAssistant });
         });
+        this.refs.chatgptDirectory.previewFontSizePx.input.addEventListener('input', () => {
+            this.syncSliderValue(this.refs.chatgptDirectory.previewFontSizePx);
+        });
+        this.refs.chatgptDirectory.previewFontSizePx.input.addEventListener('change', () => {
+            const next = normalizeChatGPTDirectoryPreviewFontSizePx(this.refs.chatgptDirectory.previewFontSizePx.input.value);
+            this.settings.chatgptDirectory.previewFontSizePx = next;
+            this.syncSliderValue(this.refs.chatgptDirectory.previewFontSizePx, next);
+            void this.actions.setChatGptDirectorySettings?.({ previewFontSizePx: next });
+        });
         this.refs.chatgptDirectory.previewMaxChars.input.addEventListener('input', () => {
             this.syncSliderValue(this.refs.chatgptDirectory.previewMaxChars);
         });
@@ -1443,6 +1469,7 @@ export class SettingsTabView {
         this.refs.chatgptDirectory.mode.setValue(s.chatgptDirectory.mode === 'expanded' ? 'expanded' : 'preview');
         this.refs.chatgptDirectory.promptLabelMode.checked = s.chatgptDirectory.promptLabelMode === 'headTail';
         this.syncSliderValue(this.refs.chatgptDirectory.rightInset, normalizeChatGPTDirectoryRightInsetPx(s.chatgptDirectory.rightInsetPx));
+        this.syncSliderValue(this.refs.chatgptDirectory.previewFontSizePx, normalizeChatGPTDirectoryPreviewFontSizePx(s.chatgptDirectory.previewFontSizePx));
         this.syncSliderValue(this.refs.chatgptDirectory.previewMaxChars, normalizeChatGPTDirectoryPreviewMaxChars(s.chatgptDirectory.previewMaxChars));
         this.refs.chatgptDirectory.previewAssistant.checked = Boolean(s.chatgptDirectory.previewAssistant);
         this.refs.reader.defaultOpenMode.setValue(normalizeReaderOpenMode(s.reader.defaultOpenMode));

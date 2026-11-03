@@ -37,6 +37,10 @@ export const DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX = 0;
 export const MIN_CHATGPT_DIRECTORY_RIGHT_INSET_PX = 0;
 export const MAX_CHATGPT_DIRECTORY_RIGHT_INSET_PX = 40;
 export const CHATGPT_DIRECTORY_RIGHT_INSET_STEP_PX = 4;
+export const DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX = 13;
+export const MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX = 10;
+export const MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX = 24;
+export const CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP = 1;
 export const DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS = 600;
 export const MIN_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS = 200;
 export const MAX_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS = 2_000;
@@ -56,6 +60,7 @@ export type ChatGPTDirectorySettings = {
     promptLabelMode: ChatGPTDirectoryPromptLabelMode;
     hideOfficialNavigation: boolean;
     rightInsetPx: number;
+    previewFontSizePx: number;
     previewMaxChars: number;
     previewAssistant: boolean;
 };
@@ -237,6 +242,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
         promptLabelMode: 'head',
         hideOfficialNavigation: true,
         rightInsetPx: DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX,
+        previewFontSizePx: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
         previewMaxChars: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS,
         previewAssistant: true,
     },

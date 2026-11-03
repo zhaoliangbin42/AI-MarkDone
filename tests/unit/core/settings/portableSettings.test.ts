@@ -169,3 +169,17 @@ describe('portable settings', () => {
         expect(projectPortableSettings(settings).chatgptBehavior).toMatchObject({ pinnedPageControls: ['open-prompts'], showPromptControl: false });
     });
 });
+
+it('round-trips directory preview text size', () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.chatgptDirectory.previewFontSizePx = 18;
+    const exported = createSettingsFile(settings, '6.3.0');
+    const parsed = parseSettingsFile(JSON.stringify(exported));
+    const restored = mergePortableSettings(DEFAULT_SETTINGS, parsed.file.settings, ['chatgptDirectory']);
+    expect(restored.chatgptDirectory.previewFontSizePx).toBe(18);
+});
+
+it('imports unreleased percentage values and gives px precedence', () => {
+    expect(parseSettingsFile(file({ chatgptDirectory: { previewFontScale: 140 } })).file.settings.chatgptDirectory?.previewFontSizePx).toBe(18);
+    expect(parseSettingsFile(file({ chatgptDirectory: { previewFontScale: 140, previewFontSizePx: 20 } })).file.settings.chatgptDirectory?.previewFontSizePx).toBe(20);
+});

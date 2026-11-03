@@ -247,6 +247,7 @@ describe('settingsService', () => {
             promptLabelMode: 'headTail',
             hideOfficialNavigation: false,
             rightInsetPx: 0,
+            previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
         });
@@ -259,6 +260,7 @@ describe('settingsService', () => {
             promptLabelMode: 'head',
             hideOfficialNavigation: false,
             rightInsetPx: 40,
+            previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
         });

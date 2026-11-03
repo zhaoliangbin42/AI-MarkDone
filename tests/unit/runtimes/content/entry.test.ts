@@ -138,6 +138,7 @@ const directorySetDisplayMode = vi.fn();
 const directorySetPromptLabelMode = vi.fn();
 const directorySetRightInsetPx = vi.fn();
 const directorySetPreviewMaxChars = vi.fn();
+const directorySetPreviewFontSizePx = vi.fn();
 const directorySetPreviewActionsFactory = vi.fn();
 const directorySetAppearance = vi.fn();
 const directorySetNavigationControls = vi.fn();
@@ -150,6 +151,7 @@ const directoryCtor = vi.fn(function () {
         setPromptLabelMode: directorySetPromptLabelMode,
         setRightInsetPx: directorySetRightInsetPx,
         setPreviewMaxChars: directorySetPreviewMaxChars,
+        setPreviewFontSizePx: directorySetPreviewFontSizePx,
         setPreviewActionsFactory: directorySetPreviewActionsFactory,
         setAppearance: directorySetAppearance,
         setNavigationControls: directorySetNavigationControls,
@@ -1173,6 +1175,7 @@ describe('content runtime entry', () => {
         expect(directorySetEnabled).toHaveBeenCalledWith(false);
         expect(directorySetDisplayMode).toHaveBeenCalledWith('expanded');
         expect(directorySetPromptLabelMode).toHaveBeenCalledWith('headTail');
+        expect(directorySetPreviewFontSizePx).toHaveBeenCalledWith(13);
         expect(directorySetPreviewMaxChars).toHaveBeenCalledWith(600);
         expect(officialNavigationCtor).toHaveBeenCalledTimes(1);
         expect(officialNavigationSetEnabled).toHaveBeenCalledWith(false);
@@ -1644,7 +1647,7 @@ describe('content runtime entry', () => {
                     commentExport: { prompts: [], template: [] },
                 },
                 export: { pngWidthPreset: 'desktop', pngCustomWidth: 920 },
-                chatgptDirectory: { enabled: true, mode: 'expanded', promptLabelMode: 'headTail', hideOfficialNavigation: false, rightInsetPx: 40 },
+                chatgptDirectory: { enabled: true, mode: 'expanded', promptLabelMode: 'headTail', hideOfficialNavigation: false, rightInsetPx: 40, previewFontSizePx: 18 },
                 chatgptBehavior: {
                     restorePositionAfterSend: false,
                     enterKeyNewline: true,
@@ -1681,6 +1684,7 @@ describe('content runtime entry', () => {
         expect(directorySetDisplayMode).toHaveBeenLastCalledWith('expanded');
         expect(directorySetPromptLabelMode).toHaveBeenLastCalledWith('headTail');
         expect(directorySetRightInsetPx).toHaveBeenLastCalledWith(40);
+        expect(directorySetPreviewFontSizePx).toHaveBeenLastCalledWith(18);
         expect(directorySetPreviewMaxChars).toHaveBeenLastCalledWith(600);
         expect(officialNavigationSetEnabled).toHaveBeenLastCalledWith(false);
     });

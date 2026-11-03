@@ -1598,6 +1598,9 @@
         "message": "如果消息目录挡住页面滚动条，可适当调大。",
         "description": "Message for chatgptDirectoryRightInsetDesc"
     },
+    "chatgptDirectoryPreviewFontSizePxLabel": {"message": "目录预览字号"},
+    "settingsPreferenceChatgptDirectoryPreviewFontSizePx": {"message": "目录预览字号"},
+    "chatgptDirectoryPreviewFontSizePxDesc": {"message": "调整页面目录条悬停预览的正文大小，不影响目录标题和其他界面。"},
     "chatgptDirectoryPreviewMaxCharsLabel": {
         "message": "目录条预览长度",
         "description": "Message for chatgptDirectoryPreviewMaxCharsLabel"

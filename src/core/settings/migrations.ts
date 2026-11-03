@@ -2,6 +2,10 @@ import { normalizeReaderReadingStyle } from './readerStyle';
 import { normalizeAccentHex } from './appearance';
 import { normalizeSelectionToolbarActions } from './selectionToolbar';
 import {
+    DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
+    MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
+    MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
+    CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP,
     PAGE_CONTROL_ACTIONS,
     MESSAGE_CONTROL_ACTIONS,
     DEFAULT_MESSAGE_CONTROL_VISIBILITY,
@@ -140,9 +144,17 @@ export function normalizeChatGPTDirectorySettings(value: unknown): AppSettings['
         promptLabelMode,
         hideOfficialNavigation: Boolean((record as any).hideOfficialNavigation ?? DEFAULT_SETTINGS.chatgptDirectory.hideOfficialNavigation),
         rightInsetPx: normalizeChatGPTDirectoryRightInsetPx((record as any).rightInsetPx),
+        previewFontSizePx: normalizeChatGPTDirectoryPreviewFontSizePx(record.previewFontSizePx ?? (typeof record.previewFontScale === 'number' ? 13 * record.previewFontScale / 100 : undefined)),
         previewMaxChars: normalizeChatGPTDirectoryPreviewMaxChars((record as any).previewMaxChars),
         previewAssistant: typeof record.previewAssistant === 'boolean' ? record.previewAssistant : DEFAULT_SETTINGS.chatgptDirectory.previewAssistant,
     };
+}
+
+export function normalizeChatGPTDirectoryPreviewFontSizePx(value: unknown): number {
+    const numeric = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''));
+    if (!Number.isFinite(numeric)) return DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX;
+    const clamped = Math.min(MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX, Math.max(MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX, numeric));
+    return Math.round(clamped / CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP) * CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP;
 }
 
 export function normalizeChatGPTDirectoryPreviewMaxChars(value: unknown): number {
