@@ -378,11 +378,13 @@ describe('ChatGPTMessageStepperController', () => {
         const onOpenBookmarksPanel = vi.fn();
         const onOpenDetachedReader = vi.fn(async () => undefined);
         const onOpenPrompts = vi.fn();
+        const onOpenConversationSearch = vi.fn();
         const onRefreshMessageNavigation = vi.fn();
         const controller = new ChatGPTMessageStepperController(adapter, {
             onOpenBookmarksPanel,
             onOpenDetachedReader,
             onOpenPrompts,
+            onOpenConversationSearch,
             onRefreshMessageNavigation,
         });
         controllers.push(controller);
@@ -403,6 +405,7 @@ describe('ChatGPTMessageStepperController', () => {
             'open-prompts',
             'open-input-enhancement',
             'chatgpt-refresh-message-navigation',
+            'search-conversation',
         ]);
         expect(bookmarksPanel.getAttribute('aria-label')).toBe('Settings');
         expect(bookmarksPanel.querySelector('img')?.getAttribute('alt')).toBe('AI-MarkDone');
@@ -431,6 +434,9 @@ describe('ChatGPTMessageStepperController', () => {
         expect(onOpenPrompts).toHaveBeenCalledTimes(1);
         expect(onOpenPrompts).toHaveBeenCalledWith(prompts);
 
+        const search = host.querySelector<HTMLButtonElement>('[data-action="search-conversation"]')!;
+        search.dispatchEvent(new MouseEvent('pointerdown', {bubbles:true})); search.click();
+        expect(onOpenConversationSearch).toHaveBeenCalledOnce();
         previous.click();
         await Promise.resolve();
         expect(navigationMocks.navigate).toHaveBeenLastCalledWith(

@@ -1,3 +1,5 @@
+import { ChatGPTReplyOutlineController } from '../../ui/content/controllers/ChatGPTReplyOutlineController';
+import { ChatGPTConversationSearchController } from '../../ui/content/controllers/ChatGPTConversationSearchController';
 import { ChatGPTMessageMetadataReader } from '../../drivers/content/chatgpt/ChatGPTMessageMetadataReader';
 import { getAdapter } from '../../drivers/content/adapters/registry';
 import { ThemeManager } from '../../drivers/content/theme/theme-manager';
@@ -216,6 +218,8 @@ if (adapter) {
             activePositionTracker: chatGptActivePositionTracker ?? undefined,
         })
         : null;
+    const replyOutline = chatGptDirectory ? new ChatGPTReplyOutlineController(chatGptConversationContentRuntime!.surface) : null;
+    const conversationSearch = chatGptDirectory ? new ChatGPTConversationSearchController(chatGptConversationContentRuntime!.surface, conversationNavigation!, chatGptDirectory) : null;
     const chatGptOfficialNavigationVisibility = adapter.getPlatformId() === 'chatgpt'
         ? new ChatGPTOfficialNavigationVisibilityController()
         : null;
@@ -272,6 +276,7 @@ if (adapter) {
             surface: chatGptConversationContentRuntime!.surface,
             navigation: conversationNavigation,
             activePositionTracker: chatGptActivePositionTracker ?? undefined,
+            onOpenConversationSearch: () => conversationSearch?.open(),
             onOpenBookmarksPanel: () => bookmarksPanel.show({tab:'settings'}),
             onNavigationControlsReady: (previous, next) => chatGptDirectory?.setNavigationControls(previous, next),
             onOpenDetachedReader: () => openDetachedReaderFromStepper(),
@@ -375,6 +380,7 @@ if (adapter) {
             copy: event => chatGptAtomicSelection?.tryExecuteMarkdownShortcut?.(event) ?? false,
             selection: command => chatGptPageAnnotation?.tryExecuteSelectionShortcut?.(command) ?? false,
             navigate: delta => chatGptMessageStepper?.tryExecuteNavigationShortcut?.(delta) ?? false,
+            search: () => { if (!conversationSearch) return false; conversationSearch.open(); return true; },
             prompts: chatGptPromptAutocomplete,
         })
         : null;
@@ -563,10 +569,13 @@ if (adapter) {
             payload: { snapshot },
         }, { timeoutMs: 12000 });
         if (!response.ok) {
-            // Keep this non-blocking; the detached page is an auxiliary speed surface.
-            logger.warn('Detached reader open failed', {
-                errorCode: response.errorCode,
-                error: response.message,
+            logger.warn('[AI-MarkDone][DetachedReader] Open failed', { errorCode: response.errorCode });
+            showToast({
+                text: t(response.errorCode === 'CONTEXT_INVALIDATED'
+                    ? 'runtimeContextInvalidatedMessage'
+                    : 'detachedReaderStartFailed'),
+                tone: 'error',
+                durationMs: 6000,
             });
             return;
         }
@@ -603,6 +612,9 @@ if (adapter) {
         if (!chatGptDirectory) return;
         writeDebugState({ ChatGptInit: 'start' });
         chatGptDirectory.init(getCurrentAppearance().theme);
+        replyOutline?.setAppearance(getCurrentAppearance());
+        conversationSearch?.setAppearance(getCurrentAppearance());
+        replyOutline?.init();
         syncChatGptDirectorySettings(settingsClient.getCached()?.chatgptDirectory);
         writeDebugState({ ChatGptInit: 'done' });
     };
@@ -613,6 +625,8 @@ if (adapter) {
             ...DEFAULT_SETTINGS.chatgptDirectory,
             ...settings,
         };
+        chatGptDirectory.setScale?.(next.railScale);
+        replyOutline?.setSettings(next.outlineEnabled, next.outlineScale);
         chatGptDirectory.setDisplayMode(next.mode === 'expanded' ? 'expanded' : 'preview');
         chatGptDirectory.setPromptLabelMode(next.promptLabelMode === 'headTail' ? 'headTail' : 'head');
         chatGptDirectory.setPreviewFontSizePx?.(next.previewFontSizePx);
@@ -686,6 +700,8 @@ if (adapter) {
         saveMessagesDialog.setAppearance(nextSnapshot);
         bookmarkSaveDialog.setAppearance(nextSnapshot);
         chatGptDirectory?.setAppearance(nextSnapshot);
+        replyOutline?.setAppearance(nextSnapshot);
+        conversationSearch?.setAppearance(nextSnapshot);
         chatGptPromptAutocomplete?.setAppearance(nextSnapshot);
         chatGptComposerEditing?.setAppearance(nextSnapshot);
         chatGptMessageStepper?.setAppearance(nextSnapshot);
@@ -718,6 +734,8 @@ if (adapter) {
         pendingNavigationRestorer?.dispose();
         stopContentFeaturePrewarm();
         chatGptConversationReaderBinding?.dispose();
+        conversationSearch?.dispose();
+        replyOutline?.dispose();
         chatGptDirectory?.dispose();
         chatGptOfficialNavigationVisibility?.dispose();
         chatGptConversationContentRuntime?.dispose();

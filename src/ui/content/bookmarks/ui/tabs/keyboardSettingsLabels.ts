@@ -11,4 +11,5 @@ export const SHORTCUT_COMMAND_LABELS: Record<ShortcutCommandId, string> = {
     'prompts.openLibrary': 'keyboardCommandLibrary',
     'navigation.previous': 'keyboardCommandPrevious',
     'navigation.next': 'keyboardCommandNext',
+    'navigation.search': 'conversationSearchLabel',
 };

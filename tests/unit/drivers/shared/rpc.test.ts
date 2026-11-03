@@ -75,6 +75,39 @@ describe('extension RPC transport', () => {
         });
     });
 
+    it('recovers a read after a transient missing background receiver, within the original deadline', async () => {
+        vi.useFakeTimers();
+        const request = { v: PROTOCOL_VERSION, id: 'wake-settings', type: 'settings:getAll' as const };
+        const sendMessage = vi.spyOn(browser.runtime, 'sendMessage')
+            .mockRejectedValueOnce(new Error('Could not establish connection. Receiving end does not exist.'))
+            .mockResolvedValueOnce({ ...request, ok: true, data: { settings: {} } } as any);
+        const pending = sendExtRequest(request, { timeoutMs: 1000, recoverReadOnWake: true });
+        await vi.advanceTimersByTimeAsync(250);
+        expect((await pending).kind).toBe('response');
+        expect(sendMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('bounds receiver recovery to one retry and cancels work after a short deadline', async () => {
+        vi.useFakeTimers();
+        const sendMessage = vi.spyOn(browser.runtime, 'sendMessage').mockRejectedValue(new Error('Receiving end does not exist.'));
+        const request = { v: PROTOCOL_VERSION, id: 'wake-bounded', type: 'readerSession:get' as const, payload: { sessionId: 'reader' } };
+        const first = sendExtRequest(request, { timeoutMs: 1000, recoverReadOnWake: true });
+        await vi.advanceTimersByTimeAsync(2000); await first;
+        expect(sendMessage).toHaveBeenCalledTimes(2);
+        sendMessage.mockClear();
+        const second = sendExtRequest(request, { timeoutMs: 100, recoverReadOnWake: true });
+        await vi.advanceTimersByTimeAsync(2000); await second;
+        expect(sendMessage).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('does not replay a mutation even when its receiver is unavailable', async () => {
+        const sendMessage = vi.spyOn(browser.runtime, 'sendMessage').mockRejectedValue(new Error('Receiving end does not exist.'));
+        const result = await sendExtRequest({ v: PROTOCOL_VERSION, id: 'wake-close', type: 'readerSession:close', payload: { sessionId: 'reader' } }, { recoverReadOnWake: true });
+        expect(result.kind).toBe('transport-failure');
+        expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
     it('does not replay a timed-out mutation whose delivery is unknown', async () => {
         vi.useFakeTimers();
         const sendMessage = vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(() => new Promise(() => undefined));

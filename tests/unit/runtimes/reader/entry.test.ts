@@ -33,6 +33,7 @@ const settingsClientSubscribe = vi.fn((listener: (snapshot: { settings: any }) =
 const settingsClientCtor = vi.fn(function () {
     return {
         init: settingsClientInit,
+        dispose: vi.fn(),
         subscribe: settingsClientSubscribe,
         setCategoryResult: settingsClientSetCategoryResult,
     };
@@ -46,6 +47,7 @@ const readerPanelCtor = vi.fn(function () {
         setReaderSettingsController: panelSetReaderSettingsController,
         setPromptManagerController: panelSetPromptManagerController,
         getCommentExportContext: panelGetCommentExportContext,
+        notify: vi.fn(),
         show: panelShow,
         replaceItems: panelReplaceItems,
         hide: vi.fn(),
@@ -257,10 +259,34 @@ describe('detached reader runtime entry', () => {
         });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderSettingsFailed'));
 
         expect(document.body.textContent).not.toContain('detachedReaderSessionExpired');
         expect(panelShow).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['NOT_FOUND', 'detachedReaderSessionExpired'],
+        ['PERMISSION_DENIED', 'detachedReaderSessionDenied'],
+        ['SOURCE_UNAVAILABLE', 'detachedReaderSessionLoadFailed'],
+    ])('distinguishes session failure %s', async (code, message) => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        window.location.hash = '#sessionId=session-1';
+        sendExtRequest.mockImplementation(async (request: any) => request.type === 'settings:getAll'
+            ? { ok: true, data: { settings: structuredClone(DEFAULT_SETTINGS) } }
+            : { ok: false, failure: { kind: 'protocol', code, message: 'private error detail' } });
+        await import('@/runtimes/reader/entry');
+        await vi.waitFor(() => expect(document.body.textContent).toContain(message));
+        expect(document.body.textContent).not.toContain('private error detail');
+        expect(panelShow).not.toHaveBeenCalled();
+    });
+
+    it('identifies display failures separately from session loading', async () => {
+        panelShow.mockRejectedValueOnce(new Error('private content must not appear'));
+        await loadLocateAction({ ok: true, data: { located: true } });
+        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderRenderFailed'));
+        expect(document.body.textContent).toContain('[render:UNEXPECTED]');
+        expect(document.body.textContent).not.toContain('private content');
     });
 
     it('does not interpret a missing reader session payload as an expired session', async () => {
@@ -275,7 +301,7 @@ describe('detached reader runtime entry', () => {
         });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderSessionInvalid'));
 
         expect(document.body.textContent).not.toContain('detachedReaderSessionExpired');
         expect(panelShow).not.toHaveBeenCalled();
@@ -312,7 +338,7 @@ describe('detached reader runtime entry', () => {
         });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderSessionInvalid'));
 
         expect(document.body.textContent).not.toContain('detachedReaderSessionExpired');
         expect(panelShow).not.toHaveBeenCalled();
@@ -344,7 +370,7 @@ describe('detached reader runtime entry', () => {
         });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderSessionInvalid'));
 
         expect(panelShow).not.toHaveBeenCalled();
     });
@@ -376,12 +402,12 @@ describe('detached reader runtime entry', () => {
         });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderSessionInvalid'));
 
         expect(panelShow).not.toHaveBeenCalled();
     });
 
-    it('rejects a missing bookmarked positions payload instead of treating every item as unbookmarked', async () => {
+    it('keeps reading available when bookmark positions are missing', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         const session = {
             sessionId: 'session-1',
@@ -408,22 +434,22 @@ describe('detached reader runtime entry', () => {
         });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(panelShow).toHaveBeenCalledTimes(1));
 
-        expect(panelShow).not.toHaveBeenCalled();
+        expect(panelShow.mock.calls[0]?.[0][0].meta.bookmarkable).toBe(false);
     });
 
-    it('rejects malformed bookmarked positions instead of coercing them into bookmark state', async () => {
+    it.each(['malformed', 'transport', 'list-transport'])('renders body and recovers on refresh after %s bookmark failure', async (fault) => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         const session = {
             sessionId: 'session-1',
             sourceTabId: 10,
             readerTabId: 11,
-            sourceUrl: 'https://chatgpt.com/c/mock',
+            sourceUrl: fault === 'list-transport' ? 'https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc' : 'https://chatgpt.com/c/mock',
             snapshot: {
                 items: [{ id: 'item-1', userPrompt: 'Prompt', content: 'Answer', meta: { position: 1 } }],
                 startIndex: 0,
-                sourceUrl: 'https://chatgpt.com/c/mock',
+                sourceUrl: fault === 'list-transport' ? 'https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc' : 'https://chatgpt.com/c/mock',
                 theme: 'light' as const,
                 createdAt: 1,
                 updatedAt: 1,
@@ -435,14 +461,43 @@ describe('detached reader runtime entry', () => {
                 return { ok: true, data: { settings: structuredClone(DEFAULT_SETTINGS) } };
             }
             if (request.type === 'readerSession:get') return { ok: true, data: { session } };
-            if (request.type === 'bookmarks:positions') return { ok: true, data: { positions: [1, '2', Number.NaN] } };
+            if (request.type === 'bookmarks:positions' || request.type === 'bookmarks:list') return fault === 'malformed'
+                ? { ok: true, data: { positions: [1, '2', Number.NaN] } }
+                : { ok: false, failure: { kind: 'transport', code: 'TIMEOUT', message: 'timeout', delivery: 'unknown' } };
+            return { ok: true, data: {} };
+            sendExtRequest.mockImplementation(async (request: any) => {
+            if (request.type === 'readerSession:refresh') return { ok: true, data: { session } };
+            if (request.type === 'bookmarks:positions') return { ok: true, data: { positions: [1] } };
+            if (request.type === 'bookmarks:list') return { ok: true, data: { bookmarks: [] } };
             return { ok: true, data: {} };
         });
+        const refresh = panelShow.mock.calls[0]?.[3].actions.find((action: any) => action.id === 'refresh');
+        expect(refresh).toBeDefined();
+        const bookmark = panelShow.mock.calls[0]?.[3].actions.find((action: any) => action.id === 'bookmark_toggle');
+        expect(bookmark.isEnabled({ item: panelShow.mock.calls[0]?.[0][0] })).toBe(false);
+        await refresh.onClick({ notify: vi.fn() });
+        expect(panelReplaceItems).toHaveBeenCalledWith([expect.objectContaining({ content: 'Answer', meta: expect.objectContaining({ bookmarkable: true }) })], { preserveCurrentIdentity: true });
+        expect(bookmark.isEnabled({ item: panelReplaceItems.mock.calls[0]?.[0][0] })).toBe(true);
+    });
 
         await import('@/runtimes/reader/entry');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('detachedReaderStartFailed'));
+        await vi.waitFor(() => expect(panelShow).toHaveBeenCalledTimes(1));
 
-        expect(panelShow).not.toHaveBeenCalled();
+        expect(readerPanelCtor.mock.results.at(-1)?.value.notify).toHaveBeenCalledWith('detachedReaderBookmarksFailed', 6000);
+        expect(panelShow.mock.calls[0]?.[0]).toEqual([expect.objectContaining({ content: 'Answer', meta: expect.objectContaining({ bookmarkable: false }) })]);
+        sendExtRequest.mockImplementation(async (request: any) => {
+            if (request.type === 'readerSession:refresh') return { ok: true, data: { session } };
+            if (request.type === 'bookmarks:positions') return { ok: true, data: { positions: [1] } };
+            if (request.type === 'bookmarks:list') return { ok: true, data: { bookmarks: [] } };
+            return { ok: true, data: {} };
+        });
+        const refresh = panelShow.mock.calls[0]?.[3].actions.find((action: any) => action.id === 'refresh');
+        expect(refresh).toBeDefined();
+        const bookmark = panelShow.mock.calls[0]?.[3].actions.find((action: any) => action.id === 'bookmark_toggle');
+        expect(bookmark.isEnabled({ item: panelShow.mock.calls[0]?.[0][0] })).toBe(false);
+        await refresh.onClick({ notify: vi.fn() });
+        expect(panelReplaceItems).toHaveBeenCalledWith([expect.objectContaining({ content: 'Answer', meta: expect.objectContaining({ bookmarkable: true }) })], { preserveCurrentIdentity: true });
+        expect(bookmark.isEnabled({ item: panelReplaceItems.mock.calls[0]?.[0][0] })).toBe(true);
     });
 
     it('does not carry a failed Reader settings write into the next category save', async () => {
@@ -838,6 +893,20 @@ describe('detached reader runtime entry', () => {
         expect(setLocale).toHaveBeenCalledTimes(2);
     });
 
+    it('does not replace Reader content after disposal while refresh was pending', async () => {
+        await loadLocateAction({ ok: true, data: { located: true } });
+        const refresh = panelShow.mock.calls[0][3].actions.find((action: any) => action.id === 'refresh');
+        let finish!: () => void;
+        sendExtRequest.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: false, message: 'stale failure' }); }));
+        const notify = vi.fn();
+        const pending = refresh.onClick({ notify });
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        window.dispatchEvent(new Event('pagehide'));
+        finish(); await pending;
+        expect(notify).not.toHaveBeenCalled();
+        expect(panelReplaceItems).not.toHaveBeenCalled();
+    });
+
     it('unsubscribes settings backflow when the detached Reader page is disposed', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         const settings = { ...structuredClone(DEFAULT_SETTINGS), language: 'en' as const };
@@ -868,6 +937,10 @@ describe('detached reader runtime entry', () => {
 
         expect(settingsClientInit).toHaveBeenCalledTimes(1);
         expect(settingsClientSubscribe).toHaveBeenCalledTimes(1);
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+        expect(settingsClientUnsubscribe).not.toHaveBeenCalled();
+        expect(readerPanelCtor.mock.results.at(-1)?.value.hide).not.toHaveBeenCalled();
         window.dispatchEvent(new Event('pagehide'));
 
         expect(settingsClientUnsubscribe).toHaveBeenCalledTimes(1);
@@ -1348,7 +1421,7 @@ describe('detached reader runtime entry', () => {
         expect(sendExtRequest).toHaveBeenCalledWith(expect.objectContaining({
             type: 'bookmarks:remove',
             payload: { url: 'https://chatgpt.com/c/mock', position: 1, messageId: 'assistant-1' },
-        }));
+        }), { recoverReadOnWake: false });
         expect(item.meta.bookmarked).toBe(false);
         expect(notify).toHaveBeenCalledWith('removedStatus');
         expect(rerender).toHaveBeenCalled();
@@ -1373,7 +1446,7 @@ describe('detached reader runtime entry', () => {
                 title: 'Saved title',
                 folderPath: 'Saved/Folder',
             }),
-        }));
+        }), { recoverReadOnWake: false });
         expect(bookmarkSaveDialogOpen).toHaveBeenCalledWith(expect.objectContaining({
             theme: 'light',
             userPrompt: 'Prompt',

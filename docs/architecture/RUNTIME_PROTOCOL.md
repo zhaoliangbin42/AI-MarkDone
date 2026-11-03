@@ -96,7 +96,7 @@ content/Reader 发起的 feature RPC 固定经过两层结果：
 
 重试规则：
 
-- shared RPC driver 不做默认自动重试
+- shared RPC driver 不做默认自动重试。设置初始化/唤醒读取、detached Reader 会话读取、书签列表/位置读取显式启用 `recoverReadOnWake`：仅 allowlist 中的只读请求遇到 `RECEIVER_UNAVAILABLE` 时延迟 150ms 重试一次，仍共用原 deadline；不重试 timeout、无效响应、上下文失效或 mutation。
 - mutation（书签保存/删除/移动、设置写入、Prompt 写入、发送、备份/恢复等）在 `delivery: "unknown"` 时禁止自动重放；除非未来为该 family 增加 background 端 operation id 与幂等去重契约
 - 只读请求如需重试，必须由明确的用户动作或该 feature 的有界恢复策略触发；UI 不得递归重试或形成隐藏轮询
 - `CONTEXT_INVALIDATED` 不能通过同一旧 content context 内重试修复，presentation 必须要求用户刷新当前页面
@@ -107,11 +107,18 @@ UI 状态规则：
 - 读取失败时允许保留 last-good cache，但必须同时显示断连状态与恢复动作，不能用空数组覆盖 cache
 - 设置读取失败时不得把 `DEFAULT_SETTINGS` 当成已加载的 canonical state，且设置管理面板必须锁定编辑；设置写入只有在 background 成功确认后才能提交，失败时回滚界面
 - Reader 的全量 category 写入必须串行，并在队列中基于最新 confirmed state 合并 patch；任何持久化入口都必须消费 rejection、回滚对应 preview 并展示错误
-- detached Reader 只有在 `readerSession:get` 成功且返回 `session: null` 时显示 session expired；transport failure 必须显示连接错误
+- detached Reader 在 `readerSession:get` 返回 `NOT_FOUND` 或成功返回 `session: null` 时显示 session expired；权限拒绝、无效数据及读取失败分别提示，transport failure 不视为过期。启动错误附带 stage/code，日志不记录正文或原始错误文本。书签读取失败只禁用当前书签操作并提示，正文仍显示，刷新成功后恢复书签状态。
 
 完整决策见 `docs/adr/ADR-0012-runtime-rpc-failure-semantics.md`。
 
 ---
+
+## Page lifecycle recovery
+
+- `SettingsClient` coalesces `resume`, persisted `pageshow`, and visible transitions into a bounded read. Live storage events and newer reads fence stale responses. Disposal removes its storage/page listeners, cancels retry timers, and ignores late reads. `CONTEXT_INVALIDATED` stops recovery attempts in that old context.
+- Detached Reader and the rich-asset relay retain their UI/connection during persisted `pagehide` (BFCache), and clean up on real page teardown. Reader refresh completions cannot update a disposed panel. Source-side asset leases still release on pagehide and are reacquired on demand.
+- Content discovery already coalesces wake signals into one host reconciliation. Recovery never automatically reloads a ChatGPT page or replays writes/sends; unsent composer drafts remain owned by the current page.
+- Full browser restart, extension update/reload, and discarded-page reconstruction are distinct from a frozen page or background-worker restart. This change does not persist conversation snapshots to disk or promise restoration of transient Reader position/unsaved edits after a full page discard.
 
 ## 5. ChatGPT DOM content seam (page ↔ content runtime)
 
@@ -151,6 +158,10 @@ Repository 在当前标签页内维护 `Map<conversationKey, ConversationPool>`�
 - 如果 tab 已关闭、discard/freeze 恢复中，或 content script 暂不可达，background 将该次点击视为生命周期竞态并静默跳过；页面恢复后由 `content:ready` 重新接回
 
 ### Detached Reader session
+
+Session store mutations share the background storage queue. Binding and refresh update only an existing record with the captured revision; they cannot resurrect a closed session or overwrite a newer refresh. Completed snapshots remain readable after a service-worker restart from `storage.session`; browser restart or extension reload may remove them and requires reopening from ChatGPT.
+
+Background tracks in-flight session creation until the Reader tab ID has been persisted. Requests for that session await this binding before reading storage and enforcing sender identity; waiting does not grant access to another tab. The barrier is released on both success and failure.
 
 - `readerSession:create`
 - `readerSession:get`

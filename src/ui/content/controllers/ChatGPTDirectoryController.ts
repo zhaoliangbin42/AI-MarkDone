@@ -61,6 +61,7 @@ export class ChatGPTDirectoryController {
     private displayMode: ChatGPTDirectoryMode = 'preview';
     private promptLabelMode: ChatGPTDirectoryPromptLabelMode = 'head';
     private previewAssistant = false;
+    private scale = 100;
     private previewFontSizePx = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX;
     private previewMaxChars = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS;
     private previewActionsFactory: ChatGPTDirectoryPreviewActionsFactory | null = null;
@@ -187,6 +188,15 @@ export class ChatGPTDirectoryController {
         this.rail?.setPreviewAssistant(value);
     }
 
+    setScale(value: number): void { this.scale = value; this.rail?.setScale(value); }
+    showSearchPreview(assistantMessageId: string, anchor: DOMRect): void {
+        this.ensureRail();
+        const round = this.buildDirectoryRoundsFromFrame(this.surface.readFrame()).find(r => r.assistantMessageId === assistantMessageId);
+        if (round) this.rail?.showExternalPreview(round, anchor);
+        else this.rail?.hideExternalPreview();
+    }
+    hideSearchPreview(): void { this.rail?.hideExternalPreview(); }
+
     setPreviewFontSizePx(value: number): void {
         this.previewFontSizePx = value;
         this.rail?.setPreviewFontSizePx(value);
@@ -227,6 +237,7 @@ export class ChatGPTDirectoryController {
         this.renderedContentToken = null;
         this.rail.setDisplayMode(this.displayMode);
         this.rail.setPromptLabelMode(this.promptLabelMode);
+        this.rail.setScale(this.scale);
         this.rail.setPreviewFontSizePx(this.previewFontSizePx);
         this.rail.setPreviewMaxChars(this.previewMaxChars);
         this.rail.setPreviewAssistant(this.previewAssistant);

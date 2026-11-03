@@ -1,4 +1,17 @@
 {
+    "conversationSearchSummary": {"message": "Available messages · Results: $1"},
+    "conversationSearchMore": {"message": "Show more results"},
+    "replyOutlineLabel": {"message": "Reply outline"},
+    "replyOutlineDesc": {"message": "Show headings beside the current reply."},
+    "directoryScaleLabel": {"message": "Page directory scale"},
+    "replyOutlineScaleLabel": {"message": "Reply outline scale"},
+    "conversationSearchLabel": {"message": "Search this conversation"},
+    "conversationSearchCoverage": {"message": "Search obtained messages"},
+    "conversationSearchResults": {"message": "results"},
+    "conversationSearchEmpty": {"message": "No matching messages"},
+    "conversationSearchHint": {"message": "Type to search questions and replies"},
+    "conversationSearchReplyOnly": {"message": "AI reply"},
+
     "messagePromptTimeLabel": { "message": "Prompt" },
     "promptTriggerHelp": {
         "message": "Set a trigger to insert this Prompt by typing \\ followed by the trigger in ChatGPT.",
@@ -5878,5 +5891,23 @@
     "pdfDocumentLabel": {"message": "CONVERSATION NOTES"},
     "readerStyleSolarizedDark": {"message": "Solarized Dark"},
     "readerStyleNord": {"message": "Nord"},
-    "readerStyleDracula": {"message": "Dracula"}
+    "readerStyleDracula": {"message": "Dracula"},
+    "detachedReaderSettingsFailed": {
+        "message": "Unable to load Reader settings. Reopen Reader from ChatGPT; refresh the ChatGPT page if the extension was updated."
+    },
+    "detachedReaderSessionDenied": {
+        "message": "This tab is not the Reader tab registered for this session. Open a new Reader from ChatGPT."
+    },
+    "detachedReaderSessionInvalid": {
+        "message": "Reader content data is invalid. Please reopen Reader from ChatGPT."
+    },
+    "detachedReaderSessionLoadFailed": {
+        "message": "Unable to retrieve Reader content from the extension. Please reopen Reader from ChatGPT."
+    },
+    "detachedReaderRenderFailed": {
+        "message": "Reader could not display the content. Please reopen it from ChatGPT."
+    },
+    "detachedReaderBookmarksFailed": {
+        "message": "Bookmark status could not be loaded. Reading is available; refresh Reader to retry bookmarks."
+    }
 }

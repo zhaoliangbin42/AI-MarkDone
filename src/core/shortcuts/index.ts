@@ -1,7 +1,7 @@
 export const SHORTCUT_COMMAND_IDS = [
     'selection.copyMarkdown', 'selection.annotate', 'selection.highlight',
     'selection.highlight.blue', 'selection.highlight.yellow', 'selection.highlight.red',
-    'prompts.openSuggestions', 'prompts.openLibrary', 'navigation.previous', 'navigation.next',
+    'prompts.openSuggestions', 'prompts.openLibrary', 'navigation.previous', 'navigation.next', 'navigation.search',
 ] as const;
 
 export type ShortcutCommandId = typeof SHORTCUT_COMMAND_IDS[number];
@@ -42,6 +42,7 @@ export function getDefaultShortcutBindings(platform: ShortcutPlatform = 'other')
         'prompts.openLibrary': null,
         'navigation.previous': chord('ArrowLeft', false, false),
         'navigation.next': chord('ArrowRight', false, false),
+        'navigation.search': chord('KeyF'),
     };
 }
 
@@ -163,7 +164,7 @@ export function shortcutChordsEqual(left: ShortcutChord, right: ShortcutChord): 
 }
 
 function scopesOverlap(left: ShortcutCommandId, right: ShortcutCommandId): boolean {
-    return left.startsWith('prompts.') === right.startsWith('prompts.');
+    return left === 'navigation.search' || right === 'navigation.search' || left.startsWith('prompts.') === right.startsWith('prompts.');
 }
 
 function findConfiguredShortcutConflicts(settings: ShortcutSettings, id: ShortcutCommandId): ShortcutCommandId[] {

@@ -253,6 +253,9 @@ describe('settings migrations', () => {
             promptLabelMode: 'head',
             hideOfficialNavigation: false,
             rightInsetPx: 40,
+            railScale: 100,
+            outlineEnabled: true,
+            outlineScale: 100,
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -272,6 +275,9 @@ describe('settings migrations', () => {
             promptLabelMode: 'headTail',
             hideOfficialNavigation: true,
             rightInsetPx: 0,
+            railScale: 100,
+            outlineEnabled: true,
+            outlineScale: 100,
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -522,4 +528,10 @@ it('normalizes directory preview font size independently of existing preferences
     expect(read(0)).toBe(10); expect(read(17.6)).toBe(18); expect(read(999)).toBe(24);
     expect(read(20)).toBe(20);
     expect(loadAndNormalize({ version: 6, chatgptDirectory: { previewFontScale: 140 } } as any).chatgptDirectory.previewFontSizePx).toBe(18);
+});
+
+it('keeps both navigation scales bounded and preserves an outline opt-out', () => {
+    const read = (railScale: unknown, outlineScale: unknown) => loadAndNormalize({version:6,chatgptDirectory:{railScale,outlineScale,outlineEnabled:false}} as any).chatgptDirectory;
+    expect(read(10,999)).toMatchObject({railScale:50,outlineScale:200,outlineEnabled:false});
+    expect(read(146,'bad')).toMatchObject({railScale:150,outlineScale:100});
 });

@@ -1,3 +1,5 @@
+vi.mock('@/ui/content/controllers/ChatGPTReplyOutlineController', () => ({ ChatGPTReplyOutlineController: class { init() {} setSettings() {} setAppearance() {} dispose() {} } }));
+vi.mock('@/ui/content/controllers/ChatGPTConversationSearchController', () => ({ ChatGPTConversationSearchController: class { open() {} setAppearance() {} dispose() {} } }));
 vi.mock('@/ui/content/components/InputEnhancementPopover', () => ({ InputEnhancementPopover: class { updateSettings = vi.fn(); setAppearance = vi.fn(); close = vi.fn(); toggle = vi.fn(); } }));
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationNavigationCoordinatorOptionsV1 } from '@/services/content/ConversationNavigationCoordinator';
@@ -1869,6 +1871,18 @@ describe('content runtime entry', () => {
         expect(result).toEqual({ ok: false, message: 'Could not remove bookmark.' });
     });
 
+    it('shows refresh guidance from the real Reader trigger when the old extension context is invalidated', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        settingsGetCached.mockReturnValue({ ...DEFAULT_SETTINGS, reader: { ...DEFAULT_SETTINGS.reader, detachedNoticeConfirmed: true } });
+        runtimeSendMessage.mockRejectedValue(new Error('Extension context invalidated.'));
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const trigger = messageStepperCtor.mock.calls[0]?.[1]?.onOpenDetachedReader;
+        await trigger();
+        expect(document.body.textContent).toContain('runtimeContextInvalidatedMessage');
+        expect(settingsSetCategory).not.toHaveBeenCalled();
+    });
+
     it('does not persist the detached reader notice when session creation fails', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         settingsGetCached.mockReturnValue({
@@ -1913,9 +1927,10 @@ describe('content runtime entry', () => {
                 detachedNoticeConfirmed: false,
             },
         });
+        let completeCreation!: () => void;
         runtimeSendMessage.mockImplementation(async (message: any) => {
             if (message?.type === 'readerSession:create') {
-                return { v: 1, id: message.id, type: message.type, ok: true, data: { sessionId: 'session-1' } };
+                return await new Promise(resolve => { completeCreation = () => resolve({ v: 1, id: message.id, type: message.type, ok: true, data: { sessionId: 'session-1', readerTabId: 500 } }); });
             }
             return { v: 1, id: message.id, type: message.type, ok: true, data: {} };
         });
@@ -1923,7 +1938,11 @@ describe('content runtime entry', () => {
         await import('@/runtimes/content/entry');
 
         const onOpenDetachedReader = messageStepperCtor.mock.calls[0]?.[1]?.onOpenDetachedReader;
-        await onOpenDetachedReader?.();
+        const opening = onOpenDetachedReader?.();
+        await vi.waitFor(() => expect(completeCreation).toBeTypeOf('function'));
+        expect(settingsSetCategory).not.toHaveBeenCalledWith('reader', expect.objectContaining({ detachedNoticeConfirmed: true }));
+        completeCreation();
+        await opening;
 
         expect(runtimeSendMessage).toHaveBeenCalledWith(expect.objectContaining({
             type: 'readerSession:create',

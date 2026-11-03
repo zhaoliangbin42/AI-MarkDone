@@ -1,4 +1,17 @@
 {
+    "conversationSearchSummary": {"message": "已获取的消息 · $1 条结果"},
+    "conversationSearchMore": {"message": "显示更多结果"},
+    "replyOutlineLabel": {"message": "回复大纲"},
+    "replyOutlineDesc": {"message": "在当前回复左侧显示标题目录。"},
+    "directoryScaleLabel": {"message": "页面目录条比例"},
+    "replyOutlineScaleLabel": {"message": "回复大纲比例"},
+    "conversationSearchLabel": {"message": "搜索当前对话"},
+    "conversationSearchCoverage": {"message": "搜索已获取的消息"},
+    "conversationSearchResults": {"message": "条结果"},
+    "conversationSearchEmpty": {"message": "没有找到匹配内容"},
+    "conversationSearchHint": {"message": "输入关键词，查找提问和回复"},
+    "conversationSearchReplyOnly": {"message": "AI 回复"},
+
     "messagePromptTimeLabel": { "message": "提问" },
     "promptTriggerHelp": {
         "message": "设置后，在 ChatGPT 输入框输入反斜杠 \\ 加触发文本，即可插入这个 Prompt。",
@@ -5878,5 +5891,23 @@
     "pdfDocumentLabel": {"message": "对话文档"},
     "readerStyleSolarizedDark": {"message": "青墨"},
     "readerStyleNord": {"message": "极地"},
-    "readerStyleDracula": {"message": "暗紫"}
+    "readerStyleDracula": {"message": "暗紫"},
+    "detachedReaderSettingsFailed": {
+        "message": "无法读取阅读器设置。请从 ChatGPT 页面重新打开；若插件刚更新，请先刷新 ChatGPT 页面。"
+    },
+    "detachedReaderSessionDenied": {
+        "message": "当前标签页与阅读会话不匹配，请从 ChatGPT 页面重新打开阅读器。"
+    },
+    "detachedReaderSessionInvalid": {
+        "message": "阅读器收到的正文数据格式异常，请从 ChatGPT 页面重新打开。"
+    },
+    "detachedReaderSessionLoadFailed": {
+        "message": "无法从插件后台读取阅读内容，请从 ChatGPT 页面重新打开阅读器。"
+    },
+    "detachedReaderRenderFailed": {
+        "message": "阅读器显示正文时发生错误，请从 ChatGPT 页面重新打开。"
+    },
+    "detachedReaderBookmarksFailed": {
+        "message": "书签状态读取失败，不影响阅读正文；请刷新阅读器重试书签。"
+    }
 }

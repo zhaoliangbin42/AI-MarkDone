@@ -8,7 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Open conversation search with customizable Cmd/Ctrl+Shift+F.
+- Browse headings beside the current ChatGPT reply, with an optional compact outline and independent 50–200% scales for both navigation rails.
+- Search obtained messages from the page tools drawer, preview results and jump to the matching message.
 - Adjust the text size of page directory previews independently of other interfaces.
+
+### Fixed
+- Explain when an old ChatGPT tab must be refreshed after the extension updates or reloads, instead of silently failing to open Reader.
+- Resync settings after page wake, ignore stale settings responses, and recover selected read requests once when the background is temporarily unavailable.
+- Preserve Reader and image-relay connections across back/forward cache pauses; prevent concurrent or late session updates from losing or reviving closed Reader sessions.
+- Prevent first-open detached Reader requests from racing tab registration. Keep reading available when bookmark loading fails, and identify settings, session, and display failures separately.
 
 ## [6.3.0] - 2026-10-30
 

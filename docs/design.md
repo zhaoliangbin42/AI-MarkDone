@@ -925,3 +925,14 @@ Feature overview is a quiet, complete guide to real use. Eight groups cover Read
 Full screen is a reversible workspace layout, controlled beside Close in the panel's upper-right corner. Both icons are embedded in the surface without a separate title bar or footer; reserve only the adjacent heading or search space so content stays clear of them. The same surface fills the visual viewport and returns to its window geometry, with mounted content, focus, search, selection and scroll state retained. It uses workspace/public tokens and the same responsive profiles, not the browser Fullscreen API. Closing resets this transient mode; it creates no settings field. Keep both controls visible at short heights, narrow widths and increased text size. Reader's own full-screen preference remains separate.
 
 Use the product terms in `CONTEXT.md` throughout page titles, labels, tooltips and authored FAQ. Excerpt tray means a temporary reading workspace; Keep visible refers to button placement. Neither implies saving a bookmark. User questions and reusable prompts must have distinct labels, including Question + reply copy and prompt placement in annotation output.
+
+## Reply outline and conversation search
+
+The left reply outline uses a compact strip and flattens title levels on hover
+or focus, with light indentation. Its sticky geometry stays bounded to the
+current obtained reply and never creates page layout wrappers. Headingless
+replies and insufficient gutters hide it. The right page directory and left
+outline have separate percentage scale settings; preview text keeps its own px
+setting. Search is a transient dialog launched from the page tools drawer. Its
+rows show the page's message number and prompt on one line and up to three lines
+of matching context. Hover/focus delegates to the existing Directory preview.

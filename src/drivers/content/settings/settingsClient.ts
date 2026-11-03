@@ -34,30 +34,73 @@ export class SettingsClient {
     private initialized = false;
     private initialHydration: Promise<AppSettings | null> | null = null;
 
+    private disposed = false;
+    private revision = 0;
+    private contextInvalidated = false;
+    private wakeTimer: ReturnType<typeof window.setTimeout> | null = null;
+    private retryTimer: ReturnType<typeof window.setTimeout> | null = null;
+    private cancelRetry: (() => void) | null = null;
+    private recovering = false;
+    private readonly onStorageChanged = (changes: any, areaName: string): void => {
+        if (this.disposed || areaName !== 'sync') return;
+        const normalized = normalizeAppSettings(changes?.[LEGACY_STORAGE_KEYS.appSettingsKey]?.newValue);
+        if (!normalized) return;
+        this.revision++;
+        this.cache = normalized;
+        this.emit();
+    };
+    private readonly onWake = (): void => {
+        if (this.disposed || this.contextInvalidated || this.recovering || this.wakeTimer !== null) return;
+        this.wakeTimer = window.setTimeout(() => {
+            this.wakeTimer = null;
+            if (this.disposed || this.contextInvalidated) return;
+            this.recovering = true;
+            void this.hydrateInitially().finally(() => { this.recovering = false; });
+        }, 100);
+    };
+    private readonly onVisible = (): void => {
+        if (document.visibilityState === 'visible') this.onWake();
+    };
+    private readonly onPageShow = (event: PageTransitionEvent): void => {
+        if (event.persisted) this.onWake();
+    };
+    private readonly onPageHide = (event: PageTransitionEvent): void => {
+        if (!event.persisted) this.dispose();
+    };
+
     init(): Promise<AppSettings | null> {
+        if (this.disposed) return Promise.resolve(null);
         if (this.initialized) return this.initialHydration ?? Promise.resolve(this.cache);
         this.initialized = true;
-
-        browser.storage.onChanged.addListener((changes: any, areaName: string) => {
-            if (areaName !== 'sync') return;
-            const change = changes?.[LEGACY_STORAGE_KEYS.appSettingsKey];
-            const next = change?.newValue;
-            const normalized = normalizeAppSettings(next);
-            if (!normalized) return;
-            this.cache = normalized;
-            this.emit();
-        });
-
-        // Content scripts can start a few milliseconds before the background
-        // runtime is ready to answer. Hydrate once, then allow exactly one
-        // bounded retry; after that the live storage listener remains the
-        // source of future updates. This avoids both the default-value race
-        // and an unbounded settings poller.
-        this.initialHydration = this.hydrateInitially();
+        browser.storage.onChanged.addListener(this.onStorageChanged);
+        window.addEventListener('pageshow', this.onPageShow);
+        window.addEventListener('pagehide', this.onPageHide);
+        document.addEventListener('resume', this.onWake);
+        document.addEventListener('visibilitychange', this.onVisible);
+        this.recovering = true;
+        this.initialHydration = this.hydrateInitially().finally(() => { this.recovering = false; });
         return this.initialHydration;
     }
 
+    dispose(): void {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.revision++;
+        browser.storage.onChanged.removeListener(this.onStorageChanged);
+        window.removeEventListener('pageshow', this.onPageShow);
+        window.removeEventListener('pagehide', this.onPageHide);
+        document.removeEventListener('resume', this.onWake);
+        document.removeEventListener('visibilitychange', this.onVisible);
+        if (this.wakeTimer !== null) window.clearTimeout(this.wakeTimer);
+        if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+        this.wakeTimer = this.retryTimer = null;
+        this.cancelRetry?.();
+        this.cancelRetry = null;
+        this.listeners.clear();
+    }
+
     subscribe(listener: Listener): () => void {
+        if (this.disposed) return () => undefined;
         this.listeners.add(listener);
         if (this.cache) listener({ settings: this.cache });
         return () => this.listeners.delete(listener);
@@ -68,12 +111,19 @@ export class SettingsClient {
     }
 
     async refresh(options?: RpcOptions): Promise<AppSettings | null> {
+        if (this.disposed || this.contextInvalidated) return null;
+        const revision = ++this.revision;
         const res = await requestRuntimeClient<{ settings?: unknown }>({
             v: PROTOCOL_VERSION,
             id: createRequestId(),
             type: 'settings:getAll',
-        } as any, options);
-        if (!res.ok) return null;
+        } as any, { ...options, recoverReadOnWake: true });
+        if (this.disposed) return null;
+        if (!res.ok) {
+            if (res.failure.code === 'CONTEXT_INVALIDATED') this.contextInvalidated = true;
+            return null;
+        }
+        if (revision !== this.revision) return this.cache;
         const settings = res.data?.settings;
         const normalized = normalizeAppSettings(settings);
         if (!normalized) return null;
@@ -84,10 +134,16 @@ export class SettingsClient {
 
     private async hydrateInitially(): Promise<AppSettings | null> {
         const first = await this.refresh({ timeoutMs: INITIAL_HYDRATION_TIMEOUT_MS });
+        if (this.disposed || this.contextInvalidated) return null;
         if (first || this.cache) return this.cache;
 
         await new Promise<void>((resolve) => {
-            window.setTimeout(resolve, INITIAL_HYDRATION_RETRY_DELAY_MS);
+            this.cancelRetry = resolve;
+            this.retryTimer = window.setTimeout(() => {
+                this.retryTimer = null;
+                this.cancelRetry = null;
+                resolve();
+            }, INITIAL_HYDRATION_RETRY_DELAY_MS);
         });
         return this.refresh({ timeoutMs: INITIAL_HYDRATION_TIMEOUT_MS });
     }

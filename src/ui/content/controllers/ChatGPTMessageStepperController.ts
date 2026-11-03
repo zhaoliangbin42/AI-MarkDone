@@ -1,3 +1,4 @@
+import { searchIcon } from '../../../assets/workspaceIcons';
 import { getChatGPTPageControlsCss } from '../components/pageControlsCss';
 import type { SiteAdapter } from '../../../drivers/content/adapters/base';
 import type { PageControlAction } from '../../../core/settings/types';
@@ -113,6 +114,7 @@ export class ChatGPTMessageStepperController {
         private readonly options: {
             onOpenBookmarksPanel?: () => Promise<void> | void;
             onNavigationControlsReady?: (previous: HTMLButtonElement, next: HTMLButtonElement) => void;
+            onOpenConversationSearch?: () => void;
             onOpenDetachedReader?: () => Promise<void> | void;
             onOpenInputEnhancement?: (anchor: HTMLElement) => void;
             onOpenPrompts?: (anchor: HTMLElement) => Promise<void> | void;
@@ -311,6 +313,7 @@ export class ChatGPTMessageStepperController {
         const inputEnhancement = this.createButton('open-input-enhancement', this.getLabel('settingsInputEnhancementControl', 'Input enhancement'), () => {
             this.options.onOpenInputEnhancement?.(inputEnhancement);
         }, textCursorIcon);
+        const searchConversation = this.createButton('search-conversation', t('conversationSearchLabel'), () => { this.setDrawerOpen(false); this.options.onOpenConversationSearch?.(); }, searchIcon);
         const refreshMessageNavigation = this.createButton(
             'chatgpt-refresh-message-navigation',
             this.getLabel('chatgptRefreshMessageNavigation', 'Refresh message navigation'),
@@ -324,7 +327,7 @@ export class ChatGPTMessageStepperController {
         const drawerActions = document.createElement('div');
         drawerActions.id = `${HOST_ID}-actions`;
         drawerActions.className = 'aimd-chatgpt-message-stepper__actions';
-        for (const button of [pageBookmark, detachedReader, prompts, inputEnhancement, refreshMessageNavigation]) {
+        for (const button of [pageBookmark, detachedReader, prompts, inputEnhancement, refreshMessageNavigation, searchConversation]) {
             const slot = document.createElement('div');
             slot.className = 'aimd-chatgpt-message-stepper__slot';
             slot.append(button);
@@ -414,6 +417,8 @@ export class ChatGPTMessageStepperController {
             button.setAttribute('aria-label', label);
             button.dataset.tooltip = label;
         }
+        const search = this.host?.querySelector<HTMLElement>('[data-action="search-conversation"]');
+        if (search) { search.setAttribute('aria-label', t('conversationSearchLabel')); search.dataset.tooltip = t('conversationSearchLabel'); }
         this.syncInputEnhancementState();
         this.syncPageBookmarkButton();
         this.syncPinnedControls();

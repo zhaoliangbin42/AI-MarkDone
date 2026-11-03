@@ -37,6 +37,7 @@ import {
     normalizeChatGPTDirectoryRightInsetPx,
     normalizeChatGPTDirectoryPreviewFontSizePx,
     normalizeChatGPTDirectoryPreviewMaxChars,
+    normalizeNavigationScale,
     normalizeChatGPTDirectorySettings,
     normalizeChatGPTNavigationSeekStepPx,
     normalizeChatGPTPageWidthScale,
@@ -885,6 +886,23 @@ export class SettingsTabView {
             const themeMode = value === 'light' || value === 'dark' ? value : 'auto';
             this.settings.appearance.themeMode = themeMode; void this.actions.setAppearanceSettings?.({ themeMode });
         });
+        toggle('reading', 'settings-directory-outline-enabled', t('replyOutlineLabel'), t('replyOutlineDesc'), () => this.settings.chatgptDirectory.outlineEnabled, value => {
+            this.settings.chatgptDirectory.outlineEnabled = value;
+            void this.actions.setChatGptDirectorySettings?.({ outlineEnabled: value });
+        });
+        for (const [field, label] of [['railScale', 'directoryScaleLabel'], ['outlineScale', 'replyOutlineScaleLabel']] as const) {
+            const slider = this.createSliderRow(staging, t(label), '', 50, 200, 10, `settings-directory-${field}-value`, value => `${value}%`);
+            slider.input.dataset.role = `settings-directory-${field}`;
+            slider.input.addEventListener('input', () => this.syncSliderValue(slider));
+            slider.input.addEventListener('change', () => {
+                const next = normalizeNavigationScale(slider.input.value);
+                this.settings.chatgptDirectory[field] = next;
+                this.syncSliderValue(slider, next);
+                void this.actions.setChatGptDirectorySettings?.({ [field]: next });
+            });
+            this.extraSync.push(() => this.syncSliderValue(slider, this.settings.chatgptDirectory[field]));
+            add('reading', slider.root);
+        }
         toggle('reading', 'settings-hide-official-navigation', t('settingsHideOfficialNavigation'), t('settingsHideOfficialNavigationDesc'), () => this.settings.chatgptDirectory.hideOfficialNavigation, value => {
             this.settings.chatgptDirectory.hideOfficialNavigation = value; void this.actions.setChatGptDirectorySettings?.({ hideOfficialNavigation: value });
         });

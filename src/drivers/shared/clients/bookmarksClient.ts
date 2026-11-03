@@ -35,7 +35,7 @@ async function call<T extends ExtRequest['type']>(type: T, payload?: any): Promi
         payload === undefined
             ? ({ v: PROTOCOL_VERSION, id: createRequestId(), type } as any)
             : ({ v: PROTOCOL_VERSION, id: createRequestId(), type, payload } as any);
-    return requestRuntimeClient(req);
+    return requestRuntimeClient(req, { recoverReadOnWake: type === 'bookmarks:list' || type === 'bookmarks:positions' });
 }
 
 export type ListResponse = { bookmarks: Bookmark[] };

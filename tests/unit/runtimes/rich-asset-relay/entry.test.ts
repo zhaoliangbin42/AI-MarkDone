@@ -28,6 +28,9 @@ describe('rich asset relay host', () => {
         expect(port.start).not.toHaveBeenCalled();
         listeners.get('message')!({ ...event, origin: 'https://chatgpt.com' });
         expect(port.start).toHaveBeenCalledTimes(1);
+        listeners.get('pagehide')!({ persisted: true });
+        expect(port.close).not.toHaveBeenCalled();
+        expect(listeners.has('message')).toBe(true);
         dispose();
         expect(port.close).toHaveBeenCalledTimes(1);
     });

@@ -1,3 +1,4 @@
+import { backgroundStorageQueue } from '../../../drivers/background/storage/asyncQueue';
 import { getChatGPTConversationId } from '../../../contracts/chatgptConversationId';
 import { createConversationDocumentKeyV1, isConversationDocumentRefV1 } from '../../../contracts/conversationContent';
 import { isChatGPTPageUrl } from '../../../contracts/chatgptHosts';
@@ -15,6 +16,8 @@ import { isRichBlocksV1 } from '../../../contracts/richContent';
 import { readReaderSessionAssetResult, matchesReaderRichBlockVersions } from '../../../services/reader/readerRichAssetProtocol';
 
 const STORAGE_KEY = 'aimd:readerSessions:v1';
+// A newly opened tab can request its snapshot before tabs.create returns its ID.
+const pendingSessionBindings = new Map<string, Promise<void>>();
 
 type ReaderSessionRecord = {
     sessionId: string;
@@ -91,17 +94,32 @@ async function writeStore(store: ReaderSessionStore): Promise<void> {
 }
 
 async function upsertSession(record: ReaderSessionRecord): Promise<void> {
-    const store = await readStore();
-    store[record.sessionId] = record;
-    await writeStore(store);
+    await backgroundStorageQueue.enqueue(async () => {
+        const store = await readStore();
+        store[record.sessionId] = record;
+        await writeStore(store);
+    });
+}
+
+async function updateExistingSession(record: ReaderSessionRecord, expectedUpdatedAt: number): Promise<boolean> {
+    return backgroundStorageQueue.enqueue(async () => {
+        const store = await readStore();
+        const current = store[record.sessionId];
+        if (!current || current.updatedAt !== expectedUpdatedAt) return false;
+        store[record.sessionId] = record;
+        await writeStore(store);
+        return true;
+    });
 }
 
 async function removeSession(sessionId: string): Promise<ReaderSessionRecord | null> {
-    const store = await readStore();
-    const record = store[sessionId] ?? null;
-    delete store[sessionId];
-    await writeStore(store);
-    return record;
+    return backgroundStorageQueue.enqueue(async () => {
+        const store = await readStore();
+        const record = store[sessionId] ?? null;
+        delete store[sessionId];
+        await writeStore(store);
+        return record;
+    });
 }
 
 async function findSessionsByTab(tabId: number): Promise<ReaderSessionRecord[]> {
@@ -262,24 +280,37 @@ export async function handleReaderSessionRequest(request: ExtRequest, sender: an
             updatedAt: Date.now(),
             snapshot: request.payload.snapshot,
         };
-        await upsertSession(record);
-        const readerTabId = await createReaderTab(sessionId);
-        if (readerTabId === null) {
-            await removeSession(sessionId);
-            return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Unable to open detached reader tab') };
+        let releaseBinding!: () => void;
+        pendingSessionBindings.set(sessionId, new Promise<void>(resolve => { releaseBinding = resolve; }));
+        try {
+            await upsertSession(record);
+            const readerTabId = await createReaderTab(sessionId);
+            if (readerTabId === null) {
+                await removeSession(sessionId);
+                return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Unable to open detached reader tab') };
+            }
+            const boundRecord = { ...record, readerTabId, updatedAt: Math.max(Date.now(), record.updatedAt + 1) };
+            if (!await updateExistingSession(boundRecord, record.updatedAt)) {
+                await removeTab(readerTabId);
+                return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Reader source closed during tab registration') };
+            }
+            return { response: ok(request, { sessionId, readerTabId }) };
+        } finally {
+            pendingSessionBindings.delete(sessionId);
+            releaseBinding();
         }
-        record.readerTabId = readerTabId;
-        record.updatedAt = Date.now();
-        await upsertSession(record);
-        return { response: ok(request, { sessionId, readerTabId }) };
     }
 
     const sessionId = (request as Extract<ExtRequest, { payload: { sessionId: string } }>).payload.sessionId;
+    await pendingSessionBindings.get(sessionId);
     const store = await readStore();
     const record = store[sessionId] ?? null;
     if (!record) return { response: errorResponse(request, 'NOT_FOUND', 'Reader session not found') };
 
     if (request.type === 'readerSession:get') {
+        if (record.readerTabId === null) {
+            return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Reader tab registration did not complete') };
+        }
         const senderTabId = getSenderTabId(sender);
         const senderError = ensureReaderSender(request, record, senderTabId);
         if (senderError) return { response: senderError };
@@ -344,11 +375,11 @@ export async function handleReaderSessionRequest(request: ExtRequest, sender: an
     if (request.type === 'readerSession:refresh' && sourceResponse.ok && sourceResponse.data && typeof sourceResponse.data === 'object') {
         const snapshot = (sourceResponse.data as { snapshot?: ReaderSessionSnapshot }).snapshot;
         if (snapshot) {
-            record.snapshot = snapshot;
-            record.sourceUrl = snapshot.sourceUrl;
-            record.updatedAt = Date.now();
-            await upsertSession(record);
-            return { response: ok(request, { session: record }) };
+            const refreshed = { ...record, snapshot, sourceUrl: snapshot.sourceUrl, updatedAt: Math.max(Date.now(), record.updatedAt + 1) };
+            if (!await updateExistingSession(refreshed, record.updatedAt)) {
+                return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Reader session changed during refresh') };
+            }
+            return { response: ok(request, { session: refreshed }) };
         }
     }
     if (!sourceResponse.ok) {

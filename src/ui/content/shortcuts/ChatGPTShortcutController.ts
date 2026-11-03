@@ -10,6 +10,7 @@ export class ChatGPTShortcutController {
         copy(event: KeyboardEvent): boolean;
         selection(command: ShortcutCommandId): boolean;
         navigate(delta: -1 | 1): boolean;
+        search?(): boolean;
         prompts: {
             canOpenSuggestions(event?: KeyboardEvent): boolean;
             openSuggestions(): Promise<boolean>;
@@ -35,6 +36,10 @@ export class ChatGPTShortcutController {
         for (const command of SHORTCUT_COMMANDS) {
             const binding = getEffectiveBinding(this.settings, command.id, platform);
             if (!binding || !chordMatchesEvent(binding, event, platform)) continue;
+            if (command.id === 'navigation.search') {
+                if (!isShortcutEventEligible(event, { allowEditable: true }) || !this.actions.search?.()) continue;
+                event.preventDefault(); event.stopPropagation(); return;
+            }
             if (command.scope === 'composer') {
                 const readerOwner = event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement && node.id === 'aimd-reader-panel-host');
                 if (!this.actions.prompts?.canOpenSuggestions(event)

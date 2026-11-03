@@ -24,7 +24,7 @@ content surface、detached Reader 与 background 之间原本直接把 `runtime.
   - last-good 数据在读取失败时保留
   - `CONTEXT_INVALIDATED` 提示刷新页面，其余可恢复读失败提供显式 Retry
   - 设置只有 background 成功确认后才更新 canonical state；写失败时回滚，初始 canonical 读取失败时锁定编辑
-  - detached Reader 只把可信的 `session: null` 解释为 expired
+  - detached Reader 把可信的 `session: null` 或 `NOT_FOUND` 解释为 expired；transport failure 仍单独显示
 - feature 代码不再直接消费 `sendExtRequest`; feature clients 统一通过 `requestRuntimeClient` 投影结果。
 
 ## Consequences
@@ -33,4 +33,8 @@ content surface、detached Reader 与 background 之间原本直接把 `runtime.
 - mutation 不会因为 timeout 被隐式执行两次；代价是临时失败需要用户显式恢复。
 - 每个新增 RPC consumer 必须为真实 empty 与 transport error 分别建模，并为 failure presentation 添加回归测试。
 - 每个 mutation consumer 必须验证 background acknowledgement；快速连续的全量设置写入必须串行地基于最新 confirmed state 合并，防止字段丢失和陈旧 rollback。
-- 如果未来需要安全自动重试，必须先在对应 request family 的协议中定义幂等 identity、去重窗口和 delivery 证明，再更新本 ADR 与 `RUNTIME_PROTOCOL.md`。
+- 如果未来需要 mutation 自动重试，必须先在对应 request family 的协议中定义幂等 identity、去重窗口和 delivery 证明，再更新本 ADR 与 `RUNTIME_PROTOCOL.md`。
+
+## 2026-11-03: Bounded read recovery
+
+Feature clients may explicitly opt into `recoverReadOnWake` for allowlisted snapshot reads (`settings:getAll/getCategory`, `readerSession:get`, `bookmarks:list/positions`). Only `RECEIVER_UNAVAILABLE` with known not-sent delivery gets one delayed retry, sharing the original timeout deadline. The default remains no retry. Mutation, timeout, invalid response and invalidated context are never retried by this option. Settings wake recovery is event-driven and coalesced, not a periodic keepalive or background poller.

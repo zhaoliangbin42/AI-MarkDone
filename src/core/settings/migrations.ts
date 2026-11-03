@@ -131,6 +131,11 @@ export function migrateSortMode(oldMode: unknown): AppSettings['bookmarks']['sor
     return DEFAULT_SETTINGS.bookmarks.sortMode;
 }
 
+export function normalizeNavigationScale(value: unknown): number {
+    const n = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''));
+    return Number.isFinite(n) ? Math.round(Math.min(200, Math.max(50, n)) / 10) * 10 : 100;
+}
+
 export function normalizeChatGPTDirectorySettings(value: unknown): AppSettings['chatgptDirectory'] {
     const record = isRecord(value) ? value : {};
     const mode = (record as any).mode === 'expanded' ? 'expanded' : DEFAULT_SETTINGS.chatgptDirectory.mode;
@@ -144,6 +149,9 @@ export function normalizeChatGPTDirectorySettings(value: unknown): AppSettings['
         promptLabelMode,
         hideOfficialNavigation: Boolean((record as any).hideOfficialNavigation ?? DEFAULT_SETTINGS.chatgptDirectory.hideOfficialNavigation),
         rightInsetPx: normalizeChatGPTDirectoryRightInsetPx((record as any).rightInsetPx),
+        railScale: normalizeNavigationScale(record.railScale),
+        outlineEnabled: record.outlineEnabled !== false,
+        outlineScale: normalizeNavigationScale(record.outlineScale),
         previewFontSizePx: normalizeChatGPTDirectoryPreviewFontSizePx(record.previewFontSizePx ?? (typeof record.previewFontScale === 'number' ? 13 * record.previewFontScale / 100 : undefined)),
         previewMaxChars: normalizeChatGPTDirectoryPreviewMaxChars((record as any).previewMaxChars),
         previewAssistant: typeof record.previewAssistant === 'boolean' ? record.previewAssistant : DEFAULT_SETTINGS.chatgptDirectory.previewAssistant,

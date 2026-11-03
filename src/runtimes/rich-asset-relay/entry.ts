@@ -151,10 +151,13 @@ export function installRichAssetRelayHost(target: Window): () => void {
         host?.dispose();
         connectedPort?.close();
         target.removeEventListener('message', connect);
-        target.removeEventListener('pagehide', dispose);
+        target.removeEventListener('pagehide', onPageHide);
+    };
+    const onPageHide = (event: PageTransitionEvent) => {
+        if (!event.persisted) dispose();
     };
     target.addEventListener('message', connect);
-    target.addEventListener('pagehide', dispose);
+    target.addEventListener('pagehide', onPageHide);
     return dispose;
 }
 

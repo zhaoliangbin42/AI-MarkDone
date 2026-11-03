@@ -113,6 +113,7 @@ export class ChatGPTDirectoryRail {
     private interactionIdleTimer: number | null = null;
     private onSelect: (round: ChatGPTConversationRound) => void;
     private previewAssistant = false;
+    private externalPreview: { round: ChatGPTConversationRound; anchor: DOMRect } | null = null;
     private previewMaxChars = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS;
     private previewActionsFactory: ChatGPTDirectoryPreviewActionsFactory | null = null;
     private previewToolbar: MessageToolbar | null = null;
@@ -317,6 +318,28 @@ export class ChatGPTDirectoryRail {
 
     setPreviewAssistant(value: boolean): void {
         this.previewAssistant = Boolean(value);
+        this.renderPreview();
+    }
+
+    setScale(value: number): void {
+        const scale = Math.round(Math.min(200, Math.max(50, value || 100)) / 10) / 10;
+        this.rootEl.style.setProperty('--_directory-scale', String(scale));
+        this.rootEl.style.setProperty('--_directory-list-max-height', `${78 / scale}vh`);
+    }
+
+    showExternalPreview(round: ChatGPTConversationRound, anchor: DOMRect): void {
+        this.clearPreviewCloseTimer();
+        this.externalPreview = { round, anchor };
+        this.previewEl.dataset.external = '1';
+        this.renderPreview();
+    }
+
+    hideExternalPreview(): void {
+        delete this.previewEl.dataset.external;
+        this.externalPreview = null;
+        this.previewEl.style.removeProperty('width');
+        this.previewEl.style.removeProperty('max-height');
+        this.previewPosition = null;
         this.renderPreview();
     }
 
@@ -591,7 +614,7 @@ export class ChatGPTDirectoryRail {
     private renderPreview(): void {
         this.ensurePreviewAttached();
         const position = this.previewPosition;
-        const round = position == null ? null : this.roundsByPosition.get(position);
+        const round = this.externalPreview?.round ?? (position == null ? null : this.roundsByPosition.get(position));
         if (!round) {
             this.previewEl.dataset.open = '0';
             this.previewPosition = null;
@@ -731,6 +754,7 @@ export class ChatGPTDirectoryRail {
         this.previewDocumentPointerDown = (event: Event) => {
             const target = event.target;
             if (target instanceof Node && (this.previewEl.contains(target) || this.rootEl.contains(target))) return;
+            this.externalPreview = null;
             this.previewPosition = null;
             this.hoverPosition = null;
             this.setExpanded(false);
@@ -740,6 +764,7 @@ export class ChatGPTDirectoryRail {
         };
         this.previewKeyDown = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
+            this.externalPreview = null;
             this.previewPosition = null;
             this.hoverPosition = null;
             this.setExpanded(false);
@@ -778,6 +803,7 @@ export class ChatGPTDirectoryRail {
             this.hoverPosition = null;
             this.setExpanded(false);
             this.renderHoverState();
+            this.externalPreview = null;
             this.previewPosition = null;
             this.previewEl.dataset.open = '0';
             this.removePreviewGlobalHandlers();
@@ -787,7 +813,7 @@ export class ChatGPTDirectoryRail {
 
     private positionPreview(): void {
         if (this.previewEl.dataset.open !== '1') return;
-        const railRect = this.rootEl.getBoundingClientRect();
+        const railRect = this.externalPreview?.anchor ?? (this.rootEl.shadowRoot?.querySelector<HTMLElement>('.rail')?.getBoundingClientRect() || this.rootEl.getBoundingClientRect());
 
         const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
         const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 768;
@@ -796,6 +822,18 @@ export class ChatGPTDirectoryRail {
         const gutter = Number.parseFloat(computed?.getPropertyValue('--_directory-preview-gutter') ?? '') || 12;
         const availableLeft = Math.max(0, railRect.left - gap - gutter);
         const availableRight = Math.max(0, viewportWidth - railRect.right - gap - gutter);
+        if (this.externalPreview && Math.max(availableLeft, availableRight) < 240) {
+            const width = Math.max(0, viewportWidth - gutter * 2);
+            this.previewEl.style.maxWidth = `${width}px`;
+            this.previewEl.style.width = `${width}px`;
+            this.previewEl.style.boxSizing = 'border-box';
+            this.previewEl.style.maxHeight = `${Math.max(80, viewportHeight - railRect.bottom - gap - gutter)}px`;
+            this.previewEl.style.left = `${gutter}px`;
+            this.previewEl.style.top = `${Math.min(railRect.bottom + gap, viewportHeight - 100)}px`;
+            return;
+        }
+        this.previewEl.style.removeProperty('width');
+        this.previewEl.style.removeProperty('max-height');
         const placeLeft = availableLeft >= availableRight;
         const available = Math.min(viewportWidth * PREVIEW_MAX_VIEWPORT_RATIO, placeLeft ? availableLeft : availableRight);
         this.previewEl.style.maxWidth = `${available}px`;
@@ -894,7 +932,7 @@ export class ChatGPTDirectoryRail {
   pointer-events: auto;
 }
 @media (max-width: 560px) {
-  .aimd-chatgpt-directory-preview { display: none; }
+  .aimd-chatgpt-directory-preview:not([data-external="1"]) { display: none; }
 }
 
 `;
@@ -924,7 +962,8 @@ export class ChatGPTDirectoryRail {
   flex-direction: column;
   align-items: flex-end;
   gap: var(--aimd-space-1);
-  transform: translateY(-50%);
+  transform: translateY(-50%) scale(var(--_directory-scale, 1));
+  transform-origin: right center;
   pointer-events: auto;
 }
 .rail__navigation {

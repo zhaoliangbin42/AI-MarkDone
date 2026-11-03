@@ -543,3 +543,28 @@ parses relative display strings. Missing/invalid/ambiguous time stays hidden.
 saved and included in portable settings, without changing rail labels or the
 underlying message. A missing value uses the default-theme 13px; previously
 stored development percentages convert using that 13px baseline.
+
+### In-page reply outline and conversation search
+
+The page outline reads visible semantic heading elements only from mounted,
+obtained assistant surfaces; hidden role headings and code examples are excluded.
+It occupies the left gutter and is bounded by the reply's bottom. It hides for
+headingless replies or insufficient space, and expands title levels on hover or
+focus. `chatgptDirectory.outlineEnabled` defaults on; `outlineScale` and
+`railScale` independently range from 50 to 200 in steps of 10, default 100.
+Both scales and the outline switch use normal settings and portable transfer.
+
+Search is available inside the lower-right drawer, hidden when collapsed. It
+searches obtained questions and replies, never triggers history fetches, groups
+by message identity and shows a prompt title plus a bounded matching excerpt.
+Results use the existing Directory preview renderer and settings. Navigation
+resolves stable assistant identity against the latest frame; closing aborts the
+request and route changes dismiss stale results. Query text is session-local.
+The initial result page is 100 messages, with explicit loading of more results.
+Desktop results occupy the left-center area so previews fit beside them; narrow
+layouts reserve space below results for the same preview.
+
+Conversation search uses the shared shortcut registry as `navigation.search`,
+default Cmd/Ctrl+Shift+F. It works on the page and in its composer, respects IME
+and dialog scopes, and participates in conflict detection across both composer
+and page commands. Native Cmd/Ctrl+F is unchanged.

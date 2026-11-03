@@ -1,4 +1,7 @@
 import '../browserExtensionMock';
+import { ChatGPTReplyOutlineController } from '../../../src/ui/content/controllers/ChatGPTReplyOutlineController';
+import { ChatGPTConversationSearchController } from '../../../src/ui/content/controllers/ChatGPTConversationSearchController';
+
 
 import { InputEnhancementPopover } from '../../../src/ui/content/components/InputEnhancementPopover';
 import { Icons } from '../../../src/assets/icons';
@@ -89,6 +92,8 @@ const adapter = {
 let variant: VisualHarnessVariant = { theme: 'light', locale: 'en' };
 let toolbar: MessageToolbar;
 let directory: ChatGPTDirectoryRail;
+let outline: ChatGPTReplyOutlineController | null = null;
+let search: ChatGPTConversationSearchController | null = null;
 let stepper: ChatGPTMessageStepperController;
 let progress: TaskProgressPanel;
 let progressScope: AppearanceScope;
@@ -182,6 +187,7 @@ function mountStepper(): void {
             };
         }),
     };
+    (frame as any).snapshot = { schemaVersion: 1, document: documentRef, contentToken:'fixture', coverage:'complete', historyStatus:'partial', turns:frame.obtainedTurns.map(item=>item.turn) };
     const surface: ConversationSurfacePortV1 = {
         readFrame: () => frame, subscribeFrame: (listener) => { listener(frame); return () => undefined; }, refreshSurface: () => undefined,
         materialization: {
@@ -189,11 +195,28 @@ function mountStepper(): void {
             subscribe: () => () => undefined, resolveElement: () => null, locate: async () => 'missing',
         },
     };
+    outline?.dispose(); search?.dispose();
+    if (directoryFixtureParams.has('navigation-upgrade')) {
+        for (const group of groups) {
+            const content = group.assistantContentRootEl!;
+            if (!content.querySelector('h2')) content.innerHTML = '<h2>Overview</h2><p>' + 'Example content '.repeat(50) + '</p><h3>Details</h3><p>' + 'More details '.repeat(50) + '</p><h2>Summary</h2><p>Final conclusion.</p>';
+        }
+        for (const item of frame.obtainedTurns) (item.turn as any).assistantMarkdown = '## Overview\nExample runtime content\n### Details\nMore details\n## Summary\nConclusion';
+        outline = new ChatGPTReplyOutlineController(surface); outline.setAppearance(createAppearanceSnapshot(variant.theme)); outline.init();
+        outline.setSettings(true, Number(directoryFixtureParams.get('outlineScale') ?? 100));
+        directory.setScale(Number(directoryFixtureParams.get('railScale') ?? 100));
+        search = new ChatGPTConversationSearchController(surface, { navigate: async input => { const item=frame.obtainedTurns.find(t=>t.target.assistantMessageId===input.assistantMessageId); item?.materialization?.assistantElement.scrollIntoView(); return {ok:true,phase:'already-mounted',resolvedBy:'identity',target:input} as any; }, cancelActive:()=>{} }, {
+            showSearchPreview: (id,rect)=>{const index=frame.obtainedTurns.findIndex(t=>t.target.assistantMessageId===id);const g=groups[index];if(g)directory.showExternalPreview({id:g.id,position:index+1,userPrompt:g.userPromptText??'',assistantContent:g.assistantContentRootEl?.textContent??'',preview:'',messageId:id,userMessageId:null,assistantMessageId:id},rect);},
+            hideSearchPreview:()=>directory.hideExternalPreview(),
+        });
+        search.setAppearance(createAppearanceSnapshot(variant.theme));
+    }
     inputEnhancement?.dispose();
     inputEnhancement = new InputEnhancementPopover(async () => true);
     inputEnhancement.setAppearance(createAppearanceSnapshot(variant.theme));
     stepper = new ChatGPTMessageStepperController(adapter, {
         onNavigationControlsReady: (previous, next) => directory.setNavigationControls(previous, next),
+        onOpenConversationSearch: () => search?.open(),
         onOpenInputEnhancement: anchor => inputEnhancement.toggle(anchor),
         surface,
         onOpenBookmarksPanel: () => showToast({ text: 'Bookmarks opened' }),

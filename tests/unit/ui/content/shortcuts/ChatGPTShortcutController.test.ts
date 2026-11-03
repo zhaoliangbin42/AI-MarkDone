@@ -10,6 +10,7 @@ afterEach(()=>{controllers.splice(0).forEach(c=>c.dispose());scopes.splice(0).fo
 function setup(settings: ShortcutSettings = normalizeShortcutSettings(undefined)) {
     vi.spyOn(navigator,'platform','get').mockReturnValue('Win32');
     const actions = {
+        search: vi.fn(() => true),
         copy: vi.fn(()=>true), selection: vi.fn(()=>true), navigate: vi.fn(()=>true),
         prompts: {canOpenSuggestions:vi.fn((e?:KeyboardEvent)=>e?.composedPath().some(n=>n instanceof HTMLTextAreaElement)??false),openSuggestions:vi.fn(async()=>true),openManager:vi.fn(async()=>undefined)},
     };
@@ -84,4 +85,15 @@ describe('ChatGPT shortcut user trigger',()=>{
         pressDefault('selection.annotate');expect(actions.selection).not.toHaveBeenCalled();press('Digit7');expect(actions.selection).toHaveBeenCalledExactlyOnceWith('selection.annotate');
         controller.setSettings({...normalizeShortcutSettings(undefined),enabled:false});pressDefault('selection.highlight.blue');expect(actions.selection).toHaveBeenCalledTimes(1);controller.setActive(false);pressDefault('selection.highlight.blue');expect(actions.selection).toHaveBeenCalledTimes(1);
     });
+});
+
+it('opens conversation search with Mod+Shift+F, preserves native find and respects overrides and IME', () => {
+    const {controller, actions}=setup(); const input=document.createElement('textarea');document.body.append(input);input.focus();
+    expect(pressDefault('navigation.search',input).defaultPrevented).toBe(true);expect(actions.search).toHaveBeenCalledOnce();
+    expect(press('KeyF',input,{shiftKey:false}).defaultPrevented).toBe(false);
+    expect(pressDefault('navigation.search',input,{isComposing:true}).defaultPrevented).toBe(false);
+    controller.setSettings(normalizeShortcutSettings({enabled:true,overrides:{'navigation.search':{code:'KeyG',primary:true,shift:true,alt:false}},disabled:[]}));
+    expect(press('KeyF',input).defaultPrevented).toBe(false);expect(press('KeyG',input).defaultPrevented).toBe(true);
+    controller.setSettings(normalizeShortcutSettings({enabled:true,overrides:{},disabled:['navigation.search']}));
+    expect(press('KeyF',input).defaultPrevented).toBe(false);
 });

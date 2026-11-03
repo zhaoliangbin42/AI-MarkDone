@@ -200,6 +200,130 @@ describe('reader session background handler', () => {
         expect(denied?.response.error?.code).toBe('PERMISSION_DENIED');
     });
 
+    it('waits for tab binding when the new Reader requests its session before tabs.create completes', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        let complete!: () => void;
+        let sessionId = '';
+        tabs.create.mockImplementation((params, callback) => {
+            sessionId = new URLSearchParams(new URL(params.url).hash.slice(1)).get('sessionId')!;
+            complete = () => callback({ id: 500 });
+        });
+        const creating = handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot('early') }), { tab: { id: 101 } });
+        await vi.waitFor(() => expect(complete).toBeTypeOf('function'));
+        let settled = false;
+        const reading = handleReaderSessionRequest(request('readerSession:get', { sessionId }), { tab: { id: 500 } }).then(result => { settled = true; return result; });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const settledBeforeBinding = settled;
+        complete();
+        await creating;
+        expect((await reading)?.response.ok).toBe(true);
+        expect(settledBeforeBinding).toBe(false);
+        const denied = await handleReaderSessionRequest(request('readerSession:get', { sessionId }), { tab: { id: 999 } });
+        expect(denied?.response.error?.code).toBe('PERMISSION_DENIED');
+    });
+
+    it('keeps first get pending until the reader-tab binding is persisted', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        const area = (globalThis as any).browser.storage.session;
+        area.get.mockImplementation(async (key: string) => ({ [key]: structuredClone(storageData[key]) }));
+        let persistBinding!: () => void;
+        area.set.mockImplementation(async (patch: Record<string, unknown>) => {
+            const copy = structuredClone(patch);
+            const record = Object.values(copy[STORAGE_KEY] as Record<string, any>)[0];
+            if (record?.readerTabId !== null) await new Promise<void>(resolve => { persistBinding = resolve; });
+            Object.assign(storageData, copy);
+        });
+        const creating = handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot('slow-storage') }), { tab: { id: 101 } });
+        await vi.waitFor(() => expect(persistBinding).toBeTypeOf('function'));
+        const sessionId = Object.keys(storageData[STORAGE_KEY] as object)[0];
+        let settled = false;
+        const reading = handleReaderSessionRequest(request('readerSession:get', { sessionId }), { tab: { id: 500 } }).then(result => { settled = true; return result; });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const settledBeforePersistence = settled;
+        persistBinding();
+        await creating;
+        expect((await reading)?.response.ok).toBe(true);
+        expect(settledBeforePersistence).toBe(false);
+    });
+
+    it('releases waiting readers when tab creation fails and removes the incomplete session', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        let complete!: () => void;
+        let sessionId = '';
+        tabs.create.mockImplementation((params, callback) => {
+            sessionId = new URLSearchParams(new URL(params.url).hash.slice(1)).get('sessionId')!;
+            complete = () => callback(null);
+        });
+        const creating = handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot('failed-tab') }), { tab: { id: 101 } });
+        await vi.waitFor(() => expect(complete).toBeTypeOf('function'));
+        const reading = handleReaderSessionRequest(request('readerSession:get', { sessionId }), { tab: { id: 500 } });
+        complete();
+        expect((await creating)?.response.error?.code).toBe('SOURCE_UNAVAILABLE');
+        expect((await reading)?.response.error?.code).toBe('NOT_FOUND');
+    });
+
+    it('reports an interrupted tab binding as unavailable rather than a permission mismatch', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        storageData[STORAGE_KEY] = { interrupted: { sessionId: 'interrupted', sourceTabId: 101, readerTabId: null, snapshot: snapshot('interrupted') } };
+        const reading = await handleReaderSessionRequest(request('readerSession:get', { sessionId: 'interrupted' }), { tab: { id: 500 } });
+        expect(reading?.response.error?.code).toBe('SOURCE_UNAVAILABLE');
+        expect(reading?.response.data).toBeUndefined();
+    });
+
+    it('preserves both sessions when two Readers open concurrently', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        const area = (globalThis as any).browser.storage.session;
+        area.get.mockImplementation(async (key: string) => ({ [key]: structuredClone(storageData[key]) }));
+        area.set.mockImplementation(async (patch: Record<string, unknown>) => { Object.assign(storageData, structuredClone(patch)); });
+        const opened = await Promise.all([101, 102].map(id => handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot(String(id)) }), { tab: { id } })));
+        for (const result of opened) {
+            const data = result!.response.data as { sessionId: string; readerTabId: number };
+            const read = await handleReaderSessionRequest(request('readerSession:get', { sessionId: data.sessionId }), { tab: { id: data.readerTabId } });
+            expect(read?.response.ok).toBe(true);
+        }
+    });
+
+    it('does not resurrect a closed session when its refresh finishes late', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        const created = await handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot('late-refresh') }), { tab: { id: 101 } });
+        const { sessionId } = created!.response.data as { sessionId: string };
+        let finish!: () => void;
+        tabs.sendMessage.mockImplementation((_tabId, forwarded, callback) => {
+            if (forwarded.type === 'readerSession:refresh') finish = () => callback({ v: PROTOCOL_VERSION, id: forwarded.id, type: forwarded.type, ok: true, data: { snapshot: snapshot('late') } });
+            else callback({ v: PROTOCOL_VERSION, id: forwarded.id, type: forwarded.type, ok: true, data: {} });
+        });
+        const refreshing = handleReaderSessionRequest(request('readerSession:refresh', { sessionId }), { tab: { id: 500 } });
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        await handleReaderSessionRequest(request('readerSession:close', { sessionId }), { tab: { id: 500 } });
+        finish();
+        expect((await refreshing)?.response.ok).toBe(false);
+        expect((await handleReaderSessionRequest(request('readerSession:get', { sessionId }), { tab: { id: 500 } }))?.response.error?.code).toBe('NOT_FOUND');
+    });
+
+    it('reads persisted Reader sessions after the background module restarts', async () => {
+        const first = await loadHandler();
+        const created = await first.handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot('sleep') }), { tab: { id: 101 } });
+        const { sessionId } = created!.response.data as { sessionId: string };
+        vi.resetModules();
+        const restarted = await import('../../../../src/runtimes/background/handlers/readerSession');
+        const reading = await restarted.handleReaderSessionRequest(request('readerSession:get', { sessionId }), { tab: { id: 500 } });
+        expect(reading?.response.ok).toBe(true);
+        expect(reading?.response.data).toMatchObject({ session: { snapshot: snapshot('sleep') } });
+    });
+
+    it('does not recreate a session when the source closes while its Reader tab is opening', async () => {
+        const handler = await loadHandler();
+        let finish!: () => void;
+        tabs.create.mockImplementation((_params, callback) => { finish = () => callback({ id: 500 }); });
+        const creating = handler.handleReaderSessionRequest(request('readerSession:create', { snapshot: snapshot('closing-source') }), { tab: { id: 101 } });
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        await handler.handleReaderSessionTabRemoved(101);
+        finish();
+        expect((await creating)?.response.error?.code).toBe('SOURCE_UNAVAILABLE');
+        expect(Object.keys(storageData[STORAGE_KEY] as object)).toHaveLength(0);
+        expect(tabs.remove).toHaveBeenCalledWith(500, expect.any(Function));
+    });
+
     it('does not fall back to persistent local storage when session storage is unavailable', async () => {
         const { handleReaderSessionRequest } = await loadHandler({ withSessionStorage: false, withLocalStorage: true });
         const create = await handleReaderSessionRequest(

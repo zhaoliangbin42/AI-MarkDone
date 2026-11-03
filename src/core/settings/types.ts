@@ -60,6 +60,9 @@ export type ChatGPTDirectorySettings = {
     promptLabelMode: ChatGPTDirectoryPromptLabelMode;
     hideOfficialNavigation: boolean;
     rightInsetPx: number;
+    railScale: number;
+    outlineEnabled: boolean;
+    outlineScale: number;
     previewFontSizePx: number;
     previewMaxChars: number;
     previewAssistant: boolean;
@@ -242,6 +245,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
         promptLabelMode: 'head',
         hideOfficialNavigation: true,
         rightInsetPx: DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX,
+        railScale: 100,
+        outlineEnabled: true,
+        outlineScale: 100,
         previewFontSizePx: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
         previewMaxChars: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS,
         previewAssistant: true,

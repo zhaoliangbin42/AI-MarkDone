@@ -1,3 +1,4 @@
+import { logger } from '../../core/logger';
 import { PROTOCOL_VERSION, createRequestId, isReaderSessionRichContentWithinBudget, type ReaderSessionSnapshot } from '../../contracts/protocol';
 import { isReaderAnnotationDocument } from '../../contracts/readerAnnotations';
 import { DEFAULT_GLOBAL_FONT_SIZE_PX, DEFAULT_SETTINGS, type AppSettings } from '../../core/settings/types';
@@ -160,10 +161,10 @@ async function loadSettings(): Promise<AppSettings> {
         v: PROTOCOL_VERSION,
         id: createRequestId(),
         type: 'settings:getAll',
-    });
+    }, { recoverReadOnWake: true });
     if (!response.ok) throw new RuntimeClientRequestError(response.failure);
     if (!response.data?.settings || typeof response.data.settings !== 'object') {
-        throw new Error('Settings response is invalid.');
+        throw invalidPayloadError('Settings response is invalid.');
     }
     return response.data.settings as AppSettings;
 }
@@ -174,7 +175,7 @@ async function getSession(sessionId: string): Promise<ReaderSessionRecord | null
         id: createRequestId(),
         type: 'readerSession:get',
         payload: { sessionId },
-    });
+    }, { recoverReadOnWake: true });
     if (!response.ok) throw new RuntimeClientRequestError(response.failure);
     return decodeReaderSessionPayload(response.data, 'readerSession:get', { allowNull: true });
 }
@@ -204,6 +205,25 @@ async function readBookmarkedPositions(url: string, items: ReaderItem[]): Promis
     return new Set(resolveConversationBookmarkPositions(response.data.bookmarks, url, turns, isSamePageUrl));
 }
 
+type StartupStage = 'settings' | 'session' | 'render';
+let startupStage: StartupStage = 'settings';
+
+function failureCode(error: unknown): string {
+    return error instanceof RuntimeClientRequestError ? error.failure.code : 'UNEXPECTED';
+}
+
+function startupFailureKey(error: unknown): string {
+    const code = failureCode(error);
+    if (startupStage === 'settings') return 'detachedReaderSettingsFailed';
+    if (startupStage === 'session') {
+        if (code === 'NOT_FOUND') return 'detachedReaderSessionExpired';
+        if (code === 'PERMISSION_DENIED') return 'detachedReaderSessionDenied';
+        if (code === 'INVALID_RESPONSE') return 'detachedReaderSessionInvalid';
+        return 'detachedReaderSessionLoadFailed';
+    }
+    return 'detachedReaderRenderFailed';
+}
+
 async function run(): Promise<void> {
     ensurePageTokens();
     const sessionId = getSessionId();
@@ -217,6 +237,7 @@ async function run(): Promise<void> {
     setCanonicalMarkdownCopyFormulaFormat(settings.formula.markdownCopyFormulaFormat);
     let activeLocale = settings.language ?? DEFAULT_SETTINGS.language;
     await setLocale(activeLocale);
+    startupStage = 'render';
     const panel = new ReaderPanel();
     const sendPopover = new SendPopover();
     const promptLibraryClient = createPromptLibraryClient();
@@ -296,12 +317,14 @@ async function run(): Promise<void> {
         listReaderPrompts: listReaderPromptsFromLibrary,
     });
 
+    startupStage = 'session';
     let session = await getSession(sessionId);
     if (!session) {
         promptManager.dispose();
         renderStatus(t('detachedReaderSessionExpired'));
         return;
     }
+    startupStage = 'render';
     window.addEventListener('keydown', onPromptShortcut, true);
 
     const unsubscribeSettings = settingsClient.subscribe((snapshot) => {
@@ -328,16 +351,36 @@ async function run(): Promise<void> {
         promptManager.dispose();
         window.removeEventListener('keydown', onPromptShortcut, true);
         unsubscribeSettings();
-        window.removeEventListener('pagehide', disposeSettingsBackflow);
+        settingsClient.dispose();
+        window.removeEventListener('pagehide', onPageHide);
     };
-    window.addEventListener('pagehide', disposeSettingsBackflow, { once: true });
+    const onPageHide = (event: PageTransitionEvent): void => {
+        if (!event.persisted) disposeSettingsBackflow();
+    };
+    window.addEventListener('pagehide', onPageHide);
     settingsClient.init();
 
     const showSession = async (): Promise<void> => {
         if (!session) return;
-        const bookmarkedPositions = await readBookmarkedPositions(session.snapshot.sourceUrl, toReaderItems(session.snapshot));
+        let bookmarksAvailable = true;
+        const loadBookmarks = async (snapshot: ReaderSessionSnapshot): Promise<Set<number>> => {
+            try {
+                const positions = await readBookmarkedPositions(snapshot.sourceUrl, toReaderItems(snapshot));
+                bookmarksAvailable = true;
+                return positions;
+            } catch (error) {
+                bookmarksAvailable = false;
+                logger.warn('[AI-MarkDone][DetachedReader] Bookmark state unavailable', { stage: 'bookmarks', code: failureCode(error) });
+                return new Set();
+            }
+        };
+        const withBookmarks = (snapshot: ReaderSessionSnapshot): ReaderItem[] => bookmarksAvailable
+            ? applyBookmarkMetadata(toReaderItems(snapshot), bookmarkedPositions)
+            : toReaderItems(snapshot).map(item => ({ ...item, meta: { ...item.meta, bookmarked: undefined, bookmarkable: false } }));
+        const bookmarkedPositions = await loadBookmarks(session.snapshot);
+        if (settingsDisposed) return;
         const detachedSendPort = createDetachedReaderSendPort(sessionId);
-        const items = applyBookmarkMetadata(toReaderItems(session.snapshot), bookmarkedPositions);
+        const items = withBookmarks(session.snapshot);
         const actions = createConversationReaderActions({
             refresh: {
                 refresh: async (ctx) => {
@@ -347,6 +390,7 @@ async function run(): Promise<void> {
                         type: 'readerSession:refresh',
                         payload: { sessionId },
                     }, { timeoutMs: 12000 });
+                    if (settingsDisposed) return;
                     if (!response.ok) {
                         ctx.notify(response.message);
                         return;
@@ -358,16 +402,19 @@ async function run(): Promise<void> {
                     );
                     if (!refreshedSession) throw invalidPayloadError('Invalid readerSession:refresh response payload');
                     session = refreshedSession;
-                    const refreshedBookmarkedPositions = await readBookmarkedPositions(refreshedSession.snapshot.sourceUrl, toReaderItems(refreshedSession.snapshot));
+                    const refreshedBookmarkedPositions = await loadBookmarks(refreshedSession.snapshot);
+                    if (settingsDisposed) return;
                     bookmarkedPositions.clear();
                     refreshedBookmarkedPositions.forEach((position) => bookmarkedPositions.add(position));
-                    const refreshedItems = applyBookmarkMetadata(toReaderItems(refreshedSession.snapshot), bookmarkedPositions);
+                    const refreshedItems = withBookmarks(refreshedSession.snapshot);
                     applyAppearance(createAppearanceSnapshot(resolveAppearanceTheme(refreshedSession.snapshot.theme, settings?.appearance?.themeMode), getThemeOverrides(settings)));
                     await panel.replaceItems(refreshedItems, { preserveCurrentIdentity: true });
-                    ctx.notify(t('detachedReaderRefreshed'));
+                    if (settingsDisposed) return;
+                    ctx.notify(t(bookmarksAvailable ? 'detachedReaderRefreshed' : 'detachedReaderBookmarksFailed'));
                 },
             },
             bookmark: {
+                isAvailable: () => bookmarksAvailable,
                 resolveUrl: () => session?.snapshot.sourceUrl ?? window.location.href,
                 isBookmarked: (url, position) => {
                     if (!session) return false;
@@ -471,11 +518,15 @@ async function run(): Promise<void> {
                 renderStatus(t('detachedReaderClosed'));
             },
         });
+        if (settingsDisposed) { panel.hide(); return; }
+        if (!bookmarksAvailable) panel.notify(t('detachedReaderBookmarksFailed'), 6000);
     };
 
     await showSession();
 }
 
-void run().catch(() => {
-    renderStatus(t('detachedReaderStartFailed'));
+void run().catch((error: unknown) => {
+    const code = failureCode(error);
+    logger.error('[AI-MarkDone][DetachedReader] Startup failed', { stage: startupStage, code });
+    renderStatus(`${t(startupFailureKey(error))} [${startupStage}:${code}]`);
 });
