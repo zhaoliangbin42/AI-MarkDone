@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { TooltipDelegate, showEphemeralTooltip } from '@/utils/tooltip';
+import { retainDocumentTooltipDelegate, TooltipDelegate, showEphemeralTooltip } from '@/utils/tooltip';
 
 function createTarget(rect: Partial<DOMRect>): HTMLButtonElement {
     const root = document.createElement('div');
@@ -25,6 +25,39 @@ function createTarget(rect: Partial<DOMRect>): HTMLButtonElement {
 }
 
 describe('TooltipDelegate', () => {
+    it('preserves pasted link titles on a themed page and upgrades extension controls', async () => {
+        const page = document.documentElement;
+        const previousTheme = page.getAttribute('data-aimd-theme');
+        page.setAttribute('data-aimd-theme', 'dark');
+        const editor = document.createElement('div');
+        editor.contentEditable = 'true';
+        const portal = document.createElement('div');
+        portal.setAttribute('data-aimd-theme', 'dark');
+        document.body.append(editor, portal);
+        const release = retainDocumentTooltipDelegate();
+        try {
+            const link = document.createElement('a');
+            link.href = 'https://example.invalid/meeting';
+            link.title = 'Meeting details';
+            const button = document.createElement('button');
+            button.title = 'Copy';
+            editor.append(link);
+            portal.append(button);
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+            expect(link.getAttribute('title')).toBe('Meeting details');
+            expect(link.hasAttribute('data-tooltip')).toBe(false);
+            expect(button.hasAttribute('title')).toBe(false);
+            expect(button.dataset.tooltip).toBe('Copy');
+        } finally {
+            release();
+            editor.remove();
+            portal.remove();
+            if (previousTheme === null) page.removeAttribute('data-aimd-theme');
+            else page.setAttribute('data-aimd-theme', previousTheme);
+        }
+    });
+
     it('does not allocate a mutation observer when title upgrading is disabled', () => {
         const OriginalMutationObserver = globalThis.MutationObserver;
         const constructors = vi.fn();
