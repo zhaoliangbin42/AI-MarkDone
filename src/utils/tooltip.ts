@@ -181,12 +181,6 @@ function buildTooltipEl(root: ShadowRoot | Document | HTMLElement, target: Toolt
     return tooltip;
 }
 
-function isOwnedTooltipNode(node: HTMLElement): boolean {
-    if (node.id.startsWith('aimd-')) return true;
-    if (node.hasAttribute('data-aimd-role') || node.hasAttribute('data-aimd-theme')) return true;
-    return Array.from(node.classList).some((cls) => cls.startsWith('aimd-'));
-}
-
 function findTooltipTarget(node: EventTarget | null, boundary: ShadowRoot | Document | HTMLElement): TooltipTarget | null {
     const el = node instanceof Element ? node : null;
     if (!el) return null;
@@ -202,8 +196,10 @@ export function upgradeTitleTooltips(root: ParentNode): void {
     root.querySelectorAll<HTMLElement>('[title]').forEach((el) => candidates.push(el));
 
     candidates.forEach((el) => {
-        if (!(root instanceof ShadowRoot) && !isOwnedTooltipNode(el) && !el.closest('[data-aimd-role], [data-aimd-theme], [id^="aimd-"], [class*="aimd-"]')) {
-            return;
+        if (!(root instanceof ShadowRoot)) {
+            const owner = el.closest('[data-aimd-role], [data-aimd-theme], [id^="aimd-"], [class*="aimd-"]');
+            // The page theme lives on <html>. Only a local extension surface owns the title.
+            if (!owner || owner === el.ownerDocument.documentElement) return;
         }
         const title = el.getAttribute('title');
         if (!title) return;

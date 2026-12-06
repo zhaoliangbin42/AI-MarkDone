@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Preserve native link titles when pasting rich text into the ChatGPT input box.
+
 ## [6.3.0] - 2026-10-30
 
 ### Added
