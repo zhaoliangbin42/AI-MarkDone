@@ -25,7 +25,7 @@ This guide is the long-term, repeatable end-to-end (E2E) checklist for each rele
 2. Load extension:
    - Chrome: `dist-chrome/`
    - Firefox: `dist-firefox/`
-3. Test fixtures available:
+3. Prepare these local samples for manual import checks. Automated bookmark tests use synthetic data from `tests/helpers/bookmarkFixtures.ts`:
    - `tests/fixtures/bookmarks/bookmarks-200.json`
    - `tests/fixtures/bookmarks/bookmarks-3000.json`
    - `tests/fixtures/bookmarks/bookmarks-invalid.json`

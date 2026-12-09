@@ -12,6 +12,8 @@ type FormulaRenderResponse<T> =
     | { ok: true; asset: T }
     | { ok: false; message: string };
 
+const formulaCorpus = 'tests/testdata/mathjax/formula-spectrum.html';
+
 async function renderFormula(source: string, displayMode: boolean): Promise<FormulaRenderResponse<FormulaSvgAsset>> {
     try {
         return {
@@ -243,7 +245,7 @@ describe('export renderer Formula MathJax capability', () => {
     });
 
     it('keeps stretch glyph nested SVGs inside one exported formula SVG', async () => {
-        const html = readFileSync('mocks/ChatGPT/chatGPT-entity-2.html', 'utf8');
+        const html = readFileSync(formulaCorpus, 'utf8');
         const formula = uniqueFormulaSourcesFromHtml(html)
             .find((item) => item.source.includes('IFFT'));
         expect(formula).toBeTruthy();
@@ -252,18 +254,21 @@ describe('export renderer Formula MathJax capability', () => {
         expect(response.ok).toBe(true);
         if (!response.ok) throw new Error(response.message);
         expect(response.asset.svg).toMatch(/^<svg\b/);
-        expect(response.asset.svg.match(/<svg\b/g)?.length ?? 0).toBeGreaterThan(1);
-        expect(response.asset.svg).toContain('IFFT');
+        const parsed = new DOMParser().parseFromString(response.asset.svg, 'image/svg+xml');
+        expect(parsed.querySelector('parsererror')).toBeNull();
+        expect(parsed.documentElement.querySelector('svg')).not.toBeNull();
+        expect(parsed.documentElement.textContent).toContain('Synthetic IFFT & frequency-domain normalization stage');
         expect(response.asset.svg).not.toContain('NaN');
         expect(response.asset.svg).not.toContain('MathJax produced split SVG output');
     });
 
-    it('renders every formula in the captured ChatGPT entity page as SVG and PNG', async () => {
+    it('renders the synthetic inline and display formula corpus as SVG and PNG', async () => {
         restoreFormulaPngMocks = installFormulaPngMocks();
-        const html = readFileSync('mocks/ChatGPT/chatGPT-entity-2.html', 'utf8');
+        const html = readFileSync(formulaCorpus, 'utf8');
         const formulas = uniqueFormulaSourcesFromHtml(html);
 
-        expect(formulas.length).toBeGreaterThan(20);
+        expect(formulas.filter(formula => !formula.displayMode).length).toBeGreaterThanOrEqual(6);
+        expect(formulas.filter(formula => formula.displayMode).length).toBeGreaterThanOrEqual(18);
         for (const formula of formulas) {
             const response = await renderFormula(formula.source, formula.displayMode);
             expect(response.ok, formula.source).toBe(true);

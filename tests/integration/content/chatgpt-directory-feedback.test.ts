@@ -201,8 +201,8 @@ describe('ChatGPT directory feedback through production composition', () => {
         } finally { fixture.dispose(); }
     });
 
-    it('admits the recorded native search-unit shape, deduplicates its assistant alias, and mounts the toolbar beside its ancestor action row', async () => {
-        document.body.innerHTML = readFileSync(resolve(process.cwd(), 'tests/fixtures/chatgpt/native-search-unit-recorded-shape.html'), 'utf8');
+    it('admits the native search-unit shape, deduplicates its assistant alias, and mounts the toolbar beside its ancestor action row', async () => {
+        document.body.innerHTML = readFileSync(resolve(process.cwd(), 'tests/testdata/chatgpt/native-search-unit.html'), 'utf8');
         const fixture = createFixture();
         const orchestrator = new MessageToolbarOrchestrator(fixture.adapter, {
             readerPanel: new ReaderPanel(),

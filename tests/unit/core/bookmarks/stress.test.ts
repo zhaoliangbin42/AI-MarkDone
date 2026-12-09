@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { createLegacyBookmarkFixture } from '../../../helpers/bookmarkFixtures';
 
 type StorageMap = Record<string, any>;
 
@@ -50,14 +50,14 @@ describe('bookmarks stress', () => {
 
             const { handleBookmarksRequest } = await import('../../../../src/runtimes/background/handlers/bookmarks');
 
-            const jsonText = readFileSync('tests/fixtures/bookmarks/bookmarks-3000.json', 'utf-8');
+            const jsonText = JSON.stringify(createLegacyBookmarkFixture(3000));
             const importRes = await handleBookmarksRequest(
                 req('bookmarks:import', { jsonText, options: { saveContextOnly: true } })
             );
 
             expect(importRes?.response.ok).toBe(true);
             const imported = (importRes as any).response.data.imported as number;
-            expect(imported).toBeGreaterThan(0);
+            expect(imported).toBe(3000);
             expect(Array.isArray(store['aimd:bookmarks:index:v1'])).toBe(true);
 
             const listRes = await handleBookmarksRequest(req('bookmarks:list', { sortMode: 'time-desc' }));
