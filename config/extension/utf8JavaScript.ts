@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
 
-function isUnicodeNoncharacter(codePoint: number): boolean {
+export function isUnicodeNoncharacter(codePoint: number): boolean {
     return (codePoint >= 0xFDD0 && codePoint <= 0xFDEF)
         || (codePoint & 0xFFFF) === 0xFFFE
         || (codePoint & 0xFFFF) === 0xFFFF;

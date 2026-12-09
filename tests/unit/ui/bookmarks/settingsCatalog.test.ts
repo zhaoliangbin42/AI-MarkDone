@@ -15,6 +15,27 @@ function fixture(settings = structuredClone(DEFAULT_SETTINGS)) {
 }
 
 describe('Settings catalog', () => {
+    it('lets readers turn off automatic directory loading and restores the confirmed value when saving fails', async () => {
+        const f = fixture();
+        document.body.append(f.root);
+        f.view.getNavigationElement().querySelector<HTMLButtonElement>('[data-category="reading"]')!.click();
+        const toggle = f.root.querySelector<HTMLInputElement>('[data-role="settings-directory-auto-load"]')!;
+        expect(toggle.closest('[data-settings-group="settingsGroupDirectory"]')).toBeTruthy();
+        expect(toggle.getAttribute('aria-describedby')).toBeTruthy();
+        expect(toggle.checked).toBe(true);
+
+        f.actions.setChatGptBehaviorSettings.mockResolvedValueOnce(false);
+        toggle.click();
+        await vi.waitFor(() => expect(toggle.checked).toBe(true));
+        expect(f.actions.setChatGptBehaviorSettings).toHaveBeenCalledWith({ autoLoadDirectoryOnOpen: false });
+
+        toggle.click();
+        await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+        expect(toggle.checked).toBe(false);
+        f.view.destroy();
+        f.root.remove();
+    });
+
     it('configures page pins in the Buttons tab, waits for acknowledgement and preserves preferences after a failed write', async () => {
         const f = fixture(); const shadow = f.root.querySelector('[data-role="settings-buttons"]')!.shadowRoot!;
         f.view.getNavigationElement().querySelector<HTMLButtonElement>('[data-category="controls"]')!.click();
@@ -47,14 +68,14 @@ describe('Settings catalog', () => {
         const toggle = f.root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-input-enhancement"]')!;
         expect(toggle.checked).toBe(false); expect(f.actions.setChatGptBehaviorSettings).not.toHaveBeenCalled();
         toggle.checked = true; toggle.dispatchEvent(new Event('change'));
-        expect(f.actions.setChatGptBehaviorSettings).toHaveBeenCalledWith({ inputEnhancement: expect.objectContaining({ available: true, enabled: true, boldShortcut: false }) });
+        expect(f.actions.setChatGptBehaviorSettings).toHaveBeenCalledWith({ inputEnhancement: { available: true, enabled: true } });
         f.view.destroy();
     });
     it('preserves list siblings and the master state when editing a child', () => {
         const f = fixture(); f.find('OrderedList');
         const toggle = f.root.querySelector<HTMLInputElement>('[data-role="settings-input-lists-ordered"]')!;
         toggle.checked = false; toggle.dispatchEvent(new Event('change'));
-        expect(f.actions.setChatGptBehaviorSettings).toHaveBeenCalledWith({ inputEnhancement: expect.objectContaining({ enabled: true, lists: { enabled: true, ordered: false, unordered: true } }) });
+        expect(f.actions.setChatGptBehaviorSettings).toHaveBeenCalledWith({ inputEnhancement: { lists: { ordered: false } } });
         f.view.destroy();
     });
     it('makes formula buttons searchable and writes the selected field', async () => {

@@ -235,6 +235,8 @@ describe('renderPngBlob', () => {
     it('renders tall content as multiple block chunks without passing the full long DOM to each render', async () => {
         const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(9000);
         const onMetrics = vi.fn();
+        const drawImage = vi.fn();
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage, fillRect: vi.fn() } as any);
         const html = `
 <style>.reader-markdown p{margin:0}</style>
 <div class="aimd-png-export-card">
@@ -274,12 +276,25 @@ describe('renderPngBlob', () => {
         expect(renderedHtml[1]).toContain('chunk-two-content');
         expect(renderedHtml[1]).not.toContain('chunk-one-content');
         expect(renderedHtml[2]).toContain('chunk-three-content');
+        expect(drawImage.mock.calls.map(([, ...position]) => position)).toEqual([[0, 0], [0, 1000], [0, 2000]]);
         expect(onMetrics).toHaveBeenCalledWith(expect.objectContaining({
             strategy: 'chunked',
             chunkCount: 3,
             maxChunkHeight: 2000,
         }));
         scrollHeight.mockRestore();
+    });
+
+    it('does not encode the stitched image when cancelled at the stitching phase', async () => {
+        vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(3000);
+        const abort = new AbortController();
+        await expect(renderPngBlob({
+            filename: 'cancelled-long.png', width: 800, pixelRatio: 1, backgroundColor: '#ffffff', signal: abort.signal,
+            html: '<div class="reader-markdown"><p>First</p><p>Last</p></div>',
+            onProgress: event => { if (event.phase === 'stitching') abort.abort(); },
+        })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(HTMLCanvasElement.prototype.toBlob).not.toHaveBeenCalled();
+        expect(document.getElementById('aimd-png-export-root')).toBeNull();
     });
 
     it('keeps every selected message section when a unified document is chunked', async () => {
@@ -318,6 +333,31 @@ describe('renderPngBlob', () => {
         expect(renderedText).toContain('first-section-answer');
         expect(renderedText).toContain('second-section-answer');
         scrollHeight.mockRestore();
+    });
+
+    it.each([
+        { width: 314, heights: [10013, 10014], maxWidth: 256, maxHeight: 16384, reason: 'dimension' },
+        { width: 4000, heights: [3999, 4001], maxWidth: 3464, maxHeight: 6928, reason: 'pixel-area' },
+    ])('fits actual stitched canvases to the $reason limit without gaps or omitted chunks', async ({ width, heights, maxWidth, maxHeight, reason }) => {
+        vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(3000);
+        const segments = heights.map(height => Object.assign(document.createElement('canvas'), { width, height }));
+        for (const segment of segments) vi.mocked(toCanvas).mockResolvedValueOnce(segment);
+        const drawImage = vi.fn();
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage, fillRect: vi.fn() } as any);
+        const onMetrics = vi.fn();
+
+        await expect(renderPngBlob({
+            filename: 'long-message.png', width, pixelRatio: 1, backgroundColor: '#ffffff', onMetrics,
+            html: '<div class="reader-markdown"><p>First</p><p>Last</p></div>',
+        })).resolves.toMatchObject({ type: 'image/png' });
+
+        expect(drawImage).toHaveBeenCalledTimes(2);
+        const boundary = drawImage.mock.calls[1][2];
+        expect(boundary).toBeGreaterThan(0);
+        expect(boundary).toBeLessThan(maxHeight);
+        expect(drawImage).toHaveBeenNthCalledWith(1, segments[0], 0, 0, maxWidth, boundary);
+        expect(drawImage).toHaveBeenNthCalledWith(2, segments[1], 0, boundary, maxWidth, maxHeight - boundary);
+        expect(onMetrics).toHaveBeenCalledWith(expect.objectContaining({ pixelArea: maxWidth * maxHeight, capReason: reason }));
     });
 
     it('starts chunk rendering once content exceeds the 2000px stability budget', async () => {

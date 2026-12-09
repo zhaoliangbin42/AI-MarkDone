@@ -10,10 +10,94 @@ import {
     createLazyRunFormulaAssetAction,
     createLazySaveMessagesDialog,
     createLazyReaderRichAssetSessions,
+    createLazyAnnotationPanelRendererLoader,
 } from '@/runtimes/content/lazyContentFeatures';
 import { createAppearanceSnapshot } from '@/style/appearance';
 
 describe('lazy content features', () => {
+    it('keeps the latest Reader open intent after a close during feature loading', async () => {
+        let finish!: (module: unknown) => void;
+        const readerInstance = {
+            setAppearance: vi.fn(), setReaderSettingsController: vi.fn(), setPromptManagerController: vi.fn(),
+            show: vi.fn(async () => undefined), hide: vi.fn(),
+        };
+        const loader = new ContentFeatureModuleLoader(() => new Promise(resolve => { finish = resolve; }) as any);
+        const reader = createLazyReaderPanel(loader);
+        const oldOpen = reader.show([{ id: 'old', content: 'Old', userPrompt: '' }], 0, 'light');
+        reader.hide();
+        const newItems = [{ id: 'current', content: 'Current', userPrompt: '' }];
+        const newOpen = reader.show(newItems, 0, 'light');
+        finish({ setContentFeatureLocale: vi.fn(), createReaderPanel: async () => readerInstance });
+        await Promise.all([oldOpen, newOpen]);
+        expect(readerInstance.show.mock.calls).toEqual([[newItems, 0, 'light', undefined]]);
+    });
+
+    it('cancels a second Bookmarks toggle while the first is still loading', async () => {
+        let finish!: (module: unknown) => void;
+        const instance = { toggle: vi.fn(async () => undefined), hide: vi.fn() };
+        const loader = new ContentFeatureModuleLoader(() => new Promise(resolve => { finish = resolve; }) as any);
+        const panel = createLazyBookmarksPanel({} as any, {} as any, {}, loader);
+        const first = panel.toggle();
+        const second = panel.toggle();
+        finish({ setContentFeatureLocale: vi.fn(), createBookmarksPanel: async () => instance });
+        await Promise.all([first, second]);
+        expect(instance.toggle).not.toHaveBeenCalled();
+        await panel.toggle();
+        expect(instance.toggle).toHaveBeenCalledOnce();
+    });
+
+    it('closes a pending export and can open again with the same imported module', async () => {
+        let finish!: (module: unknown) => void;
+        const instance = { open: vi.fn(async () => true), close: vi.fn(), isOpen: () => false, setAppearance: vi.fn() };
+        const importer = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+        const dialog = createLazySaveMessagesDialog(new ContentFeatureModuleLoader(importer as any));
+        const opening = dialog.open({} as any, 'light');
+        expect(dialog.isOpen()).toBe(true);
+        dialog.close();
+        finish({ setContentFeatureLocale: vi.fn(), getSaveMessagesDialog: async () => instance });
+        await expect(opening).resolves.toBe(false);
+        expect(instance.open).not.toHaveBeenCalled();
+        await expect(dialog.open({} as any, 'light')).resolves.toBe(true);
+        expect(importer).toHaveBeenCalledOnce();
+    });
+
+    it('renders SVG without waiting for UI locale and checks cancellation after a cold import', async () => {
+        let finish!: (module: unknown) => void;
+        const loader = new ContentFeatureModuleLoader(() => new Promise(resolve => { finish = resolve; }) as any);
+        const renderSvg = vi.fn(async () => ({ svg: '<svg/>' }));
+        const locale = vi.fn(() => new Promise<void>(() => undefined));
+        const abort = new AbortController();
+        const render = createLazyRenderFormulaSvgAsset(loader);
+        const cancelled = render({ source: 'old', displayMode: false, signal: abort.signal });
+        const cancellation = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+        abort.abort();
+        finish({ setContentFeatureLocale: locale, renderFormulaSvgAsset: renderSvg });
+        await cancellation;
+        await expect(render({ source: 'new', displayMode: true })).resolves.toMatchObject({ svg: '<svg/>' });
+        expect(locale).not.toHaveBeenCalled();
+        expect(renderSvg.mock.calls).toEqual([[{ source: 'new', displayMode: true }]]);
+    });
+
+    it('shares the annotation renderer import only after a rich panel requests it', async () => {
+        const render = vi.fn((markdown: string) => markdown);
+        const loadAnnotationPanelRenderer = vi.fn(async () => render);
+        const importer = vi.fn(async () => ({ setContentFeatureLocale: vi.fn(), loadAnnotationPanelRenderer }));
+        const load = createLazyAnnotationPanelRendererLoader(new ContentFeatureModuleLoader(importer as any));
+        expect(importer).not.toHaveBeenCalled();
+        const [first, second] = await Promise.all([load(), load()]);
+        expect(first).toBe(render); expect(second).toBe(render);
+        expect(importer).toHaveBeenCalledOnce(); expect(loadAnnotationPanelRenderer).toHaveBeenCalledOnce();
+    });
+
+    it('allows annotation rendering to retry after an import failure', async () => {
+        const render = (markdown: string) => markdown;
+        const loadAnnotationPanelRenderer = vi.fn().mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(render);
+        const load = createLazyAnnotationPanelRendererLoader(new ContentFeatureModuleLoader(vi.fn(async () => ({ setContentFeatureLocale: vi.fn(), loadAnnotationPanelRenderer })) as any));
+        await expect(load()).rejects.toThrow('failed');
+        await expect(load()).resolves.toBe(render);
+        expect(loadAnnotationPanelRenderer).toHaveBeenCalledTimes(2);
+    });
+
     it('loads source asset ownership only on prepare and never for startup or unloaded teardown', async () => {
         const manager = { prepare: vi.fn(async () => ({ version: 1 as const, leaseId: null, refs: [] })), release: vi.fn(async () => undefined), dispose: vi.fn(async () => undefined) };
         const createReaderRichAssetSessions = vi.fn(async () => manager);
@@ -91,6 +175,7 @@ describe('lazy content features', () => {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => []),
             appendItem: vi.fn(async () => undefined),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(async () => undefined),
             getCommentExportContext: vi.fn(() => null),
         };
@@ -111,7 +196,10 @@ describe('lazy content features', () => {
         reader.setReaderSettingsController(settingsController as any);
         reader.setPromptManagerController(promptController as any);
 
+        const suffix = [{ id: 'tail', userPrompt: 'Tail', content: 'New answer' }];
+        reader.appendItems(suffix);
         expect(importer).not.toHaveBeenCalled();
+        expect(actualReader.appendItems).not.toHaveBeenCalled();
 
         await reader.show([], 0, 'dark');
 
@@ -125,6 +213,9 @@ describe('lazy content features', () => {
         expect(actualReader.setReaderSettingsController).toHaveBeenCalledWith(settingsController);
         expect(actualReader.setPromptManagerController).toHaveBeenCalledWith(promptController);
         expect(actualReader.show).toHaveBeenCalledWith([], 0, 'dark', undefined);
+
+        reader.appendItems(suffix);
+        expect(actualReader.appendItems).toHaveBeenCalledExactlyOnceWith(suffix);
 
         const replacement = [{ id: 'branch-b', userPrompt: 'B', content: 'new' }];
         await reader.replaceItems(replacement, { preserveCurrentIdentity: true });
@@ -142,6 +233,7 @@ describe('lazy content features', () => {
             isShowingConversationReader: vi.fn(() => false),
             getItemsSnapshot: vi.fn(() => []),
             appendItem: vi.fn(async () => undefined),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(async () => undefined),
             getCommentExportContext: vi.fn(() => null),
         };
@@ -220,6 +312,7 @@ describe('lazy content features', () => {
             isShowingConversationReader: vi.fn(() => false),
             getItemsSnapshot: vi.fn(() => []),
             appendItem: vi.fn(async () => undefined),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(async () => undefined),
             getCommentExportContext: vi.fn(() => null),
         };

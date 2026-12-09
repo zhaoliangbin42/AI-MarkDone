@@ -10,6 +10,7 @@ vi.mock('../../../../src/services/export/saveMessagesFacade', () => ({
         return { ok: true, noop: false };
     }),
     exportTurnsPng: vi.fn(async () => ({ ok: true, noop: false })),
+    preparePdfExportDraft: vi.fn(),
 }));
 
 vi.mock('../../../../src/services/reader/readerContentSource', () => ({
@@ -36,7 +37,7 @@ vi.mock('../../../../src/services/reader/readerContentSource', () => ({
     ),
 }));
 
-import { exportTurnsMarkdown, exportTurnsMarkdownZip, exportTurnsPdf, exportTurnsPng } from '../../../../src/services/export/saveMessagesFacade';
+import { exportTurnsMarkdown, exportTurnsMarkdownZip, exportTurnsPdf, exportTurnsPng, preparePdfExportDraft } from '../../../../src/services/export/saveMessagesFacade';
 import {
     collectFreshReaderContent,
     isReaderContentSourceRevisionCurrent,
@@ -124,6 +125,68 @@ describe('SaveMessagesDialog', () => {
         expect(shadow.querySelector('[data-role="export-links-control"] [aria-selected="true"]')?.getAttribute('data-value')).toBe('true');
         await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light');
         expect(advanced().open).toBe(false);
+    });
+
+    it('opens an editable PDF draft from the real export controls and keeps it after print closes', async () => {
+        let finishPrint!: () => void;
+        const print = vi.fn(() => new Promise<void>(resolve => { finishPrint = resolve; }));
+        const render = vi.fn((markdown: string) => ({
+            containerId: 'aimd-pdf-export-container',
+            html: `<header class="pdf-title-page"><h1>${markdown.split('\n')[0]!.replace(/^# /, '')}</h1></header>`,
+        }));
+        const dispose = vi.fn();
+        vi.mocked(preparePdfExportDraft).mockResolvedValueOnce({ markdown: '# Original name\n\nOriginal text', render, print, dispose });
+        const dialog = new SaveMessagesDialog();
+        await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light');
+        const shadow = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+        expect(shadow.querySelector('[data-action="edit-pdf-draft"]')).toBeNull();
+        chooseFormat(shadow, 'pdf');
+        pointerClick(shadow.querySelector<HTMLElement>('[data-action="edit-pdf-draft"]')!);
+        await vi.waitFor(() => expect(shadow.querySelector('[data-action="pdf-editor-print"]')).toBeTruthy());
+        expect(preparePdfExportDraft).toHaveBeenCalledWith(expect.any(Array), [0], expect.any(Object), expect.objectContaining({ visuals: 'include' }));
+        const source = shadow.querySelector<HTMLTextAreaElement>('.panel-window--pdf-editor textarea')!;
+        expect(source.value).toContain('Original name');
+        source.value = '# Edited name\n\n$y^3$\n\nEdited body';
+        source.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+        source.setSelectionRange(source.value.indexOf('Edited body'), source.value.length);
+        pointerClick(shadow.querySelector<HTMLElement>('[data-action="pdf-editor-bold"]')!);
+        expect(source.value).toContain('**Edited body**');
+        source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        await vi.waitFor(() => expect(shadow.textContent).toContain('Discard PDF edits?'));
+        shadow.querySelector<HTMLButtonElement>('.mock-modal [data-action="modal-cancel"]:not(.mock-modal__close)')?.click();
+        expect(source.value).toContain('$y^3$');
+        pointerClick(shadow.querySelector<HTMLElement>('[data-action="pdf-editor-print"]')!);
+        await vi.waitFor(() => expect(print).toHaveBeenCalledOnce());
+        expect(render.mock.lastCall?.[0]).toContain('$y^3$');
+        expect(print).toHaveBeenCalledWith(expect.objectContaining({ html: expect.stringContaining('Edited name') }));
+        expect(dispose).not.toHaveBeenCalled();
+        finishPrint();
+        await flushUi();
+        expect(shadow.querySelector('#aimd-pdf-export-container h1')?.textContent).toBe('Edited name');
+        expect(exportTurnsPdf).not.toHaveBeenCalled();
+        dialog.close();
+        await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
+    });
+
+    it('releases a prepared PDF draft that arrives after cancellation', async () => {
+        const dispose = vi.fn();
+        let finishPreparation!: (value: Awaited<ReturnType<typeof preparePdfExportDraft>>) => void;
+        vi.mocked(preparePdfExportDraft).mockImplementationOnce(() => new Promise(resolve => { finishPreparation = resolve; }));
+        const dialog = new SaveMessagesDialog();
+        await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light');
+        const shadow = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+        chooseFormat(shadow, 'pdf');
+        pointerClick(shadow.querySelector<HTMLElement>('[data-action="edit-pdf-draft"]')!);
+        await vi.waitFor(() => expect(preparePdfExportDraft).toHaveBeenCalledOnce());
+        const signal = vi.mocked(preparePdfExportDraft).mock.calls[0]![3].signal!;
+        pointerClick(shadow.querySelector<HTMLElement>('[data-action="cancel-export"]')!);
+        expect(signal.aborted).toBe(true);
+        const plan = { html: '<h1>Late draft</h1>' };
+        finishPreparation({ plan, markdown: '# Late draft', render: vi.fn(() => plan), print: vi.fn(), dispose });
+        await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
+        expect(shadow.querySelector('[data-action="pdf-editor-print"]')).toBeNull();
+        expect(shadow.querySelector('[data-action="edit-pdf-draft"]')).toBeTruthy();
+        dialog.close();
     });
 
     it('exports the per-dialog Markdown choices through real dropdown triggers without changing global defaults', async () => {

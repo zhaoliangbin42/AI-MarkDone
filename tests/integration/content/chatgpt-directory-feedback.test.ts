@@ -31,13 +31,34 @@ function emptyRoundHtml(index: number): string {
     return `<div data-turn-id-container="user-slot-${index}"></div><div data-turn-id-container="assistant-slot-${index}"></div>`;
 }
 
+function nativeRoundHtml(index: number, answer: string): string {
+    const key = `fallback-turn-${index}`;
+    return `<div data-content-search-turn-key="${key}">
+        <div data-chatgpt-search-unit-key="${key}:0:user" data-chatgpt-search-message-ids="user-${index}">Question ${index}</div>
+        <div data-chatgpt-search-unit-key="${key}:2:assistant" data-chatgpt-search-message-ids="assistant-${index}">
+            <div data-markdown-text-style="assistant-message">${answer}</div>
+        </div>
+        <div class="turn-action-controls"><button data-testid="copy-turn-action-button">Copy</button></div>
+    </div>`;
+}
+
+function openOldestDirectoryGroup(): HTMLElement {
+    const group = document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!
+        .querySelector<HTMLButtonElement>('.rail__group')!;
+    group.click();
+    return document.getElementById('aimd-chatgpt-directory-group')!;
+}
+
 async function settle(ms = 500): Promise<void> {
     await Promise.resolve();
     await vi.advanceTimersByTimeAsync(ms);
     await Promise.resolve();
 }
 
-function createFixture(sourceReadyInitially = false) {
+function createFixture(
+    sourceReadyInitially = false,
+    messageMetadata?: ConstructorParameters<typeof ChatGPTDirectoryController>[2]['messageMetadata'],
+) {
     let sourceReady = sourceReadyInitially;
     const bridge = vi.fn((event: Event) => {
         const detail = (event as CustomEvent).detail;
@@ -68,7 +89,7 @@ function createFixture(sourceReadyInitially = false) {
     });
     runtime.setNavigationPort(navigation);
     const navigate = vi.spyOn(navigation, 'navigate');
-    const directory = new ChatGPTDirectoryController(adapter, null, { surface: runtime.surface, navigation });
+    const directory = new ChatGPTDirectoryController(adapter, null, { surface: runtime.surface, navigation, messageMetadata });
     return {
         adapter, runtime, directory, bridge, navigate,
         init() { runtime.init(); directory.init('light'); },
@@ -237,7 +258,11 @@ describe('ChatGPT directory feedback through production composition', () => {
 
             fixture.captureSource();
             await settle();
-            expect(fixture.counts()).toEqual({ mounted: 12, snapshot: 24, surface: 24, directory: 24 });
+            expect(fixture.counts()).toEqual({ mounted: 12, snapshot: 24, surface: 24, directory: 20 });
+            const group = openOldestDirectoryGroup();
+            expect(group.dataset.open).toBe('1');
+            expect(Array.from(group.querySelectorAll('.aimd-chatgpt-directory-group__row'), node => (node as HTMLElement).dataset.position))
+                .toEqual(['1', '2', '3', '4']);
             expect(fixture.runtime.source.read().snapshot?.historyStatus).toBe('get');
             expect(fixture.runtime.surface.readFrame().obtainedTurns.map(({ turn }) => turn.identity.assistantMessageId))
                 .toEqual(Array.from({ length: 24 }, (_, index) => `assistant-${index + 1}`));
@@ -245,12 +270,163 @@ describe('ChatGPT directory feedback through production composition', () => {
 
             main.querySelectorAll('[data-turn]').forEach((node) => node.remove());
             await settle();
-            expect(fixture.counts()).toEqual({ mounted: 0, snapshot: 24, surface: 24, directory: 24 });
+            expect(fixture.counts()).toEqual({ mounted: 0, snapshot: 24, surface: 24, directory: 20 });
             expect(fixture.bridge).toHaveBeenCalledTimes(2);
         } finally { fixture.dispose(); }
     });
 
-    it.each(['exact', 'wrong'] as const)('checks an unmounted reply identity after a real directory click and %s host hydration', async (hydration) => {
+    it('switches the same obtained messages between Expanded and Grouped', async () => {
+        document.querySelector('main')!.innerHTML = Array.from({ length: 24 }, (_, index) => roundHtml(index + 1)).join('');
+        const readDirectoryTimes = vi.fn(() => new Map());
+        const fixture = createFixture(false, { readDirectoryTimes, subscribe: () => () => undefined });
+        try {
+            fixture.directory.setDisplayMode('expanded');
+            fixture.init();
+            await settle();
+            const rail = document.getElementById('aimd-chatgpt-directory-rail')!;
+            expect(rail.dataset.mode).toBe('expanded');
+            expect(fixture.counts().directory).toBe(24);
+            expect(readDirectoryTimes).not.toHaveBeenCalled();
+
+            fixture.directory.setDisplayMode('grouped');
+            expect(rail.dataset.mode).toBe('grouped');
+            expect(fixture.counts()).toMatchObject({ snapshot: 24, surface: 24, directory: 20 });
+            expect(readDirectoryTimes).toHaveBeenCalledExactlyOnceWith(CONVERSATION_ID, ['assistant-1', 'assistant-2', 'assistant-3', 'assistant-4']);
+            const group = openOldestDirectoryGroup();
+            expect(group.dataset.open).toBe('1');
+
+            fixture.directory.setDisplayMode('expanded');
+            expect(fixture.counts().directory).toBe(24);
+            expect(group.dataset.open).toBe('0');
+            expect(readDirectoryTimes).toHaveBeenCalledTimes(1);
+        } finally { fixture.dispose(); }
+    });
+
+    it('locates the exact reply when host reflow pushes the aligned question and reply above the viewport', async () => {
+        const main = document.querySelector('main')!;
+        main.innerHTML = roundHtml(1) + roundHtml(2);
+        main.style.overflowY = 'auto';
+        main.style.scrollPaddingTop = '80px';
+        main.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+        Object.defineProperties(main, {
+            clientHeight: { configurable: true, value: 600 },
+            scrollHeight: { configurable: true, value: 8_000 },
+        });
+        main.scrollTop = 5_000;
+        const fixture = createFixture();
+        try {
+            fixture.init();
+            await settle();
+            const target = fixture.runtime.surface.readFrame().obtainedTurns[0]!.materialization!;
+            const question = target.jumpAnchorElement;
+            const reply = target.messageElement;
+            let replyTop = -964;
+            question.getBoundingClientRect = () => new DOMRect(0, replyTop - 190, 800, 186);
+            reply.getBoundingClientRect = () => new DOMRect(0, replyTop, 800, 216);
+            question.scrollIntoView = vi.fn(() => {
+                replyTop = 270;
+                // ChatGPT recalculates the height of the preceding virtual window after scrolling.
+                window.setTimeout(() => { replyTop = -964; }, 40);
+            });
+            reply.scrollIntoView = vi.fn(() => { replyTop = 80; });
+
+            const button = document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!
+                .querySelector<HTMLButtonElement>('.rail__item[data-position="1"]')!;
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            button.click();
+            await settle(2_000);
+
+            expect(await fixture.navigate.mock.results[0]!.value).toMatchObject({
+                ok: true, target: { position: 1, assistantMessageId: 'assistant-1' },
+            });
+            expect(question.scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(reply.scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior: 'auto', block: 'start' });
+            expect(reply.getBoundingClientRect().top).toBe(80);
+        } finally { fixture.dispose(); }
+    });
+
+    it('keeps one Directory click locating its exact target when the native reply first mounts as a shell', async () => {
+        const main = document.querySelector('main')!;
+        main.innerHTML = nativeRoundHtml(1, 'First reply');
+        main.style.overflowY = 'auto';
+        main.style.scrollPaddingTop = '80px';
+        main.getBoundingClientRect = () => new DOMRect(0, 0, 800, 640);
+        Object.defineProperties(main, {
+            clientHeight: { configurable: true, value: 640 },
+            scrollHeight: { configurable: true, value: 20_000 },
+        });
+        main.querySelector<HTMLElement>('[data-chatgpt-search-unit-key$=":user"]')!.getBoundingClientRect = () => new DOMRect(0, 80, 800, 112);
+        main.querySelector<HTMLElement>('[data-chatgpt-search-unit-key$=":assistant"]')!.getBoundingClientRect = () => new DOMRect(0, 196, 800, 220);
+
+        const template = document.createElement('template');
+        template.innerHTML = nativeRoundHtml(21, '');
+        const question = template.content.querySelector<HTMLElement>('[data-chatgpt-search-unit-key$=":user"]')!;
+        const reply = template.content.querySelector<HTMLElement>('[data-chatgpt-search-unit-key$=":assistant"]')!;
+        let questionTop = 840;
+        let replyHeight = 0;
+        question.getBoundingClientRect = () => new DOMRect(0, questionTop, 800, 186);
+        reply.getBoundingClientRect = () => new DOMRect(0, questionTop + 190, 800, replyHeight);
+        question.scrollIntoView = vi.fn(() => {
+            questionTop = 80;
+            if (vi.mocked(question.scrollIntoView).mock.calls.length === 1) {
+                // The first reach is followed by virtual history remeasurement.
+                window.setTimeout(() => { questionTop = -110; }, 40);
+                return;
+            }
+            // The host hydrates when the actual prompt is repositioned into the pane.
+            window.setTimeout(() => {
+                reply.querySelector('[data-markdown-text-style]')!.textContent = 'Target reply';
+                replyHeight = 216;
+            }, 100);
+        });
+        reply.scrollIntoView = vi.fn(() => { questionTop = -110; });
+        main.scrollTo = vi.fn((options: ScrollToOptions) => {
+            main.scrollTop = Number(options.top);
+            if (!question.isConnected) main.appendChild(template.content);
+        });
+
+        const fixture = createFixture(true);
+        try {
+            fixture.init();
+            await settle();
+            const target = (): HTMLElement | null => fixture.runtime.surface.readFrame().obtainedTurns[20]?.materialization?.messageElement ?? null;
+            expect(target()).toBeNull();
+            const button = document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!
+                .querySelector<HTMLButtonElement>('.rail__item[data-position="21"]')!;
+            const clickTarget = () => {
+                button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+                button.click();
+            };
+
+            clickTarget();
+            let receiptArrived = false;
+            const firstReceipt = fixture.navigate.mock.results[0]!.value;
+            void firstReceipt.then(() => { receiptArrived = true; });
+            await settle(120);
+            expect(target()).toBe(reply);
+            expect(reply.getBoundingClientRect().height).toBe(0);
+            expect(receiptArrived).toBe(false);
+            await settle(1_700);
+            expect(await firstReceipt).toMatchObject({
+                ok: true, target: { position: 21, assistantMessageId: 'assistant-21' },
+            });
+            expect(question.scrollIntoView).toHaveBeenCalledTimes(2);
+            expect(reply.scrollIntoView).not.toHaveBeenCalled();
+
+            // A repeated click still targets the same reply after the hydration window.
+            clickTarget();
+            await settle(600);
+            expect(await fixture.navigate.mock.results[1]!.value).toMatchObject({
+                ok: true, target: { position: 21, assistantMessageId: 'assistant-21' },
+            });
+            const rect = reply.getBoundingClientRect();
+            expect(rect.height).toBe(216);
+            expect(rect.top).toBeGreaterThanOrEqual(80);
+            expect(rect.bottom).toBeLessThanOrEqual(640);
+        } finally { fixture.dispose(); }
+    });
+
+    it.each(['exact', 'wrong'] as const)('checks an unmounted reply identity after a grouped directory click and %s host hydration', async (hydration) => {
         const main = document.querySelector('main')!;
         main.innerHTML = Array.from({ length: 24 }, (_, offset) => offset < 12 ? emptyRoundHtml(offset + 1) : roundHtml(offset + 1)).join('');
         // JSDOM supplies identity/DOM events; these dimensions model a scrollable host, not browser layout acceptance.
@@ -265,7 +441,9 @@ describe('ChatGPT directory feedback through production composition', () => {
             if (this.getAttribute('data-turn-id-container') !== 'user-slot-4' || this.querySelector('[data-turn]')) return;
             const template = document.createElement('template');
             template.innerHTML = roundHtml(4);
-            if (hydration === 'wrong') template.content.querySelector('[data-message-author-role="assistant"]')!.setAttribute('data-message-id', 'assistant-wrong');
+            const reply = template.content.querySelector<HTMLElement>('[data-message-author-role="assistant"]')!;
+            reply.getBoundingClientRect = () => new DOMRect(0, 45, 800, 120);
+            if (hydration === 'wrong') reply.setAttribute('data-message-id', 'assistant-wrong');
             this.appendChild(template.content.querySelector('[data-turn="user"]')!);
             main.querySelector('[data-turn-id-container="assistant-slot-4"]')!.appendChild(template.content.querySelector('[data-turn="assistant"]')!);
         } });
@@ -278,13 +456,15 @@ describe('ChatGPT directory feedback through production composition', () => {
             return frame.document ? { ...frame, document: { ...frame.document, canonicalUrl: `https://chatgpt.com/c/${CONVERSATION_ID}` } } : frame;
         });
         try {
+            fixture.directory.setDisplayMode('grouped');
             fixture.init();
             await settle();
-            expect(fixture.counts()).toEqual({ mounted: 12, snapshot: 24, surface: 24, directory: 24 });
+            expect(fixture.counts()).toEqual({ mounted: 12, snapshot: 24, surface: 24, directory: 20 });
             expect(fixture.runtime.surface.readFrame().obtainedTurns[3]?.materialization).toBeNull();
-            const button = document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!
-                .querySelector<HTMLButtonElement>('.rail__item[data-position="4"]')!;
-            expect(button.getAttribute('aria-label')).toBe('#4 Question 4');
+            const button = openOldestDirectoryGroup().querySelector<HTMLButtonElement>(
+                '.aimd-chatgpt-directory-group__row[data-position="4"] .aimd-chatgpt-directory-group__entry',
+            )!;
+            expect(button.textContent).toContain('Question 4');
             button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
             button.click();
             await settle(hydration === 'exact' ? 2000 : 16_000);

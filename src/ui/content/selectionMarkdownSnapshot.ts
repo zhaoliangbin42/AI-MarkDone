@@ -41,30 +41,29 @@ export type PageMarkdownSelectionResolverOptions = Readonly<{
     surfaceAdapter: ContentSurfaceAdapter;
 }>;
 
+type SelectionCache = {
+    sourceToken: string | null;
+    contentToken: string | null;
+    materializationToken: string | null;
+    context: ContentSurfaceSelectionCapture | null;
+    snapshot?: PageMarkdownSelectionSnapshot | null;
+};
+
 /**
  * Materializes canonical selection evidence only at an explicit user action.
  * A revision cache lets Atomic Copy and Page Annotation Copy/Comment share the
  * same projection without introducing another content source.
  */
 export class PageMarkdownSelectionResolver {
-    private cachedRevision: number | null = null;
-    private cachedContext: ContentSurfaceSelectionCapture | null = null;
-    private cachedSnapshotRevision: number | null = null;
-    private cachedSnapshot: PageMarkdownSelectionSnapshot | null = null;
+    private readonly caches = new WeakMap<ChatGPTPageSelectionFrame, SelectionCache>();
 
     constructor(private readonly options: PageMarkdownSelectionResolverOptions) {}
 
     resolve(frame: ChatGPTPageSelectionFrame | null): PageMarkdownSelectionSnapshot | null {
-        if (!frame) {
-            this.invalidate();
-            return null;
-        }
-        if (this.cachedSnapshotRevision === frame.revision) return this.cachedSnapshot;
-        const context = this.materialize(frame);
-        if (!context) {
-            this.cachedSnapshotRevision = frame.revision;
-            return null;
-        }
+        const cache = this.selectCache(frame);
+        if (!frame || !cache?.context) return null;
+        if (cache.snapshot !== undefined) return cache.snapshot;
+        const { context } = cache;
         const snapshot = buildPageMarkdownSelectionSnapshot({
             adapter: this.options.adapter,
             contentSource: this.options.contentSource,
@@ -76,38 +75,42 @@ export class PageMarkdownSelectionResolver {
             kind: 'markdown-projection',
             status: snapshot ? 'ready' : (context.evidence ? 'unavailable' : 'no-evidence'),
         });
-        this.cachedSnapshotRevision = frame.revision;
-        this.cachedSnapshot = snapshot;
+        cache.snapshot = snapshot;
         return snapshot;
     }
 
     /**
-     * Materialize selection evidence at most once for a selection revision.
+     * Reuse selection evidence while the selection and repository revisions agree.
      * Consumers that only need to decide whether canonical copy is available
      * must use this instead of reaching through the surface adapter directly.
      */
     materialize(frame: ChatGPTPageSelectionFrame | null): ContentSurfaceSelectionCapture | null {
-        if (!frame) {
-            this.invalidate();
-            return null;
-        }
-        if (this.cachedRevision === frame.revision) return this.cachedContext;
-        this.cachedRevision = frame.revision;
-        this.cachedContext = this.options.surfaceAdapter.materializeSelection(frame.location);
-        this.cachedSnapshotRevision = null;
-        this.cachedSnapshot = null;
-        return this.cachedContext;
+        return this.selectCache(frame)?.context ?? null;
     }
 
     hasEvidence(frame: ChatGPTPageSelectionFrame | null): boolean {
         return Boolean(this.materialize(frame)?.evidence);
     }
 
-    invalidate(): void {
-        this.cachedRevision = null;
-        this.cachedContext = null;
-        this.cachedSnapshotRevision = null;
-        this.cachedSnapshot = null;
+    private selectCache(frame: ChatGPTPageSelectionFrame | null): SelectionCache | null {
+        if (!frame) return null;
+        const sourceToken = this.options.contentSource?.read().snapshot?.contentToken ?? null;
+        const materialization = this.options.materialization?.read();
+        const contentToken = materialization?.contentToken ?? null;
+        const materializationToken = materialization?.materializationToken ?? null;
+        const current = this.caches.get(frame);
+        if (current && current.sourceToken === sourceToken && current.contentToken === contentToken
+            && current.materializationToken === materializationToken) {
+            return current;
+        }
+        const cache = {
+            sourceToken,
+            contentToken,
+            materializationToken,
+            context: this.options.surfaceAdapter.materializeSelection(frame.location),
+        };
+        this.caches.set(frame, cache);
+        return cache;
     }
 }
 

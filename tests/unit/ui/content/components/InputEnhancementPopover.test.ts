@@ -15,7 +15,7 @@ it('preserves child preferences, rolls back failed writes, and stays open across
     const master = popup.host.shadowRoot!.querySelector<HTMLInputElement>('[data-role="chatgptInputEnhancementMasterLabel"]')!;
     master.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true })); master.click();
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ enabled: false, boldShortcut: false }));
+    expect(save).toHaveBeenCalledWith({ available: true, enabled: false });
     expect(popup.host.shadowRoot!.querySelector<HTMLInputElement>('[data-role="chatgptInputEnhancementMasterLabel"]')!.checked).toBe(true);
     expect(popup.host.hidden).toBe(false);
     document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));

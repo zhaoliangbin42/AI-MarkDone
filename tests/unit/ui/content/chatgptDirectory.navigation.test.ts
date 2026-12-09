@@ -696,6 +696,205 @@ describe('ChatGPT directory navigation', () => {
         expect(navigationMocks.highlightNavigationTarget).not.toHaveBeenCalled();
     });
 
+    it('verifies late host convergence after both alignment scrolls without scrolling again', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        const slots = mountVirtualizedTurnSlots(2, [1]);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(2));
+        const surface = getSurface(adapter);
+        const root = attachTestScrollRoot(adapter);
+        root.append(document.querySelector('main')!);
+        document.body.append(root);
+        let top = 0;
+        let alignedScrolls = 0;
+        let anchor: HTMLElement | null = null;
+        slots.userSlots.get(2)!.scrollIntoView = vi.fn(() => {
+            window.setTimeout(() => {
+                anchor = slots.hydrateRound(2);
+                anchor.getBoundingClientRect = vi.fn(() => ({
+                    x: 0, y: top, top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, toJSON: () => ({}),
+                }));
+                slots.assistantSlots.get(2)!.querySelector<HTMLElement>('[data-message-author-role="assistant"]')!.getBoundingClientRect =
+                    () => new DOMRect(0, top + 40, 800, 80);
+                anchor.scrollIntoView = vi.fn(() => {
+                    alignedScrolls += 1;
+                    top = 0;
+                    window.setTimeout(() => { top = 360 * alignedScrolls; }, 20);
+                    if (alignedScrolls === 2) window.setTimeout(() => { top = 0; }, 160);
+                });
+                invalidateChatGPTDomRoundSnapshot(adapter);
+                surface.refreshSurface();
+            }, 80);
+        });
+        let result: unknown;
+        const pending = navigateChatGPTDirectoryTarget(adapter, { position: 2, assistantMessageId: 'assistant-2' }, {
+            source: 'directory', surface, timeoutMs: 1_000, alignmentTimeoutMs: 500, alignmentQuietMs: 80, maxAlignmentAttempts: 2,
+        }).then(value => { result = value; return value; });
+
+        await vi.advanceTimersByTimeAsync(250);
+        expect(result).toBeUndefined();
+        expect(alignedScrolls).toBe(2);
+        await vi.advanceTimersByTimeAsync(200);
+
+        expect(await pending).toEqual({ ok: true });
+        expect(alignedScrolls).toBe(2);
+        expect(navigationMocks.highlightNavigationTarget).toHaveBeenCalledWith(anchor);
+    });
+
+    it.each(['cancel', 'deadline', 'never-stable'] as const)(
+        'keeps alignment verification bounded and fail-closed after its scroll budget (%s)', async (end) => {
+            const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+            const adapter = new ChatGPTNavigationTestAdapter();
+            const anchor = buildMaterializedRoundDom();
+            publishCanonicalRounds(adapter, ['a1']);
+            const root = attachTestScrollRoot(adapter);
+            root.append(...Array.from(document.body.children));
+            document.body.append(root);
+            anchor.getBoundingClientRect = vi.fn(() => ({
+                x: 0, y: 100, top: 100, bottom: 140, left: 0, right: 100, width: 100, height: 40, toJSON: () => ({}),
+            }));
+            anchor.scrollIntoView = vi.fn();
+            const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'a1' }, {
+                source: 'directory', surface: getSurface(adapter), timeoutMs: end === 'deadline' ? 220 : 1_000,
+                alignmentTimeoutMs: 350, alignmentQuietMs: 80, maxAlignmentAttempts: 2,
+            });
+
+            await vi.advanceTimersByTimeAsync(200);
+            if (end === 'cancel') document.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+            await vi.advanceTimersByTimeAsync(200);
+
+            expect(await pending).toEqual(end === 'cancel'
+                ? { ok: false, message: 'Navigation cancelled', reason: 'cancelled' }
+                : end === 'deadline'
+                ? { ok: false, message: 'Conversation hydration timeout', reason: 'hydration-timeout' }
+                : { ok: false, message: 'Navigation target did not stabilize' });
+            expect(anchor.scrollIntoView).toHaveBeenCalledTimes(2);
+            expect(navigationMocks.highlightNavigationTarget).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each([0, 100])('clips alignment waits to the absolute deadline after an expensive initial scroll (offset=%s)', async (top) => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        const anchor = buildMaterializedRoundDom();
+        publishCanonicalRounds(adapter, ['a1']);
+        const root = attachTestScrollRoot(adapter);
+        root.append(...Array.from(document.body.children));
+        document.body.append(root);
+        anchor.getBoundingClientRect = vi.fn(() => ({
+            x: 0, y: top, top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, toJSON: () => ({}),
+        }));
+        anchor.scrollIntoView = vi.fn(() => { vi.advanceTimersByTime(60); });
+        const startedAt = Date.now();
+        let result: unknown;
+        let settledAt: number | undefined;
+        const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'a1' }, {
+            source: 'directory', surface: getSurface(adapter), timeoutMs: 1_000, deadlineMs: startedAt + 100,
+            alignmentTimeoutMs: 500, alignmentQuietMs: 80, maxAlignmentAttempts: 1,
+        }).then(value => { result = value; settledAt = Date.now() - startedAt; return value; });
+        await Promise.resolve();
+        expect(Date.now() - startedAt).toBe(60);
+
+        await vi.advanceTimersByTimeAsync(40);
+
+        expect(result).toEqual({ ok: false, message: 'Conversation hydration timeout', reason: 'hydration-timeout' });
+        expect(settledAt).toBe(100);
+        await pending;
+        expect(anchor.scrollIntoView).toHaveBeenCalledOnce();
+        expect(navigationMocks.highlightNavigationTarget).not.toHaveBeenCalled();
+    });
+
+    it.each(['remounted', 'during-alignment', 'interrupted', 'expired', 'twice'] as const)(
+        'handles a missing exact Directory anchor after scrolling (%s)', async end => {
+            const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+            const adapter = new ChatGPTNavigationTestAdapter();
+            const initial = buildMaterializedRoundDom();
+            const root = attachTestScrollRoot(adapter);
+            document.body.append(root);
+            root.append(...document.querySelectorAll('[data-turn-id-container]'));
+            publishCanonicalRounds(adapter, ['a1']);
+            const surface = getSurface(adapter);
+            const baseline = surface.readFrame();
+            const host = initial.parentElement!;
+            const replacement = initial.cloneNode(true) as HTMLElement;
+            let current: HTMLElement | null = initial;
+            let top = 300;
+            initial.getBoundingClientRect = replacement.getBoundingClientRect = () => new DOMRect(0, top, 800, 80);
+            baseline.obtainedTurns[0]!.materialization!.messageElement.getBoundingClientRect = () => new DOMRect(0, top + 80, 800, 120);
+            replacement.scrollIntoView = vi.fn(() => {
+                top = 0;
+                if (end === 'twice') { replacement.remove(); current = null; }
+            });
+            initial.scrollIntoView = vi.fn(() => {
+                const detach = () => {
+                    initial.remove();
+                    current = null;
+                    if (end !== 'expired') window.setTimeout(() => {
+                        top = 300;
+                        host.append(replacement);
+                        current = replacement;
+                    }, 120);
+                };
+                if (end === 'during-alignment') { top = 0; window.setTimeout(detach, 100); }
+                else detach();
+            });
+            vi.spyOn(surface, 'readFrame').mockImplementation(() => ({
+                ...baseline,
+                obtainedTurns: baseline.obtainedTurns.map(entry => ({
+                    ...entry,
+                    materialization: current ? { ...entry.materialization!, jumpAnchorElement: current } : null,
+                })),
+            }));
+            const result = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'a1' }, {
+                surface, source: 'directory', timeoutMs: 1000, alignmentTimeoutMs: 650, alignmentQuietMs: 80,
+            });
+            await vi.advanceTimersByTimeAsync(20);
+            if (end === 'interrupted') document.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+            await vi.advanceTimersByTimeAsync(820);
+
+            if (end === 'remounted' || end === 'during-alignment') {
+                await expect(result).resolves.toEqual({ ok: true });
+                expect(navigationMocks.highlightNavigationTarget).toHaveBeenCalledExactlyOnceWith(replacement);
+            } else {
+                await expect(result).resolves.toMatchObject({
+                    ok: false, reason: end === 'interrupted' ? 'cancelled' : 'slot-missing',
+                });
+                expect(navigationMocks.highlightNavigationTarget).not.toHaveBeenCalled();
+            }
+            expect(replacement.scrollIntoView).toHaveBeenCalledTimes(end === 'remounted' || end === 'during-alignment' || end === 'twice' ? 1 : 0);
+        },
+    );
+
+    it.each(['normal', 'reverse', 'reply-below-fold', 'visible-after-correction'] as const)(
+        'confirms an exact reply when its question cannot be the landing (%s)', async mode => {
+            const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+            const adapter = new ChatGPTNavigationTestAdapter();
+            const anchor = buildMaterializedRoundDom();
+            const root = attachTestScrollRoot(adapter);
+            root.append(...document.body.children);
+            document.body.append(root);
+            publishCanonicalRounds(adapter, ['a1']);
+            const surface = getSurface(adapter);
+            const reply = surface.readFrame().obtainedTurns[0]!.materialization!.messageElement;
+            if (mode === 'reverse') root.style.flexDirection = 'column-reverse';
+            root.scrollTop = mode === 'normal' ? 4500 : 0;
+            let replyTop = mode === 'reply-below-fold' ? 950 : 220;
+            anchor.getBoundingClientRect = () => new DOMRect(0, mode === 'reply-below-fold' ? 0 : 120, 800, 80);
+            reply.getBoundingClientRect = () => new DOMRect(0, replyTop, 800, 180);
+            anchor.scrollIntoView = vi.fn();
+            reply.scrollIntoView = vi.fn(() => { replyTop = 140; });
+
+            const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'a1' }, {
+                source: 'directory', surface, alignmentQuietMs: 50, alignmentTimeoutMs: 400,
+            });
+            await vi.advanceTimersByTimeAsync(350);
+
+            await expect(pending).resolves.toEqual({ ok: true });
+            expect(anchor.scrollIntoView).toHaveBeenCalledTimes(mode === 'visible-after-correction' ? 2 : 1);
+            expect(reply.scrollIntoView).toHaveBeenCalledTimes(mode === 'reply-below-fold' ? 1 : 0);
+        },
+    );
+
     it('stops an old alignment when a newer Directory click aborts its signal', async () => {
         const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
         const adapter = new ChatGPTNavigationTestAdapter();
@@ -1319,6 +1518,232 @@ describe('ChatGPT directory navigation', () => {
         await vi.advanceTimersByTimeAsync(1300);
         expect(await promise).toEqual({ ok: false, message: 'Conversation navigation seek timeout' });
         expect(root.scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('does not consume the seek budget on hydration notifications while virtual height and scroll anchoring change', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([8, 9, 10, 11, 12]);
+        setSyntheticRoundGeometry([8, 9, 10, 11, 12], 12);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(12));
+        const surface = getSurface(adapter);
+        const root = attachTestScrollRoot(adapter);
+        root.append(document.querySelector('main')!);
+        document.body.append(root);
+        let height = 68_121;
+        Object.defineProperty(root, 'scrollHeight', { configurable: true, get: () => height });
+        root.scrollTop = 67_300;
+        let remeasured = false;
+        const scrollTo = vi.spyOn(root, 'scrollTo').mockImplementation((options: ScrollToOptions) => {
+            root.scrollTop = Number(options.top ?? 0);
+            queueMicrotask(() => {
+                height = 180_127;
+                root.scrollTop = 54_930;
+                if (remeasured) return;
+                remeasured = true;
+                mountRoleWindow([3, 4, 5, 6, 7]);
+                setSyntheticRoundGeometry([3, 4, 5, 6, 7], 5);
+                invalidateChatGPTDomRoundSnapshot(adapter);
+                surface.refreshSurface();
+            });
+        });
+        // Action-row hydration creates real PageIndex/Surface notifications,
+        // even while the host is still measuring the newly exposed window.
+        let revision = 0;
+        const notifications = window.setInterval(() => {
+            const message = document.querySelector('[data-message-id="assistant-5"]');
+            if (!message) return;
+            let action = message.querySelector('button');
+            if (!action) { action = document.createElement('button'); message.append(action); }
+            action.setAttribute('data-testid', ++revision % 2 ? 'copy-turn-action-button' : 'hydrating-action');
+        }, 2);
+        window.setTimeout(() => {
+            window.clearInterval(notifications);
+            mountRoleWindow([1, 3, 4, 5]);
+            setSyntheticRoundGeometry([1, 3, 4, 5], 1);
+            document.getElementById('user-1')!.scrollIntoView = vi.fn();
+            invalidateChatGPTDomRoundSnapshot(adapter);
+            surface.refreshSurface();
+        }, 1_000);
+        let result: unknown;
+        const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'assistant-1' }, {
+            source: 'directory', surface, timeoutMs: 15_000, seekStepPx: 3_000, alignmentTimeoutMs: 0,
+        }).then(value => { result = value; return value; });
+
+        await vi.advanceTimersByTimeAsync(900);
+        expect(result).toBeUndefined();
+        expect(scrollTo.mock.calls.length).toBeLessThan(20);
+        expect(vi.mocked(root.getBoundingClientRect).mock.calls.length).toBeLessThan(20);
+        await vi.advanceTimersByTimeAsync(200);
+
+        expect(await pending).toEqual({ ok: true });
+        expect(document.getElementById('user-1')!.scrollIntoView).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a boundary wait alive while mounted identities advance toward the target', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([8]);
+        setSyntheticRoundGeometry([8], 8);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(8));
+        const surface = getSurface(adapter);
+        const root = attachTestScrollRoot(adapter);
+        let height = 68_121;
+        Object.defineProperty(root, 'scrollHeight', { configurable: true, get: () => height });
+        for (const [index, position] of [6, 4, 2, 1].entries()) {
+            window.setTimeout(() => {
+                height += 28_000;
+                mountRoleWindow([position]);
+                setSyntheticRoundGeometry([position], position);
+                document.getElementById(`user-${position}`)!.scrollIntoView = vi.fn();
+                invalidateChatGPTDomRoundSnapshot(adapter);
+                surface.refreshSurface();
+            }, (index + 1) * 500);
+        }
+        const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'assistant-1' }, {
+            source: 'directory', surface, timeoutMs: 15_000, alignmentTimeoutMs: 0,
+        });
+
+        await vi.advanceTimersByTimeAsync(2_100);
+
+        expect(await pending).toEqual({ ok: true });
+        expect(root.scrollTo).not.toHaveBeenCalled();
+        expect(document.getElementById('user-1')!.scrollIntoView).toHaveBeenCalledOnce();
+    });
+
+    it('does not treat height growth and duplicate surface activity as progress at a stalled boundary', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([8]);
+        setSyntheticRoundGeometry([8], 8);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(8));
+        const surface = getSurface(adapter);
+        const root = attachTestScrollRoot(adapter);
+        let height = 68_121;
+        Object.defineProperty(root, 'scrollHeight', { configurable: true, get: () => height });
+        const action = document.createElement('button');
+        document.querySelector('[data-message-id="assistant-8"]')!.append(action);
+        let revision = 0;
+        const activity = window.setInterval(() => {
+            height += 1_000;
+            action.setAttribute('data-testid', ++revision % 2 ? 'copy-turn-action-button' : 'hydrating-action');
+        }, 50);
+        try {
+            const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1 }, {
+                source: 'directory', surface, timeoutMs: 15_000, alignmentTimeoutMs: 0,
+            });
+            await vi.advanceTimersByTimeAsync(1_300);
+
+            expect(await pending).toEqual({ ok: false, message: 'Conversation navigation seek timeout' });
+            expect(root.scrollTo).not.toHaveBeenCalled();
+        } finally {
+            window.clearInterval(activity);
+        }
+    });
+
+    it('does not restart the shared deadline when boundary hydration keeps making progress', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([32]);
+        setSyntheticRoundGeometry([32], 32);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(32));
+        const surface = getSurface(adapter);
+        attachTestScrollRoot(adapter);
+        let position = 32;
+        const activity = window.setInterval(() => {
+            mountRoleWindow([--position]);
+            setSyntheticRoundGeometry([position], position);
+            invalidateChatGPTDomRoundSnapshot(adapter);
+            surface.refreshSurface();
+        }, 500);
+        try {
+            const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1 }, {
+                source: 'directory', surface, timeoutMs: 15_000, alignmentTimeoutMs: 0,
+            });
+            await vi.advanceTimersByTimeAsync(15_010);
+
+            expect(await pending).toEqual({ ok: false, message: 'Conversation hydration timeout' });
+        } finally {
+            window.clearInterval(activity);
+        }
+    });
+
+    it('does not prolong a boundary wait when the cursor oscillates without a new closest identity', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([8]);
+        setSyntheticRoundGeometry([8], 8);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(8));
+        const surface = getSurface(adapter);
+        attachTestScrollRoot(adapter);
+        let closer = false;
+        const activity = window.setInterval(() => {
+            closer = !closer;
+            const position = closer ? 6 : 8;
+            mountRoleWindow([position]);
+            setSyntheticRoundGeometry([position], position);
+            invalidateChatGPTDomRoundSnapshot(adapter);
+            surface.refreshSurface();
+        }, 200);
+        try {
+            const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1 }, {
+                source: 'directory', surface, timeoutMs: 15_000, alignmentTimeoutMs: 0,
+            });
+            await vi.advanceTimersByTimeAsync(1_450);
+
+            expect(await pending).toEqual({ ok: false, message: 'Conversation navigation seek timeout' });
+        } finally {
+            window.clearInterval(activity);
+        }
+    });
+
+    it('accepts the exact target immediately when it mounts before the seek settling window ends', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([8]);
+        setSyntheticRoundGeometry([8], 8);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(8));
+        const surface = getSurface(adapter);
+        const root = attachTestScrollRoot(adapter);
+        root.scrollTop = 3_000;
+        const startedAt = Date.now();
+        let settledAt: number | undefined;
+        const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1, assistantMessageId: 'assistant-1' }, {
+            source: 'directory', surface, timeoutMs: 15_000, alignmentTimeoutMs: 0,
+        }).then(result => { settledAt = Date.now() - startedAt; return result; });
+        window.setTimeout(() => {
+            mountRoleWindow([1]);
+            setSyntheticRoundGeometry([1], 1);
+            document.getElementById('user-1')!.scrollIntoView = vi.fn();
+            invalidateChatGPTDomRoundSnapshot(adapter);
+            surface.refreshSurface();
+        }, 20);
+
+        await vi.advanceTimersByTimeAsync(25);
+
+        expect(await pending).toEqual({ ok: true });
+        expect(settledAt).toBe(20);
+        expect(root.scrollTo).toHaveBeenCalledOnce();
+    });
+
+    it('honors user cancellation immediately during the seek settling window', async () => {
+        const { navigateChatGPTDirectoryTarget } = await import('@/ui/content/chatgptDirectory/navigation');
+        const adapter = new ChatGPTNavigationTestAdapter();
+        mountRoleWindow([8]);
+        setSyntheticRoundGeometry([8], 8);
+        setCanonicalSnapshot(adapter, buildCanonicalSnapshot(8));
+        const root = attachTestScrollRoot(adapter);
+        root.scrollTop = 3_000;
+        const pending = navigateChatGPTDirectoryTarget(adapter, { position: 1 }, {
+            source: 'directory', surface: getSurface(adapter), timeoutMs: 15_000, alignmentTimeoutMs: 0,
+        });
+        await vi.advanceTimersByTimeAsync(20);
+
+        document.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+
+        expect(await pending).toEqual({ ok: false, message: 'Navigation cancelled' });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(root.scrollTo).toHaveBeenCalledOnce();
     });
 
     it('reverses and reduces the seek step after the cursor crosses the target', async () => {

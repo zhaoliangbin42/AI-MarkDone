@@ -1,3 +1,5 @@
+import { applyInputEnhancementPatch, resolveChatGPTInputEnhancement, type InputEnhancementPatch } from '../../../../../core/settings/inputEnhancement';
+import { inputEditingFields, inputFormulaFields, inputListFields } from '../../../components/inputEnhancementFields';
 import { parseAccentRgb, formatAccentRgb } from '../../../../../core/settings/appearance';
 import type { FormulaRenderOptions, FormulaSvgAsset } from '../../../../../services/math/formulaAssetRenderer';
 import type { AppearanceSnapshot } from '../../../../../style/appearance';
@@ -34,6 +36,7 @@ import {
 } from '../../../../../core/settings/types';
 import {
     normalizeChatGPTAtomicMarkdownCopyShortcut,
+    normalizeChatGPTDirectoryMode,
     normalizeChatGPTDirectoryRightInsetPx,
     normalizeChatGPTDirectoryPreviewFontSizePx,
     normalizeChatGPTDirectoryPreviewMaxChars,
@@ -112,7 +115,7 @@ export type SettingsTabViewActions = {
     setFormulaSettings?: (patch: Partial<AppSettings['formula']>) => Promise<boolean | void> | boolean | void;
     setExportSettings?: (patch: Partial<AppSettings['export']>) => Promise<boolean | void> | boolean | void;
     setChatGptDirectorySettings?: (patch: Partial<AppSettings['chatgptDirectory']>) => Promise<boolean | void> | boolean | void;
-    setChatGptBehaviorSettings?: (patch: Partial<AppSettings['chatgptBehavior']>) => Promise<boolean | void> | boolean | void;
+    setChatGptBehaviorSettings?: (patch: Partial<Omit<AppSettings['chatgptBehavior'], 'inputEnhancement'>> & { inputEnhancement?: InputEnhancementPatch }) => Promise<boolean | void> | boolean | void;
     setAppearanceSettings?: (patch: Partial<AppSettings['appearance']>) => Promise<boolean | void> | boolean | void;
     setLanguage?: (value: AppSettings['language']) => Promise<boolean | void> | boolean | void;
     exportAllBookmarks?: () => Promise<void> | void;
@@ -326,7 +329,7 @@ export class SettingsTabView {
             t('chatgptDirectoryModeLabel'),
             t('chatgptDirectoryModeDesc'),
             [
-                { value: 'preview', label: t('chatgptDirectoryModePreview') },
+                { value: 'grouped', label: t('chatgptDirectoryModeGrouped') },
                 { value: 'expanded', label: t('chatgptDirectoryModeExpanded') },
             ],
             'chatgpt-directory-mode',
@@ -797,6 +800,21 @@ export class SettingsTabView {
         this.dismissTransientUi();
     }
 
+    private async saveInputEnhancement(patch: InputEnhancementPatch): Promise<void> {
+        const persist = this.actions.setChatGptBehaviorSettings;
+        try {
+            if (persist && await persist({ inputEnhancement: patch }) !== false) {
+                const settings = this.settings.chatgptBehavior;
+                settings.inputEnhancement = applyInputEnhancementPatch(settings.inputEnhancement, patch);
+            }
+        } finally {
+            const master = this.refs.chatgptDirectory.inputEnhancement;
+            master.checked = resolveChatGPTInputEnhancement(this.settings.chatgptBehavior.inputEnhancement).enabled;
+            this.syncToggle(master);
+            this.extraSync.forEach(sync => sync());
+        }
+    }
+
     private buildCatalog(): void {
         const groups: Record<SettingsCategoryId, HTMLElement[]> = { appearance: [], reading: [], input: [], marks: [], export: [], controls: [], data: [], advanced: [] };
         const add = (category: SettingsCategoryId, ...controls: HTMLElement[]) => {
@@ -808,7 +826,36 @@ export class SettingsTabView {
         const staging = document.createElement('div');
         const r = this.refs;
         add('appearance', r.advanced.fontSize!.root, this.root.querySelector<HTMLElement>('.settings-color-row')!, r.language.root, r.chatgptDirectory.pageWidthScale.root);
-        add('reading', r.chatgptDirectory.enabled, r.chatgptDirectory.mode.root, r.chatgptDirectory.promptLabelMode, r.chatgptDirectory.rightInset.root, r.chatgptDirectory.previewMaxChars.root, r.chatgptDirectory.previewFontSizePx.root, r.chatgptDirectory.previewAssistant, r.chatgptDirectory.restorePositionAfterSend);
+        const autoLoadLabel = t('chatgptDirectoryAutoLoadLabel');
+        const { root: autoLoadRow, input: autoLoad } = this.createToggle(staging, autoLoadLabel, t('chatgptDirectoryAutoLoadDesc'));
+        autoLoad.dataset.role = 'settings-directory-auto-load';
+        autoLoad.setAttribute('aria-label', autoLoadLabel);
+        const autoLoadDescription = autoLoadRow.querySelector('p')!;
+        autoLoadDescription.id = 'aimd-settings-directory-auto-load-description';
+        autoLoad.setAttribute('aria-describedby', autoLoadDescription.id);
+        const syncAutoLoad = () => {
+            autoLoad.checked = this.settings.chatgptBehavior.autoLoadDirectoryOnOpen;
+            this.syncToggle(autoLoad);
+        };
+        this.extraSync.push(syncAutoLoad);
+        autoLoad.disabled = !this.actions.setChatGptBehaviorSettings;
+        autoLoad.addEventListener('change', async () => {
+            const persist = this.actions.setChatGptBehaviorSettings;
+            if (!persist || autoLoad.disabled) return;
+            const next = autoLoad.checked;
+            autoLoad.disabled = true;
+            try {
+                if (await persist({ autoLoadDirectoryOnOpen: next }) !== false) {
+                    this.settings.chatgptBehavior.autoLoadDirectoryOnOpen = next;
+                }
+            } catch {
+                // Retain the last confirmed value if the settings channel closes.
+            } finally {
+                autoLoad.disabled = false;
+                syncAutoLoad();
+            }
+        });
+        add('reading', r.chatgptDirectory.enabled, autoLoadRow, r.chatgptDirectory.mode.root, r.chatgptDirectory.promptLabelMode, r.chatgptDirectory.rightInset.root, r.chatgptDirectory.previewMaxChars.root, r.chatgptDirectory.previewFontSizePx.root, r.chatgptDirectory.previewAssistant, r.chatgptDirectory.restorePositionAfterSend);
         const contentCleanup = this.createActionRow(staging, t('settingsContentCleanupTitle'), t('settingsContentCleanupDesc'), 'settings-content-cleanup');
         contentCleanup.button.addEventListener('click', () => this.openContentCleanupSettings());
         add('reading', contentCleanup.root);
@@ -906,26 +953,9 @@ export class SettingsTabView {
         toggle('reading', 'settings-hide-official-navigation', t('settingsHideOfficialNavigation'), t('settingsHideOfficialNavigationDesc'), () => this.settings.chatgptDirectory.hideOfficialNavigation, value => {
             this.settings.chatgptDirectory.hideOfficialNavigation = value; void this.actions.setChatGptDirectorySettings?.({ hideOfficialNavigation: value });
         });
-        for (const [field, label, min, max, step] of [
-            ['bodyFontSizePx', t('settingsReaderBodyFont'), 12, 22, 1],
-            ['contentMaxWidthPx', t('settingsReaderBodyWidth'), 480, 1600, 20],
-        ] as const) {
-            const ref = this.createSliderRow(staging, label, field === 'contentMaxWidthPx' ? t('settingsReaderBodyWidthDesc') : '', min, max, step, `settings-reader-${field}`, value => `${value}px`);
-            ref.input.dataset.role = `settings-reader-${field}`;
-            ref.input.addEventListener('input', () => this.syncSliderValue(ref));
-            ref.input.addEventListener('change', () => { const value = Number(ref.input.value); this.settings.reader[field] = value; void this.actions.setReaderSettings?.({ [field]: value }); });
-            this.extraSync.push(() => this.syncSliderValue(ref, this.settings.reader[field]));
-        }
-        for (const [field, label, description] of [
-            ['enterKeyNewline', t('chatgptInputEnhancementEnterLabel'), t('chatgptInputEnhancementEnterDesc')],
-            ['boldShortcut', t('chatgptInputEnhancementBoldLabel'), t('chatgptInputEnhancementBoldDesc')],
-            ['formulaSuggestions', t('chatgptInputEnhancementFormulaSuggestionsLabel'), t('settingsInputFormulaSuggestionsDesc')],
-            ['formulaPreview', t('chatgptInputEnhancementFormulaPreviewLabel'), t('settingsInputFormulaPreviewDesc')],
-        ] as const) {
-            const ref = toggle('input', `settings-input-${field}`, label, description, () => this.settings.chatgptBehavior.inputEnhancement[field], value => {
-                const inputEnhancement = { ...this.settings.chatgptBehavior.inputEnhancement, [field]: value };
-                this.settings.chatgptBehavior.inputEnhancement = inputEnhancement; void this.actions.setChatGptBehaviorSettings?.({ inputEnhancement });
-            });
+        for (const [field, label, description] of [...inputEditingFields, ...inputFormulaFields]) {
+            const ref = toggle('input', `settings-input-${field}`, t(label), t(description), () => this.settings.chatgptBehavior.inputEnhancement[field],
+                value => void this.saveInputEnhancement({ [field]: value }));
             if (field === 'enterKeyNewline') {
                 const hint = document.createElement('p');
                 hint.id = 'aimd-settings-enter-native-hint';
@@ -935,12 +965,9 @@ export class SettingsTabView {
                 ref.input.setAttribute('aria-describedby', hint.id);
             }
         }
-        for (const [field, label] of [['enabled', t('chatgptInputEnhancementListsLabel')], ['ordered', t('chatgptInputEnhancementOrderedListLabel')], ['unordered', t('chatgptInputEnhancementUnorderedListLabel')]] as const) {
-            toggle('input', `settings-input-lists-${field}`, label, '', () => this.settings.chatgptBehavior.inputEnhancement.lists[field], value => {
-                const previous = this.settings.chatgptBehavior.inputEnhancement;
-                const inputEnhancement = { ...previous, lists: { ...previous.lists, [field]: value } };
-                this.settings.chatgptBehavior.inputEnhancement = inputEnhancement; void this.actions.setChatGptBehaviorSettings?.({ inputEnhancement });
-            });
+        for (const [field, label] of inputListFields) {
+            toggle('input', `settings-input-lists-${field}`, t(label), '', () => this.settings.chatgptBehavior.inputEnhancement.lists[field],
+                value => void this.saveInputEnhancement({ lists: { [field]: value } }));
         }
         const guide = this.createActionRow(staging, t('chatgptInputEnhancementGuideTitle'), '', 'settings-input-guide');
         guide.button.addEventListener('click', () => {
@@ -1254,13 +1281,8 @@ export class SettingsTabView {
             void this.actions.setChatGptBehaviorSettings?.({ atomicMarkdownCopyShortcut: next });
         });
         this.refs.chatgptDirectory.inputEnhancement.addEventListener('change', () => {
-            const inputEnhancement = {
-                ...this.settings.chatgptBehavior.inputEnhancement,
-                available: this.refs.chatgptDirectory.inputEnhancement.checked,
-                ...(this.refs.chatgptDirectory.inputEnhancement.checked ? { enabled: true } : {}),
-            };
-            this.settings.chatgptBehavior.inputEnhancement = inputEnhancement;
-            void this.actions.setChatGptBehaviorSettings?.({ inputEnhancement });
+            const available = this.refs.chatgptDirectory.inputEnhancement.checked;
+            void this.saveInputEnhancement(available ? { available, enabled: true } : { available });
         });
         this.refs.chatgptDirectory.promptAutocomplete.addEventListener('change', () => {
             const next = this.refs.chatgptDirectory.promptAutocomplete.checked;
@@ -1341,7 +1363,7 @@ export class SettingsTabView {
             void this.actions.setChatGptDirectorySettings?.({ enabled: next });
         });
         this.refs.chatgptDirectory.mode.onChange((value) => {
-            const next = value === 'expanded' ? 'expanded' : 'preview';
+            const next = normalizeChatGPTDirectoryMode(value);
             this.settings.chatgptDirectory.mode = next;
             void this.actions.setChatGptDirectorySettings?.({ mode: next });
         });
@@ -1484,7 +1506,7 @@ export class SettingsTabView {
         this.syncPageWidthStepper();
         this.syncSliderValue(this.refs.chatgptDirectory.navigationSeekStep, normalizeChatGPTNavigationSeekStepPx(s.chatgptBehavior.navigationSeekStepPx));
         this.refs.chatgptDirectory.enabled.checked = Boolean(s.chatgptDirectory.enabled);
-        this.refs.chatgptDirectory.mode.setValue(s.chatgptDirectory.mode === 'expanded' ? 'expanded' : 'preview');
+        this.refs.chatgptDirectory.mode.setValue(s.chatgptDirectory.mode);
         this.refs.chatgptDirectory.promptLabelMode.checked = s.chatgptDirectory.promptLabelMode === 'headTail';
         this.syncSliderValue(this.refs.chatgptDirectory.rightInset, normalizeChatGPTDirectoryRightInsetPx(s.chatgptDirectory.rightInsetPx));
         this.syncSliderValue(this.refs.chatgptDirectory.previewFontSizePx, normalizeChatGPTDirectoryPreviewFontSizePx(s.chatgptDirectory.previewFontSizePx));

@@ -23,6 +23,7 @@ import type { renderFormulaSvgAsset } from '../../services/math/formulaAssetRend
 import type { UiLocale } from '../../ui/content/components/i18n';
 import type * as ContentFeatureModuleExports from './contentFeatures';
 import type { ReaderRichAssetSessions } from '../../services/reader/readerRichAssetSession';
+import type { AnnotationPanelRendererLoader } from '../../ui/content/pageAnnotations/AnnotationPanel';
 import {
     areAppearanceSnapshotsEqual,
     createAppearanceSnapshot,
@@ -50,7 +51,7 @@ export class ContentFeatureModuleLoader {
 
     get current(): ContentFeatureModule | null { return this.loadedModule; }
 
-    load(): Promise<ContentFeatureModule> {
+    loadModule(): Promise<ContentFeatureModule> {
         if (!this.modulePromise) {
             this.modulePromise = this.importer()
                 .then(async (module) => {
@@ -63,7 +64,11 @@ export class ContentFeatureModuleLoader {
                     throw error;
                 });
         }
-        return this.modulePromise.then(async (module) => {
+        return this.modulePromise;
+    }
+
+    load(): Promise<ContentFeatureModule> {
+        return this.loadModule().then(async (module) => {
             await this.queueLocaleSynchronization(module);
             return module;
         });
@@ -114,6 +119,17 @@ export class ContentFeatureModuleLoader {
 }
 
 const defaultLoader = new ContentFeatureModuleLoader();
+
+export function createLazyAnnotationPanelRendererLoader(loader: ContentFeatureModuleLoader = defaultLoader): AnnotationPanelRendererLoader {
+    let pending: ReturnType<AnnotationPanelRendererLoader> | null = null;
+    return () => {
+        pending ??= loader.load().then(module => module.loadAnnotationPanelRenderer()).catch(error => {
+            pending = null;
+            throw error;
+        });
+        return pending;
+    };
+}
 
 type ReaderRichAssetSessionsPort = Pick<ReaderRichAssetSessions, 'prepare' | 'release' | 'dispose'>;
 
@@ -237,6 +253,7 @@ export function scheduleLazyContentFeaturePrewarm(): () => void {
 class LazyInstance<T> {
     private instance: T | null = null;
     private pending: Promise<T> | null = null;
+    private presentation: symbol | null = null;
 
     constructor(
         private readonly create: () => Promise<T>,
@@ -262,6 +279,27 @@ class LazyInstance<T> {
                 });
         }
         return this.pending;
+    }
+
+    get isPresenting(): boolean {
+        return this.presentation !== null;
+    }
+
+    cancelPresentation(): void {
+        this.presentation = null;
+    }
+
+    async present<Result>(open: (instance: T) => Promise<Result>): Promise<Result | undefined> {
+        const intent = Symbol();
+        this.presentation = intent;
+        try {
+            const instance = await this.resolve();
+            if (this.presentation === intent) return await open(instance);
+        } catch (error) {
+            if (this.presentation === intent) throw error;
+        } finally {
+            if (this.presentation === intent) this.presentation = null;
+        }
     }
 }
 
@@ -329,11 +367,11 @@ class LazyReaderPanel implements ReaderPanelPort {
         options?: ReaderPanelShowOptions,
     ): Promise<void> {
         this.setAppearance(createAppearanceSnapshot(theme, this.appearance.overrides));
-        const instance = await this.lazy.resolve();
-        await instance.show(items, startIndex, theme, options);
+        await this.lazy.present(instance => instance.show(items, startIndex, theme, options));
     }
 
     hide(): void {
+        this.lazy.cancelPresentation();
         this.lazy.current?.hide();
     }
 
@@ -353,6 +391,10 @@ class LazyReaderPanel implements ReaderPanelPort {
     async appendItem(item: ReaderItem): Promise<void> {
         if (!this.lazy.current) return;
         await this.lazy.current.appendItem(item);
+    }
+
+    appendItems(items: readonly ReaderItem[]): void {
+        this.lazy.current?.appendItems(items);
     }
 
     async replaceItems(items: ReaderItem[], options?: ReaderPanelReplaceItemsOptions): Promise<void> {
@@ -384,16 +426,19 @@ class LazyBookmarksPanel implements BookmarksPanelPort {
     }
 
     async toggle(): Promise<void> {
-        const instance = await this.lazy.resolve();
-        await instance.toggle();
+        if (this.lazy.isPresenting) {
+            this.hide();
+            return;
+        }
+        await this.lazy.present(instance => instance.toggle());
     }
 
     async show(options?: Parameters<BookmarksPanelPort['show']>[0]): Promise<void> {
-        const instance = await this.lazy.resolve();
-        await instance.show(options);
+        await this.lazy.present(instance => instance.show(options));
     }
 
     hide(): void {
+        this.lazy.cancelPresentation();
         this.lazy.current?.hide();
     }
 }
@@ -439,17 +484,17 @@ class LazySaveMessagesDialog implements SaveMessagesDialogPort {
     }
 
     isOpen(): boolean {
-        return this.lazy.current?.isOpen() ?? false;
+        return this.lazy.isPresenting || (this.lazy.current?.isOpen() ?? false);
     }
 
     close(): void {
+        this.lazy.cancelPresentation();
         this.lazy.current?.close();
     }
 
     async open(...args: Parameters<SaveMessagesDialogPort['open']>) {
         this.setAppearance(createAppearanceSnapshot(args[1], this.appearance.overrides));
-        const instance = await this.lazy.resolve();
-        return instance.open(...args);
+        return (await this.lazy.present(instance => instance.open(...args))) ?? false;
     }
 }
 
@@ -525,8 +570,10 @@ export function createLazyRunFormulaAssetAction(
 export function createLazyRenderFormulaSvgAsset(
     loader: ContentFeatureModuleLoader = defaultLoader,
 ): typeof renderFormulaSvgAsset {
-    return async (...args) => {
-        const module = await loader.load();
-        return module.renderFormulaSvgAsset(...args);
+    return async options => {
+        options.signal?.throwIfAborted();
+        const module = await loader.loadModule();
+        options.signal?.throwIfAborted();
+        return module.renderFormulaSvgAsset(options);
     };
 }

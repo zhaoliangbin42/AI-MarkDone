@@ -4,6 +4,8 @@
   --_workspace-navigation-size: calc(var(--aimd-text-base) * 0.875);
   --_workspace-surface: color-mix(in srgb, var(--aimd-workspace-surface) 91%, transparent);
   --_workspace-card: color-mix(in srgb, var(--aimd-workspace-card) 96%, transparent);
+  --_workspace-header-inset: var(--aimd-space-4);
+  --_workspace-header-side: var(--aimd-space-6);
   --_workspace-corner-clearance: calc(var(--aimd-size-control-icon-panel) * 2 + var(--aimd-space-4));
 }
 :host .aimd-panel-overlay {
@@ -21,7 +23,7 @@
 }
 :host .bookmarks-body { display: flex; flex-direction: column; background: transparent; }
 :host .bookmarks-body>.tab-panel { flex: 1; height: auto; }
-:host .workspace-corner-actions { position: absolute; top: var(--aimd-space-3); right: var(--aimd-space-3); z-index: var(--aimd-z-base); display: flex; align-items: center; gap: var(--aimd-space-2); }
+:host .workspace-corner-actions { position: absolute; top: var(--_workspace-header-inset); inset-inline-end: var(--_workspace-header-side); height: var(--_bookmarks-control-height); z-index: var(--aimd-z-base); display: flex; align-items: center; gap: var(--aimd-space-2); }
 :host .panel-window--bookmarks[data-fullscreen="1"] { inset: 0; transform: none; width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; }
 :host .bookmarks-shell { grid-template-columns: minmax(0, calc(var(--aimd-size-control-icon-panel) * 7)) minmax(0, 1fr); }
 :host .bookmarks-shell .bookmarks-sidebar {
@@ -41,17 +43,17 @@
 :host .library-type-button>.aimd-icon { flex: none; }
 :host .library-type-button>.aimd-icon svg { width: calc(var(--aimd-space-4) + var(--aimd-space-1) / 2); height: calc(var(--aimd-space-4) + var(--aimd-space-1) / 2); }
 :host .bookmarks-tab-content, :host .settings-catalog-header, :host .aimd-settings .settings-panel-scroll { background: transparent; }
-:host .bookmarks-tab-content { padding: var(--aimd-space-4) var(--aimd-space-6) var(--aimd-space-6); }
-:host .settings-catalog-header { padding: var(--aimd-space-3) var(--aimd-space-6) var(--aimd-space-4); display: flex; flex-direction: column; gap: var(--aimd-space-5); }
+:host .bookmarks-tab-content { padding: var(--_workspace-header-inset) var(--_workspace-header-side) var(--aimd-space-6); }
+:host .settings-catalog-header { padding: var(--_workspace-header-inset) var(--_workspace-header-side) var(--aimd-space-4); display: flex; flex-direction: column; gap: var(--aimd-space-5); }
 :host .settings-catalog-header>.search-field { width: auto; margin-inline-end: var(--_workspace-corner-clearance); }
-:host .library-heading { padding-inline-end: var(--_workspace-corner-clearance); }
+:host .library-heading { min-height: var(--_bookmarks-control-height); padding-inline-end: var(--_workspace-corner-clearance); }
 :host .aimd-feature-overview>.feature-overview-heading { padding-inline-end: var(--_workspace-corner-clearance); overflow-wrap: anywhere; }
 :host .settings-catalog-header h2, :host .library-heading h2 { font-size: var(--aimd-text-base); line-height: var(--aimd-leading-normal); font-weight: var(--aimd-font-semibold); margin: 0; }
 :host .aimd-settings .settings-panel-scroll { padding-inline: var(--aimd-space-6); }
 :host .settings-catalog .settings-card, :host .library-records, :host .settings-data-card {
   background: var(--_workspace-card); border-color: var(--aimd-workspace-border); box-shadow: var(--aimd-workspace-edge-shadow); border-radius: var(--aimd-radius-2xl);
 }
-:host .settings-catalog .settings-card { padding: var(--aimd-space-4) var(--aimd-space-5); }
+:host .settings-catalog .settings-card { padding: var(--aimd-space-4) var(--aimd-space-5); box-shadow: none; }
 :host .settings-catalog .settings-card:has(> [data-role="settings-buttons"]) { padding: 0; }
 :host .settings-catalog .settings-item:first-child { padding-top: 0; }
 :host .settings-catalog .settings-item:last-child { padding-bottom: 0; }
@@ -83,6 +85,8 @@
 :host .library-selection-command:disabled { opacity: var(--aimd-opacity-disabled); cursor: not-allowed; }
 @supports not (backdrop-filter: blur(1px)) { :host .panel-window--bookmarks { background: var(--aimd-workspace-surface); } }
 @media(max-width: 760px) {
+  :host { --_workspace-header-side: var(--aimd-space-4); }
+  :host .library-heading>h2 { display: flex; align-items: center; min-height: var(--_bookmarks-control-height); }
   :host .bookmarks-shell { grid-template-columns: minmax(0, calc(var(--aimd-size-control-icon-panel) * 5)) minmax(0, 1fr); }
   :host .library-heading { padding-inline-end: 0; }
   :host .library-heading>h2 { flex-basis: 100%; min-width: 0; padding-inline-end: var(--_workspace-corner-clearance); overflow-wrap: anywhere; }
@@ -131,33 +135,6 @@
 :host .library-marks .library-conversation-toggle { min-width: 0; }
 :host .library-marks .library-folder-picker__option { width: 100%; }
 :host .library-marks .library-folder-picker__option:disabled { opacity: var(--aimd-opacity-disabled); }
-:host .panel-window--folder-select .library-folder-picker__summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--aimd-space-3);
-  margin-bottom: var(--aimd-space-1);
-}
-:host .panel-window--folder-select .library-folder-picker__summary>span {
-  display: grid;
-  gap: var(--aimd-space-1);
-  min-width: 0;
-  padding: var(--aimd-space-3);
-  border: 1px solid var(--aimd-workspace-border);
-  border-radius: var(--aimd-radius-lg);
-  background: var(--aimd-workspace-card);
-}
-:host .panel-window--folder-select .library-folder-picker__summary small {
-  color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-xs);
-}
-:host .panel-window--folder-select .library-folder-picker__summary strong {
-  overflow: hidden;
-  color: var(--aimd-text-primary);
-  font-size: var(--aimd-text-sm);
-  font-weight: var(--aimd-font-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 :host .panel-window--folder-select .library-folder-picker__root {
   appearance: none;
   display: flex;
@@ -183,6 +160,3 @@
   outline-offset: 2px;
 }
 :host .panel-window--folder-select .library-folder-picker__root:disabled { opacity: var(--aimd-opacity-disabled); cursor: default; }
-@media (max-width: 560px) {
-  :host .panel-window--folder-select .library-folder-picker__summary { grid-template-columns: minmax(0, 1fr); }
-}

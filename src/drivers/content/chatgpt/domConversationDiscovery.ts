@@ -208,14 +208,23 @@ export function resolveChatGPTDomRoundHostSlotId(
     round: ChatGPTDomRoundRef,
     slots: readonly ChatGPTDomHostSlotRef[],
 ): string | null {
-    const idsByElement = new Map(slots.map((slot) => [slot.element, slot.id]));
-    let current: HTMLElement | null = round.assistantRootEl;
-    while (current) {
-        const id = idsByElement.get(current);
-        if (id) return id;
-        current = current.parentElement;
-    }
-    return null;
+    return createChatGPTDomHostSlotLookup(slots)(round)?.id ?? null;
+}
+
+/** Index this captured slot list once; callers still verify live owner identity after awaits. */
+export function createChatGPTDomHostSlotLookup(
+    slots: readonly ChatGPTDomHostSlotRef[],
+): (round: ChatGPTDomRoundRef) => ChatGPTDomHostSlotRef | null {
+    const slotsByElement = new Map(slots.map(slot => [slot.element, slot]));
+    return round => {
+        let current: HTMLElement | null = round.assistantRootEl;
+        while (current) {
+            const slot = slotsByElement.get(current);
+            if (slot) return slot;
+            current = current.parentElement;
+        }
+        return null;
+    };
 }
 
 function rootContains(root: ParentNode, node: Node): boolean {
@@ -242,31 +251,50 @@ function findPersistentTurnSlot(element: HTMLElement): HTMLElement | null {
     return nearestMarkedAncestor;
 }
 
-function areAdjacentConversationItems(previous: HTMLElement, next: HTMLElement): boolean {
+type ConversationAdjacency = (previous: HTMLElement, next: HTMLElement) => boolean;
+type StreamingState = (messageElement: HTMLElement) => boolean;
+
+function createConversationAdjacency(): ConversationAdjacency {
+    const childIndices = new WeakMap<HTMLElement, Map<Element, number>>();
+    const listItems = new WeakMap<HTMLElement, { parent: HTMLElement; index: number } | null>();
+    const childIndex = (parent: HTMLElement, child: HTMLElement): number => {
+        let indices = childIndices.get(parent);
+        if (!indices) {
+            indices = new Map(Array.from(parent.children, (element, index) => [element, index]));
+            childIndices.set(parent, indices);
+        }
+        return indices.get(child) ?? -1;
+    };
     const getListItem = (element: HTMLElement): { parent: HTMLElement; index: number } | null => {
+        if (listItems.has(element)) return listItems.get(element) ?? null;
         const persistentSlot = findPersistentTurnSlot(element);
         if (persistentSlot?.parentElement) {
-            return {
+            const item = {
                 parent: persistentSlot.parentElement,
-                index: Array.from(persistentSlot.parentElement.children).indexOf(persistentSlot),
+                index: childIndex(persistentSlot.parentElement, persistentSlot),
             };
+            listItems.set(element, item);
+            return item;
         }
         let current = element;
         while (current.parentElement && current.parentElement.children.length === 1) {
             current = current.parentElement;
         }
         const parent = current.parentElement;
-        if (!parent) return null;
-        return { parent, index: Array.from(parent.children).indexOf(current) };
+        const item = parent ? { parent, index: childIndex(parent, current) } : null;
+        listItems.set(element, item);
+        return item;
     };
-    const previousItem = getListItem(previous);
-    const nextItem = getListItem(next);
-    return Boolean(
-        previousItem
-        && nextItem
-        && previousItem.parent === nextItem.parent
-        && nextItem.index === previousItem.index + 1,
-    );
+    return (previous, next) => {
+        const previousItem = getListItem(previous);
+        const nextItem = getListItem(next);
+        return Boolean(
+            previousItem
+            && nextItem
+            && previousItem.parent === nextItem.parent
+            && nextItem.index === previousItem.index + 1,
+        );
+    };
 }
 
 function getTurnRoot(roleNode: HTMLElement, root: ParentNode): HTMLElement {
@@ -337,6 +365,7 @@ function createAssistantOnlyRoundRef(
     adapter: SiteAdapter,
     assistantRootEl: HTMLElement,
     assistantIndex: number,
+    isStreaming: StreamingState,
 ): ChatGPTDomRoundRef {
     const realAssistantMessageEl = findAssistantMessage(adapter, assistantRootEl);
     const assistantMessageId = readMessageId(realAssistantMessageEl, assistantRootEl);
@@ -369,12 +398,17 @@ function createAssistantOnlyRoundRef(
         groupEls: [assistantRootEl],
         assistantIndex,
         isStreaming: realAssistantMessageEl instanceof HTMLElement
-            && adapter.isStreamingMessage(realAssistantMessageEl),
+            && isStreaming(realAssistantMessageEl),
         source: 'assistant-only',
     };
 }
 
-function collectTurnWrapperRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDomRoundRef[] {
+function collectTurnWrapperRoundRefs(
+    adapter: SiteAdapter,
+    root: ParentNode,
+    areAdjacentConversationItems: ConversationAdjacency,
+    isStreaming: StreamingState,
+): ChatGPTDomRoundRef[] {
     const turnWrappers = listTurnWrappers(root);
     const rounds: ChatGPTDomRoundRef[] = [];
     let pendingUser: {
@@ -402,12 +436,12 @@ function collectTurnWrapperRoundRefs(adapter: SiteAdapter, root: ParentNode): Ch
                 pushUnique(previousRound!.groupEls, turnWrapper);
                 continue;
             }
-            rounds.push(createAssistantOnlyRoundRef(adapter, turnWrapper, rounds.length));
+            rounds.push(createAssistantOnlyRoundRef(adapter, turnWrapper, rounds.length, isStreaming));
             continue;
         }
         if (!areAdjacentConversationItems(pendingUser.root, turnWrapper)) {
             pendingUser = null;
-            rounds.push(createAssistantOnlyRoundRef(adapter, turnWrapper, rounds.length));
+            rounds.push(createAssistantOnlyRoundRef(adapter, turnWrapper, rounds.length, isStreaming));
             continue;
         }
 
@@ -443,7 +477,7 @@ function collectTurnWrapperRoundRefs(adapter: SiteAdapter, root: ParentNode): Ch
             assistantContentRootEl: findAssistantContentRoot(adapter, realAssistantMessageEl),
             groupEls,
             assistantIndex: rounds.length,
-            isStreaming: hasRealAssistantMessage && adapter.isStreamingMessage(assistantMessageEl),
+            isStreaming: hasRealAssistantMessage && isStreaming(assistantMessageEl),
             source: 'turn-wrapper',
         });
         pendingUser = null;
@@ -452,7 +486,12 @@ function collectTurnWrapperRoundRefs(adapter: SiteAdapter, root: ParentNode): Ch
     return rounds;
 }
 
-function collectLegacyContainerRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDomRoundRef[] {
+function collectLegacyContainerRoundRefs(
+    adapter: SiteAdapter,
+    root: ParentNode,
+    areAdjacentConversationItems: ConversationAdjacency,
+    isStreaming: StreamingState,
+): ChatGPTDomRoundRef[] {
     const containers = listLegacyTurnContainers(root);
     const rounds: ChatGPTDomRoundRef[] = [];
     let pendingUser: {
@@ -485,12 +524,12 @@ function collectLegacyContainerRoundRefs(adapter: SiteAdapter, root: ParentNode)
                 pushUnique(previousRound!.groupEls, container);
                 continue;
             }
-            rounds.push(createAssistantOnlyRoundRef(adapter, assistantRootEl, rounds.length));
+            rounds.push(createAssistantOnlyRoundRef(adapter, assistantRootEl, rounds.length, isStreaming));
             continue;
         }
         if (!areAdjacentConversationItems(pendingUser.container, container)) {
             pendingUser = null;
-            rounds.push(createAssistantOnlyRoundRef(adapter, assistantRootEl, rounds.length));
+            rounds.push(createAssistantOnlyRoundRef(adapter, assistantRootEl, rounds.length, isStreaming));
             continue;
         }
 
@@ -527,7 +566,7 @@ function collectLegacyContainerRoundRefs(adapter: SiteAdapter, root: ParentNode)
             assistantContentRootEl: findAssistantContentRoot(adapter, realAssistantMessageEl),
             groupEls,
             assistantIndex: rounds.length,
-            isStreaming: hasRealAssistantMessage && adapter.isStreamingMessage(assistantMessageEl),
+            isStreaming: hasRealAssistantMessage && isStreaming(assistantMessageEl),
             source: 'legacy-container',
         });
         pendingUser = null;
@@ -536,7 +575,12 @@ function collectLegacyContainerRoundRefs(adapter: SiteAdapter, root: ParentNode)
     return rounds;
 }
 
-function collectRoleRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDomRoundRef[] {
+function collectRoleRoundRefs(
+    adapter: SiteAdapter,
+    root: ParentNode,
+    areAdjacentConversationItems: ConversationAdjacency,
+    isStreaming: StreamingState,
+): ChatGPTDomRoundRef[] {
     const roleNodes = listRoleNodes(root);
     const seenRoleRoots = new Set<HTMLElement>();
     const rounds: ChatGPTDomRoundRef[] = [];
@@ -570,12 +614,12 @@ function collectRoleRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDo
                 pushUnique(previousRound!.groupEls, roleRoot);
                 continue;
             }
-            rounds.push(createAssistantOnlyRoundRef(adapter, roleRoot, rounds.length));
+            rounds.push(createAssistantOnlyRoundRef(adapter, roleRoot, rounds.length, isStreaming));
             continue;
         }
         if (!areAdjacentConversationItems(pendingUser.root, roleRoot)) {
             pendingUser = null;
-            rounds.push(createAssistantOnlyRoundRef(adapter, roleRoot, rounds.length));
+            rounds.push(createAssistantOnlyRoundRef(adapter, roleRoot, rounds.length, isStreaming));
             continue;
         }
 
@@ -606,7 +650,7 @@ function collectRoleRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDo
             assistantContentRootEl: findAssistantContentRoot(adapter, assistantMessageEl),
             groupEls,
             assistantIndex: rounds.length,
-            isStreaming: adapter.isStreamingMessage(assistantMessageEl),
+            isStreaming: isStreaming(assistantMessageEl),
             source: 'role-scan',
         });
         pendingUser.paired = true;
@@ -615,7 +659,7 @@ function collectRoleRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDo
     return rounds;
 }
 
-function collectSearchUnitRoundRefs(adapter: SiteAdapter, root: ParentNode): ChatGPTDomRoundRef[] {
+function collectSearchUnitRoundRefs(adapter: SiteAdapter, root: ParentNode, isStreaming: StreamingState): ChatGPTDomRoundRef[] {
     const rounds: ChatGPTDomRoundRef[] = [];
     for (const turn of root.querySelectorAll<HTMLElement>('[data-content-search-turn-key]')) {
         const roundId = turn.getAttribute('data-content-search-turn-key')?.trim();
@@ -639,7 +683,7 @@ function collectSearchUnitRoundRefs(adapter: SiteAdapter, root: ParentNode): Cha
         if (explicitAssistantId && explicitAssistantId !== assistantMessageId) continue;
         if (users.length === 0) {
             rounds.push({
-                ...createAssistantOnlyRoundRef(adapter, assistant, rounds.length),
+                ...createAssistantOnlyRoundRef(adapter, assistant, rounds.length, isStreaming),
                 id: assistantMessageId,
                 identity: { roundId, userMessageId: null, assistantMessageId, assistantTurnId: null },
             });
@@ -660,7 +704,7 @@ function collectSearchUnitRoundRefs(adapter: SiteAdapter, root: ParentNode): Cha
             assistantContentRootEl: findAssistantContentRoot(adapter, assistant),
             groupEls: [user, assistant],
             assistantIndex: rounds.length,
-            isStreaming: adapter.isStreamingMessage(assistant),
+            isStreaming: isStreaming(assistant),
             source: 'role-scan',
         });
     }
@@ -739,8 +783,12 @@ function hasUncoveredAssistantSurface(
 function discoverChatGPTDomRoundRefs(adapter: SiteAdapter): ChatGPTDomRoundRef[] {
     const root = getDiscoveryRoot(adapter);
     if (!root) return [];
+    // Every strategy runs synchronously over one host window. Discard these
+    // indices before the next observation so reordering cannot reuse old proof.
+    const areAdjacent = createConversationAdjacency();
+    const isStreaming = adapter.captureStreamingState?.() ?? (element => adapter.isStreamingMessage(element));
     const available = (round: ChatGPTDomRoundRef) => adapter.isMessageContentAvailable?.(round.assistantMessageEl) !== false;
-    const turnWrapperRounds = collectTurnWrapperRoundRefs(adapter, root).filter(available);
+    const turnWrapperRounds = collectTurnWrapperRoundRefs(adapter, root, areAdjacent, isStreaming).filter(available);
     if (!hasUncoveredAssistantSurface(adapter, root, turnWrapperRounds)) return turnWrapperRounds;
 
     // A changed ChatGPT subtree can mix a stable historical wrapper with a
@@ -749,9 +797,9 @@ function discoverChatGPTDomRoundRefs(adapter: SiteAdapter): ChatGPTDomRoundRef[]
     // assistant surface.
     return mergeChatGPTDomRoundRefs([
         ...turnWrapperRounds,
-        ...collectLegacyContainerRoundRefs(adapter, root),
-        ...collectRoleRoundRefs(adapter, root),
-        ...collectSearchUnitRoundRefs(adapter, root),
+        ...collectLegacyContainerRoundRefs(adapter, root, areAdjacent, isStreaming),
+        ...collectRoleRoundRefs(adapter, root, areAdjacent, isStreaming),
+        ...collectSearchUnitRoundRefs(adapter, root, isStreaming),
     ]).filter(available);
 }
 

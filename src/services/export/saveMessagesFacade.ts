@@ -1,6 +1,6 @@
 import { downloadText } from '../../drivers/content/export/downloadFile';
 import { downloadBlob } from '../../drivers/content/export/downloadBlob';
-import { printPdf } from '../../drivers/content/export/printPdf';
+import { printPdf, type PdfPrintPlan } from '../../drivers/content/export/printPdf';
 import { isRenderAbortError, throwIfAborted } from '../../drivers/content/export/renderControl';
 import { zipBlobs } from '../../drivers/content/export/zipBlobs';
 import type {
@@ -10,17 +10,15 @@ import type {
     TranslateFn,
 } from './saveMessagesTypes';
 import type { FormulaSourceFormat } from '../../core/math/formulaSourceFormat';
-import { DEFAULT_CONTENT_CLEANUP_SETTINGS, type ContentCleanupSettings } from '../../core/settings/content';
-import { projectChatGPTMarkdown, omitMarkdownCodeBlocks } from '../../core/content/chatgptMarkdownCleanup';
+import type { ContentCleanupSettings } from '../../core/settings/content';
+import { projectSelectedTurns } from './projectSelectedTurns';
+import { withRenderedMessagePng } from './messagePngWorkflow';
 import { buildMarkdownExport } from './saveMessagesMarkdown';
-import { buildPdfPrintPlan } from './saveMessagesPdf';
-import { buildMessageExportDocument } from './messageExportDocument';
+import { buildPdfPrintPlanFromDocument, createPdfMarkdownDraft, type PdfDraftLayout } from './saveMessagesPdf';
 import { planMessagePngFilenames } from './messagePngFilenames';
-import {
-    renderMessageDocumentPng,
-    type MessagePngRenderSettings,
-} from './messagePngRenderer';
+import type { MessagePngRenderSettings } from './messagePngRenderer';
 import { prepareRichOutput, type RichOutputManifest } from './prepareRichOutput';
+import { prepareVisualMessageDocument } from './prepareVisualMessageDocument';
 
 export type ExportResult =
     | { ok: true; noop: boolean; richContent?: { included: number; placeholders: number } }
@@ -38,23 +36,20 @@ export type ExportOptions = {
     onPrepared?: () => void;
 };
 
+export type PdfExportDraft = {
+    markdown: string;
+    render(markdown: string, layout: PdfDraftLayout, images?: ReadonlyMap<string, string>): PdfPrintPlan;
+    print(editedPlan: PdfPrintPlan): Promise<void>;
+    dispose(): void;
+};
+
+export type { PdfDraftLayout } from './saveMessagesPdf';
+
 function richSummary(manifest: RichOutputManifest) {
     return manifest.blocks.length ? { richContent: {
         included: manifest.blocks.filter(block => block.outcome === 'included').length,
         placeholders: manifest.blocks.filter(block => block.outcome === 'placeholder').length,
     } } : {};
-}
-
-function projectTurns(turns: ChatTurn[], settings: ContentCleanupSettings = DEFAULT_CONTENT_CLEANUP_SETTINGS): ChatTurn[] {
-    if (!settings.preserveLinks && settings.includeCodeBlocks) return turns;
-    return turns.map((turn) => ({
-        ...turn,
-        assistant: !settings.preserveLinks
-            ? omitMarkdownCodeBlocks(turn.assistant)
-            : turn.assistantSource?.trim()
-            ? projectChatGPTMarkdown(turn.assistantSource, settings)
-            : settings.includeCodeBlocks ? turn.assistant : omitMarkdownCodeBlocks(turn.assistant),
-    }));
 }
 
 export async function exportTurnsMarkdown(
@@ -66,7 +61,7 @@ export async function exportTurnsMarkdown(
     if (!selectedIndices || selectedIndices.length === 0) return { ok: true, noop: true };
     try {
         throwIfAborted(options.signal);
-        const out = buildMarkdownExport(projectTurns(turns, options.contentCleanup), selectedIndices, metadata, options.t, {
+        const out = buildMarkdownExport(projectSelectedTurns(turns, selectedIndices, options.contentCleanup), selectedIndices, metadata, options.t, {
             formulaFormat: options.markdownFormulaFormat,
             includeImages: options.markdownIncludeImages,
         });
@@ -82,6 +77,54 @@ export async function exportTurnsMarkdown(
     }
 }
 
+export async function preparePdfExportDraft(
+    turns: ChatTurn[],
+    selectedIndices: number[],
+    metadata: ConversationMetadata,
+    options: ExportOptions,
+): Promise<PdfExportDraft | null> {
+    if (!selectedIndices?.length) return null;
+    const prepared = await prepareVisualMessageDocument(turns, selectedIndices, metadata.title, options);
+    if (!prepared) return null;
+    let editor: ReturnType<typeof createPdfMarkdownDraft>;
+    try {
+        editor = createPdfMarkdownDraft(prepared.document, metadata, options.t);
+    } catch (error) {
+        prepared.release();
+        throw error;
+    }
+    const lifetime = new AbortController();
+    let printing = false;
+    return {
+        markdown: editor.markdown,
+        render(markdown, layout, images) {
+            throwIfAborted(lifetime.signal);
+            return editor.render(markdown, layout, images);
+        },
+        async print(editedPlan) {
+            throwIfAborted(lifetime.signal);
+            if (printing) throw new Error('A print preview is already open.');
+            printing = true;
+            let onCleanup!: () => void;
+            const cleaned = new Promise<void>(resolve => { onCleanup = resolve; });
+            try {
+                // Native print can return while its preview is still open.
+                // The cleanup event is the point when its image references are idle.
+                await printPdf(editedPlan, { signal: lifetime.signal, onCleanup });
+                await cleaned;
+            } finally {
+                printing = false;
+                if (lifetime.signal.aborted) prepared.release();
+            }
+        },
+        dispose() {
+            if (lifetime.signal.aborted) return;
+            lifetime.abort();
+            if (!printing) prepared.release();
+        },
+    };
+}
+
 export async function exportTurnsPdf(
     turns: ChatTurn[],
     selectedIndices: number[],
@@ -89,17 +132,14 @@ export async function exportTurnsPdf(
     options: ExportOptions
 ): Promise<ExportResult> {
     if (!selectedIndices || selectedIndices.length === 0) return { ok: true, noop: true };
-    let prepared: Awaited<ReturnType<typeof prepareRichOutput>> | null = null;
+    let prepared: Awaited<ReturnType<typeof prepareVisualMessageDocument>> = null;
     let printOwnsResources = false;
     try {
-        prepared = await prepareRichOutput(projectTurns(turns, options.contentCleanup), selectedIndices, {
-            target: 'visual', visuals: options.visuals ?? 'include', signal: options.signal, onProgress: options.onProgress,
-        });
-        const plan = buildPdfPrintPlan(prepared.turns, selectedIndices, metadata, options.t);
-        if (!plan) return { ok: true, noop: true };
+        prepared = await prepareVisualMessageDocument(turns, selectedIndices, metadata.title, options);
+        if (!prepared) return { ok: true, noop: true };
+        const plan = buildPdfPrintPlanFromDocument(prepared.document, metadata, options.t);
         throwIfAborted(options.signal);
-        options.onPrepared?.();
-        await printPdf(plan, { onCleanup: prepared.release });
+        await printPdf(plan, { signal: options.signal, onBeforePrint: options.onPrepared, onCleanup: prepared.release });
         printOwnsResources = true;
         return { ok: true, noop: false, ...richSummary(prepared.manifest) };
     } catch (err: any) {
@@ -117,7 +157,7 @@ export async function exportTurnsMarkdownZip(
     if (!selectedIndices.length) return { ok: true, noop: true };
     let prepared: Awaited<ReturnType<typeof prepareRichOutput>> | null = null;
     try {
-        prepared = await prepareRichOutput(projectTurns(turns, options.contentCleanup), selectedIndices, {
+        prepared = await prepareRichOutput(projectSelectedTurns(turns, selectedIndices, options.contentCleanup), selectedIndices, {
             target: 'archive', visuals: options.visuals ?? 'include', signal: options.signal, onProgress: options.onProgress,
         });
         const markdown = buildMarkdownExport(prepared.turns, selectedIndices, metadata, options.t, { formulaFormat: options.markdownFormulaFormat });
@@ -147,59 +187,44 @@ export async function exportTurnsPng(
     options: ExportOptions
 ): Promise<ExportResult> {
     if (!selectedIndices || selectedIndices.length === 0) return { ok: true, noop: true };
-    let prepared: Awaited<ReturnType<typeof prepareRichOutput>> | null = null;
     try {
-        throwIfAborted(options.signal);
-        prepared = await prepareRichOutput(projectTurns(turns, options.contentCleanup), selectedIndices, {
-            target: 'visual', visuals: options.visuals ?? 'include', signal: options.signal, onProgress: options.onProgress,
-        });
-        const document = buildMessageExportDocument(prepared.turns, selectedIndices, {
-            title: metadata.title,
-            labels: {
-                user: options.t('pdfUserLabel'),
-                assistant: options.t('pdfAssistantLabel'),
-            },
-            formatHeading: (ordinal) => options.t('pdfMessagePrefix', `${ordinal}`),
-        });
-        if (!document) return { ok: true, noop: true };
-        options.onProgress?.({ phase: 'preparing', completed: 0, total: 1 });
-        throwIfAborted(options.signal);
-        const artifacts = await renderMessageDocumentPng(document, options.png, {
-            signal: options.signal,
-            onProgress: (current) => options.onProgress?.({
+        return await withRenderedMessagePng<ExportResult>(turns, selectedIndices, metadata, {
+            ...options,
+            onAssetProgress: options.onProgress,
+            onDocumentReady: () => options.onProgress?.({ phase: 'preparing', completed: 0, total: 1 }),
+            onRenderProgress: current => options.onProgress?.({
                 phase: 'rendering',
                 completed: current.phase === 'finalizing' ? 1 : 0,
                 total: 1,
                 render: current,
             }),
-        });
-        throwIfAborted(options.signal);
-        if (artifacts.length === 0) throw new Error('PNG renderer returned no artifacts.');
-        const filenames = planMessagePngFilenames(metadata.title, document.sections.length, artifacts.length);
-        const total = artifacts.length;
-        if (artifacts.length === 1) {
-            const artifact = artifacts[0]!;
-            const filename = filenames.artifactFilenames[0]!;
+        }, async ({ artifacts, document, manifest }) => {
+            const filenames = planMessagePngFilenames(metadata.title, document.sections.length, artifacts.length);
+            const total = artifacts.length;
+            if (artifacts.length === 1) {
+                const artifact = artifacts[0]!;
+                const filename = filenames.artifactFilenames[0]!;
+                throwIfAborted(options.signal);
+                options.onProgress?.({ phase: 'downloading', completed: 1, total, filename });
+                throwIfAborted(options.signal);
+                downloadBlob({ filename, blob: artifact.blob });
+                options.onProgress?.({ phase: 'done', completed: 1, total, filename });
+                return { ok: true, noop: false, ...richSummary(manifest) };
+            }
+            const files = artifacts.map((artifact, index) => ({
+                filename: filenames.artifactFilenames[index]!,
+                chunks: artifact.chunks,
+            }));
             throwIfAborted(options.signal);
-            options.onProgress?.({ phase: 'downloading', completed: 1, total, filename });
+            options.onProgress?.({ phase: 'zipping', completed: files.length, total, filename: filenames.zipFilename });
+            const zip = await zipBlobs({ files, signal: options.signal });
             throwIfAborted(options.signal);
-            downloadBlob({ filename, blob: artifact.blob });
-            options.onProgress?.({ phase: 'done', completed: 1, total, filename });
-            return { ok: true, noop: false, ...richSummary(prepared.manifest) };
-        }
-        const files = artifacts.map((artifact, index) => ({
-            filename: filenames.artifactFilenames[index]!,
-            chunks: artifact.chunks,
-        }));
-        throwIfAborted(options.signal);
-        options.onProgress?.({ phase: 'zipping', completed: files.length, total, filename: filenames.zipFilename });
-        const zip = await zipBlobs({ files, signal: options.signal });
-        throwIfAborted(options.signal);
-        options.onProgress?.({ phase: 'downloading', completed: files.length, total, filename: filenames.zipFilename });
-        throwIfAborted(options.signal);
-        downloadBlob({ filename: filenames.zipFilename, blob: zip });
-        options.onProgress?.({ phase: 'done', completed: files.length, total, filename: filenames.zipFilename });
-        return { ok: true, noop: false, ...richSummary(prepared.manifest) };
+            options.onProgress?.({ phase: 'downloading', completed: files.length, total, filename: filenames.zipFilename });
+            throwIfAborted(options.signal);
+            downloadBlob({ filename: filenames.zipFilename, blob: zip });
+            options.onProgress?.({ phase: 'done', completed: files.length, total, filename: filenames.zipFilename });
+            return { ok: true, noop: false, ...richSummary(manifest) };
+        }) ?? { ok: true, noop: true };
     } catch (err: any) {
         if (isRenderAbortError(err)) {
             return { ok: false, cancelled: true, error: { code: 'CANCELLED', message: options.t('pngExportCancelled') } };
@@ -208,5 +233,5 @@ export async function exportTurnsPng(
             ok: false,
             error: { code: err?.code || 'INTERNAL_ERROR', message: err?.message || 'Export failed' },
         };
-    } finally { prepared?.release(); }
+    }
 }

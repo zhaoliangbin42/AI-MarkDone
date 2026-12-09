@@ -13,6 +13,24 @@ import type { CommentTemplateSegment } from '@/services/reader/commentExport';
 import { getConfiguredBinding, getDefaultShortcutBindings, getEffectiveBinding, withShortcutBinding } from '@/core/shortcuts';
 
 describe('settingsService', () => {
+    it('merges field-level input enhancement writes without resetting other preferences', () => {
+        const initial = planSetCategory(DEFAULT_SETTINGS, 'chatgptBehavior', {
+            inputEnhancement: {
+                ...DEFAULT_SETTINGS.chatgptBehavior.inputEnhancement,
+                enterKeyNewline: true,
+                formulaPreview: false,
+                lists: { enabled: true, ordered: false, unordered: true },
+            },
+        }).next;
+        const next = planSetCategory(initial, 'chatgptBehavior', {
+            inputEnhancement: { lists: { unordered: false } },
+        }).next;
+        expect(next.chatgptBehavior.inputEnhancement).toEqual({
+            ...initial.chatgptBehavior.inputEnhancement,
+            lists: { enabled: true, ordered: false, unordered: false },
+        });
+    });
+
     it('persists shortcut overrides and resets to preset and empty defaults using a complete override map', () => {
         const custom = { code: 'KeyM', primary: true, shift: true, alt: false };
         const changed = planSetCategory(DEFAULT_SETTINGS, 'shortcuts', withShortcutBinding(DEFAULT_SETTINGS.shortcuts, 'selection.annotate', custom)).next;
@@ -259,7 +277,7 @@ describe('settingsService', () => {
         const invalid = planSetCategory(next, 'chatgptDirectory', { mode: 'dense', promptLabelMode: 'tail', rightInsetPx: 147 }).next;
         expect(invalid.chatgptDirectory).toEqual({
             enabled: true,
-            mode: 'preview',
+            mode: 'grouped',
             promptLabelMode: 'head',
             hideOfficialNavigation: false,
             rightInsetPx: 40,
@@ -291,6 +309,7 @@ describe('settingsService', () => {
             showPromptControl: false,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
+            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],
@@ -305,11 +324,13 @@ describe('settingsService', () => {
             atomicMarkdownCopyShortcut: 'none',
             inputEnhancement,
             showMessageStepper: false,
+            showAnnotationPanelControl: true,
             showPageBookmarkControl: false,
             showDetachedReaderControl: false,
             showPromptControl: false,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
+            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],
@@ -346,11 +367,13 @@ describe('settingsService', () => {
                 formulaPreview: false,
             },
             showMessageStepper: true,
+            showAnnotationPanelControl: true,
             showPageBookmarkControl: true,
             showDetachedReaderControl: true,
             showPromptControl: true,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
+            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],

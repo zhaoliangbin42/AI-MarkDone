@@ -223,10 +223,19 @@ describe('ReaderPanel bookmark action injection', () => {
             window.history.replaceState({}, '', '/');
             source.publish({ kind: 'ready', document: documentRef, snapshot: { ...source.read().snapshot!, document: documentRef } });
         }
-        const assistant = document.querySelector<HTMLElement>('[data-message-id="a1"]')!;
-        (orchestrator as any).rebuildTurnIndex();
-        const actions = (orchestrator as any).getActionsForMessage(assistant, () => null);
-        await actions.find((action: any) => action.id === 'reader').onClick();
+        orchestrator.setBehaviorFlags({ pinnedMessageControls: ['reader'] });
+        orchestrator.init();
+        const toolbarReaderButton = () => document.querySelector('[data-aimd-role="message-toolbar"]')
+            ?.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="reader"]');
+        const trigger = await vi.waitFor(() => {
+            const button = toolbarReaderButton();
+            expect(button).toBeTruthy();
+            return button!;
+        });
+        trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        trigger.click();
+        await vi.waitFor(() => expect(document.querySelector('#aimd-reader-panel-host')?.shadowRoot
+            ?.querySelector('.reader-markdown')?.textContent?.trim()).toBe('Hi'));
         const host = document.querySelector<HTMLElement>('#aimd-reader-panel-host')!;
         const shadow = host.shadowRoot!;
         const locate = shadow.querySelector<HTMLButtonElement>('[data-role="footer-left-actions"] button[aria-label="jumpToMessage"]')!;
@@ -242,6 +251,58 @@ describe('ReaderPanel bookmark action injection', () => {
         ownedBindings.add(binding);
         binding.init();
     }
+
+    it('keeps the visible answer and scroll position when a batch of new pages arrives', async () => {
+        const reader = await openRealReader(async () => ({ ok: false, reason: 'slot-missing' }));
+        bindRealReader(reader);
+        const body = reader.shadow.querySelector<HTMLElement>('.reader-body')!;
+        const answer = body.querySelector<HTMLElement>('.reader-markdown p')!;
+        const next = reader.shadow.querySelector<HTMLButtonElement>('[data-action="reader-next"]')!;
+        const pageInput = reader.shadow.querySelector<HTMLInputElement>('[data-role="reader-page-input"]')!;
+        expect(next.disabled).toBe(true);
+        pageInput.focus();
+        pageInput.value = '12';
+        pageInput.setSelectionRange(1, 2);
+        body.scrollTop = 176;
+        const snapshot = reader.source.read().snapshot!;
+        reader.source.publish({
+            ...snapshot,
+            contentToken: 'append-batch',
+            turns: [
+                ...snapshot.turns,
+                ...Array.from({ length: 11 }, (_, index) => {
+                    const ordinal = index + 2;
+                    return {
+                        key: `round-${ordinal}:a${ordinal}`,
+                        ordinal,
+                        identity: {
+                            turnId: `round-${ordinal}`, userMessageId: `u${ordinal}`, assistantMessageId: `a${ordinal}`,
+                        },
+                        userText: `Question ${ordinal}`,
+                        assistantMarkdown: `Answer ${ordinal}`,
+                    };
+                }),
+            ],
+        });
+
+        await vi.waitFor(() => expect(reader.shadow.querySelector('.reader-header-page')?.textContent).toBe('1/12'));
+        expect(reader.shadow.querySelector('.reader-body')).toBe(body);
+        expect(reader.shadow.querySelector('.reader-markdown p')).toBe(answer);
+        expect(body.scrollTop).toBe(176);
+        expect(next.disabled).toBe(false);
+        expect(reader.shadow.querySelector('.reader-page-jump span')?.textContent).toBe('/ 12');
+        expect(reader.shadow.activeElement).toBe(pageInput);
+        expect(pageInput.value).toBe('12');
+        expect(pageInput.selectionStart).toBe(1);
+        expect(pageInput.selectionEnd).toBe(2);
+
+        reader.shadow.querySelector('.reader-footer__center')!.dispatchEvent(new Event('pointerenter'));
+        const lastPage = reader.shadow.querySelector<HTMLButtonElement>('.reader-pages [data-index="11"]')!;
+        expect(lastPage.dataset.tooltip).toBe('Question 12');
+        lastPage.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        lastPage.click();
+        await vi.waitFor(() => expect(reader.shadow.querySelector('.reader-markdown p')?.textContent).toBe('Answer 12'));
+    });
 
     it.each(['slot-missing', 'hydration-timeout', 'source-unavailable'] as const)(
         'keeps the Reader and unsaved annotation edits after a footer locate click fails with %s',
@@ -637,11 +698,11 @@ describe('ReaderPanel bookmark action injection', () => {
           </div>
         `;
 
-        vi.mocked(bookmarkSaveDialog.open).mockResolvedValueOnce({
-            ok: true,
-            folderPath: '/Inbox',
-            title: 'Hello from user',
-        } as any);
+        vi.mocked(bookmarkSaveDialog.open).mockImplementationOnce(async params => {
+            const draft = { folderPath: '/Inbox', title: 'Hello from user' };
+            expect(await params.onSave?.(draft)).toBeNull();
+            return { ok: true, ...draft };
+        });
 
         const adapter = new ChatGPTAdapter();
         const readerPanel = { show: vi.fn(async () => undefined) } as any;

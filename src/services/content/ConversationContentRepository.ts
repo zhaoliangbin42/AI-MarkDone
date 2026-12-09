@@ -247,9 +247,8 @@ export class ConversationContentRepository implements ConversationContentSourceV
             pool.acquisitionModeByAssistantId.set(assistantMessageId, 'get');
         }
         pool.basis = pool.basis === 'host' || pool.domObservedAssistantIds.size > 0 ? 'hybrid' : 'source';
-        const sourceAddedNewTurn = projectedTurns.some((turn) => (
-            !previousTurns.some((existing) => existing.identity.assistantMessageId === turn.identity.assistantMessageId)
-        ));
+        const previousAssistantIds = new Set(previousTurns.map(turn => turn.identity.assistantMessageId));
+        const sourceAddedNewTurn = projectedTurns.some(turn => !previousAssistantIds.has(turn.identity.assistantMessageId));
         if (pool.historyStatus !== 'complete' || sourceAddedNewTurn || previousRevision !== pool.sourceRevision) {
             pool.historyStatus = 'get';
         }
@@ -475,11 +474,8 @@ export class ConversationContentRepository implements ConversationContentSourceV
         }
 
         const turnProjectionChanged = !sameTurnProjection(pool.turns, nextTurns);
-        const newTurnDiscovered = nextTurns.some((turn) => (
-            !pool.turns.some((existing) => (
-                existing.identity.assistantMessageId === turn.identity.assistantMessageId
-            ))
-        ));
+        const previousAssistantIds = new Set(pool.turns.map(turn => turn.identity.assistantMessageId));
+        const newTurnDiscovered = nextTurns.some(turn => !previousAssistantIds.has(turn.identity.assistantMessageId));
         if (pool.historyStatus === 'complete' && (topologyExpanded || newTurnDiscovered)) {
             pool.historyStatus = pool.sourceOrder.length > 0 ? 'get' : 'partial';
         }
@@ -714,14 +710,25 @@ function stageHostReplacements(
     return pool;
 }
 
+// Only repository-owned normalized values are immutable enough to reuse.
+// An externally frozen turn may still contain mutable identity/provenance data.
+const normalizedTurnFacts = new WeakMap<ConversationTurnV1, { digest?: string }>();
+
 function normalizeTurn(turn: ConversationTurnV1, ordinal: number): ConversationTurnV1 | null {
+    const facts = normalizedTurnFacts.get(turn);
+    if (facts) {
+        if (turn.ordinal === ordinal) return turn;
+        const repositioned = Object.freeze({ ...turn, ordinal });
+        normalizedTurnFacts.set(repositioned, facts);
+        return repositioned;
+    }
     const turnId = turn.identity.turnId.trim();
     const assistantMessageId = turn.identity.assistantMessageId.trim();
     const assistantMarkdown = turn.assistantMarkdown.trim();
     if (!turnId || !assistantMessageId || !assistantMarkdown) return null;
     if (turn.assistantRichBlocks !== undefined && !isRichBlocksV1(turn.assistantRichBlocks)) return null;
     const userMessageId = turn.identity.userMessageId?.trim() || null;
-    return Object.freeze({
+    const normalized = Object.freeze({
         ...turn,
         key: turn.key.trim() || `${turnId}:${assistantMessageId}`,
         ordinal,
@@ -738,6 +745,8 @@ function normalizeTurn(turn: ConversationTurnV1, ordinal: number): ConversationT
             ? { assistantProvenance: Object.freeze({ ...turn.assistantProvenance }) }
             : {}),
     });
+    normalizedTurnFacts.set(normalized, {});
+    return normalized;
 }
 
 function buildProjectedTurns(pool: ConversationPool): readonly ConversationTurnV1[] {
@@ -927,7 +936,9 @@ function sameStringSequence(left: readonly string[], right: readonly string[]): 
 }
 
 function digestTurnContent(turn: ConversationTurnV1): string {
-    return JSON.stringify({
+    const facts = normalizedTurnFacts.get(turn);
+    if (facts?.digest !== undefined) return facts.digest;
+    const digest = JSON.stringify({
         identity: turn.identity,
         userText: turn.userText,
         assistantMarkdown: turn.assistantMarkdown,
@@ -935,6 +946,8 @@ function digestTurnContent(turn: ConversationTurnV1): string {
         assistantRichBlocks: turn.assistantRichBlocks,
         assistantProvenance: turn.assistantProvenance,
     });
+    if (facts) facts.digest = digest;
+    return digest;
 }
 
 function createContentToken(snapshot: Omit<ConversationSnapshotV1, 'contentToken'>): string {

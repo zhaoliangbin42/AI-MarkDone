@@ -37,7 +37,7 @@ describe('ReaderPanel actions placement', () => {
             expect(footerLeft).toBeTruthy();
             expect(pagerCore).toBeTruthy();
             expect(pagerCounter?.textContent).toBe('2/2');
-            expect(hint?.textContent).toBe('');
+            expect(hint).toBeNull();
             expect(pagerCore?.contains(dots as Node)).toBe(true);
             expect(footerMeta).toBeTruthy();
         } finally {
@@ -255,4 +255,18 @@ describe('ReaderPanel actions placement', () => {
             panel.hide();
         }
     });
+});
+
+it('keeps transient feedback outside footer controls across real navigation clicks', async()=>{
+ const panel=new ReaderPanel();
+ try {
+  await panel.show([{id:'a',userPrompt:'A',content:'# First'},{id:'b',userPrompt:'B',content:'# Second'}],0,'light');
+  panel.notify('Located message',10000);
+  const root=document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+  expect(root.querySelector('.reader-footer__meta [data-field="status"]')).toBeNull();
+  const next=root.querySelector<HTMLButtonElement>('[data-action="reader-next"]')!;
+  next.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true,composed:true}));next.click();
+  await vi.waitFor(()=>expect(root.querySelector('.reader-markdown h1')?.textContent).toBe('Second'));
+  expect(root.querySelector('.reader-footer > [role="status"]')?.textContent).toBe('Located message');
+ } finally {panel.hide();}
 });

@@ -21,10 +21,20 @@ import { ReaderPanel } from '@/ui/content/reader/ReaderPanel';
 import { SiteAdapter, type ThemeDetector } from '@/drivers/content/adapters/base';
 import { saveMessagesDialog } from '@/ui/content/export/SaveMessagesDialog';
 import { bookmarkSaveDialog } from '@/ui/content/bookmarks/save/bookmarkSaveDialogSingleton';
+import { BookmarkSaveDialog } from '@/ui/content/bookmarks/save/BookmarkSaveDialog';
+import { bookmarksClient } from '@/drivers/shared/clients/bookmarksClient';
 import {
     createConversationContentSource,
     readyConversationState,
 } from '../../../helpers/chatgptContentFixtures';
+
+function submitBookmarkDraft(title: string) {
+    return async (params: Parameters<BookmarkSaveDialog['open']>[0]) => {
+        const draft = { title, folderPath: '/Research' };
+        expect(await params.onSave?.(draft)).toBeNull();
+        return { ok: true as const, ...draft };
+    };
+}
 
 const detector: ThemeDetector = {
     detect: () => 'light',
@@ -1165,11 +1175,7 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
         renderVirtualizedChatGptBookmarkDom();
 
         vi.mocked(bookmarkSaveDialog.open).mockReset();
-        vi.mocked(bookmarkSaveDialog.open).mockResolvedValueOnce({
-            ok: true,
-            folderPath: '/Research',
-            title: 'Question 50',
-        } as any);
+        vi.mocked(bookmarkSaveDialog.open).mockImplementationOnce(submitBookmarkDraft('Question 50'));
 
         const adapter = new ChatGPTAdapter();
         vi.spyOn(adapter, 'getMessageId').mockReturnValue('chatgpt-1');
@@ -1229,11 +1235,7 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
         `;
 
         vi.mocked(bookmarkSaveDialog.open).mockReset();
-        vi.mocked(bookmarkSaveDialog.open).mockResolvedValue({
-            ok: true,
-            folderPath: '/Research',
-            title: 'Question',
-        } as any);
+        vi.mocked(bookmarkSaveDialog.open).mockImplementation(submitBookmarkDraft('Question'));
 
         const adapter = new ChatGPTAdapter();
         const baseSource = createConversationSource({
@@ -1298,11 +1300,74 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
         }
     });
 
+    it('keeps a new bookmark draft open after a toolbar save fails, then saves the same draft', async () => {
+        renderVirtualizedChatGptBookmarkDom();
+        const dialog = new BookmarkSaveDialog();
+        const folders = vi.spyOn(bookmarksClient, 'foldersList').mockResolvedValue({
+            ok: true,
+            data: { folderPaths: ['Work', 'Archive'], folders: ['Work', 'Archive'].map(path => ({ path, name: path, depth: 1, createdAt: 0, updatedAt: 0 })) },
+        });
+        const lastFolder = vi.spyOn(bookmarksClient, 'uiStateGetLastSelectedFolderPath').mockResolvedValue({ ok: true, data: { value: 'Work' } });
+        const remember = vi.spyOn(bookmarksClient, 'uiStateSetLastSelectedFolderPath').mockResolvedValue({ ok: true, data: {} });
+        vi.mocked(bookmarkSaveDialog.open).mockImplementationOnce(params => dialog.open(params));
+        const save = vi.fn(async () => ({ ok: true, data: { saved: true } })).mockResolvedValueOnce({ ok: false, message: 'Write failed' } as any);
+        const adapter = new ChatGPTAdapter();
+        const orchestrator = createOrchestrator(adapter, {
+            readerPanel: { show: vi.fn() },
+            bookmarksController: { isPositionBookmarked: () => false, readPositionBookmarkStatus: async () => ({ ok: true, data: { saved: false } }), getDefaultFolderPath: () => 'Work', setPositionBookmarkSaved: save },
+            conversationContentSource: createConversationSource(buildVirtualizedChatGptSnapshot()),
+            bookmarkSaveDialog,
+        }) as any;
+        const message = document.querySelector<HTMLElement>('[data-message-id="payload-a50"]')!;
+        const toolbar = new MessageToolbar('light', orchestrator.getActionsForMessage(message, () => toolbar), { showStats: false });
+        document.body.appendChild(toolbar.getElement());
+        try {
+            const button = toolbar.getElement().shadowRoot!.querySelector<HTMLButtonElement>('[data-action="bookmark_toggle"]')!;
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            button.click();
+            await vi.waitFor(() => expect(folders).toHaveBeenCalled());
+            const root = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
+            const title = root.querySelector<HTMLInputElement>('[data-role="bookmark-save-title"]')!;
+            title.value = 'Draft title';
+            title.dispatchEvent(new Event('input', { bubbles: true }));
+            root.querySelector('details')!.open = true;
+            root.querySelector<HTMLButtonElement>('.picker-main[data-path="Archive"]')!.click();
+            const submit = () => root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-submit"]')!;
+            await vi.waitFor(() => expect(submit().disabled).toBe(false));
+            submit().click();
+            await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+            await vi.waitFor(() => expect(root.querySelector('[role="alert"]:not([hidden])')?.textContent).toBe('Write failed'));
+            expect(root.querySelector<HTMLInputElement>('[data-role="bookmark-save-title"]')?.value).toBe('Draft title');
+            expect(remember).not.toHaveBeenCalled();
+            submit().click();
+            await vi.waitFor(() => expect(button.disabled).toBe(false));
+            expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Draft title', folderPath: 'Archive' }), true);
+            expect(save).toHaveBeenCalledTimes(2);
+            expect(remember).toHaveBeenCalledExactlyOnceWith('Archive');
+        } finally {
+            document.getElementById('aimd-bookmark-save-dialog-host')?.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="close-panel"]')?.click();
+            toolbar.dispose();
+            toolbar.getElement().remove();
+            orchestrator.dispose();
+            adapter.dispose();
+            folders.mockRestore();
+            lastFolder.mockRestore();
+            remember.mockRestore();
+        }
+    });
+
     it.each(['same', 'changed'])('revalidates the exact toolbar bookmark when older history shifts its ordinal (%s body)', async (body) => {
         renderVirtualizedChatGptBookmarkDom();
         vi.mocked(bookmarkSaveDialog.open).mockReset();
-        let confirm!: (result: any) => void;
-        vi.mocked(bookmarkSaveDialog.open).mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }));
+        let confirm!: () => Promise<string | null | undefined>;
+        vi.mocked(bookmarkSaveDialog.open).mockImplementationOnce(params => new Promise(resolve => {
+            confirm = async () => {
+                const draft = { folderPath: '/Research', title: 'Question 50' };
+                const error = await params.onSave?.(draft);
+                resolve(error ? { ok: false, reason: 'cancel' } : { ok: true, ...draft });
+                return error;
+            };
+        }));
         const initial = buildVirtualizedChatGptSnapshot();
         const source = createConversationSource(initial);
         const bookmarksController = {
@@ -1325,7 +1390,9 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
                 { id: 'older-round', position: 1, userPrompt: 'Older question', assistantContent: 'Older answer', messageId: 'older-assistant', assistantMessageId: 'older-assistant', userMessageId: 'older-user' },
                 ...initial.rounds.map(round => ({ ...round, position: round.position + 1, ...(body === 'changed' && round.assistantMessageId === 'payload-a50' ? { assistantContent: 'Changed selected reply' } : {}) })),
             ] }));
-            confirm({ ok: true, folderPath: '/Research', title: 'Question 50' });
+            const error = await confirm();
+            if (body === 'same') expect(error).toBeNull();
+            else expect(error).toBeTruthy();
             await vi.waitFor(() => expect(button.disabled).toBe(false));
             if (body === 'same') {
                 expect(bookmarksController.setPositionBookmarkSaved).toHaveBeenCalledWith(expect.objectContaining({ position: 51, messageId: 'payload-a50', userMessage: 'Question 50', aiResponse: 'Answer 50' }), true);
@@ -1806,12 +1873,17 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
         const adapter = new ChatGPTAdapter();
         const initialSnapshot = buildVirtualizedChatGptSnapshot();
         const conversationContentSource = createConversationSource(initialSnapshot);
+        let submitError: string | null | undefined;
         let resolveDialog!: (value: any) => void;
         const pendingDialog = new Promise<any>((resolve) => {
             resolveDialog = resolve;
         });
         const bookmarkSaveDialog = {
-            open: vi.fn(() => pendingDialog),
+            open: vi.fn(async (params: Parameters<BookmarkSaveDialog['open']>[0]) => {
+                const draft = await pendingDialog;
+                submitError = await params.onSave?.(draft);
+                return submitError ? { ok: false, reason: 'cancel' } : { ok: true, ...draft };
+            }),
         } as any;
         const bookmarksController = {
             isPositionBookmarked: vi.fn(() => false),
@@ -1842,7 +1914,7 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
         const result = await resultPromise;
 
         if (changed) {
-            expect(result).toEqual(expect.objectContaining({ ok: false }));
+            expect(submitError).toBeTruthy();
             expect(bookmarksController.setPositionBookmarkSaved).not.toHaveBeenCalled();
         } else {
             expect(result).not.toEqual(expect.objectContaining({ ok: false }));
@@ -2005,11 +2077,7 @@ describe('MessageToolbarOrchestrator ChatGPT reader path', () => {
           </div>
         `;
 
-        vi.mocked(bookmarkSaveDialog.open).mockResolvedValueOnce({
-            ok: true,
-            folderPath: '/Research',
-            title: 'Prompt',
-        } as any);
+        vi.mocked(bookmarkSaveDialog.open).mockImplementationOnce(submitBookmarkDraft('Prompt'));
 
         const adapter = new UnknownAdapter();
         const readerPanel = { show: vi.fn(async () => undefined) } as any;

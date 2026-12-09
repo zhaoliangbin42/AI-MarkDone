@@ -81,8 +81,8 @@ describe('Semantic Content architecture', () => {
 
         expect(entry).toContain('conversationContentSource');
         expect(entry).toContain('conversationMaterialization');
-        expect(entry).toContain('conversationSurface: chatGptConversationContentRuntime?.surface');
-        expect(entry).toContain('surface: chatGptConversationContentRuntime!.surface');
+        expect(entry).toContain('surface: conversationSurface } = chatGptConversationContentRuntime');
+        expect(entry).toContain('surface: conversationSurface,');
         expect(runtime).toContain('ConversationContentRepository');
         expect(runtime).toContain('ChatGPTConversationHostMonitor');
         expect(runtime).toContain('new ChatGPTConversationSurface');

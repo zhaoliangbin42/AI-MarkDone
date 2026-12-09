@@ -288,45 +288,13 @@ export class FormulaOnlyRuntime {
     }
 
     private observeFormulaContainers(): void {
-        const roots: HTMLElement[] = [];
-        for (const root of this.findObserverRoots()) {
-            if (!roots.some((candidate) => candidate.contains(root))) roots.push(root);
-        }
+        const roots = this.findObserverRoots();
         if (roots.length === 0) roots.push(document.body || document.documentElement);
         const contentSelector = this.profile.contentRootSelectors.join(',');
-        roots.forEach((root) => {
+        for (const root of roots) {
             this.formulaController.observeContainers(root, contentSelector);
-            const observeSemanticRoot = (this.formulaController as Partial<FormulaAssetHoverController>).observeSemanticRoot;
-            if (typeof observeSemanticRoot === 'function') {
-                // The parser capability discovers semantic formula owners
-                // within this root; the runtime does not maintain a platform
-                // selector list for individual formula nodes.
-                observeSemanticRoot.call(this.formulaController, root);
-                return;
-            }
-
-            // Compatibility for lightweight test doubles and older controller
-            // implementations: discover only top-level semantic owners using
-            // the injected parser capability, never a selector list here.
-            const contentRoots = [
-                ...(root.matches(contentSelector) ? [root] : []),
-                ...Array.from(root.querySelectorAll<HTMLElement>(contentSelector)),
-            ];
-            const semanticElements = [root, ...Array.from(root.querySelectorAll('*'))]
-                .filter((element): element is HTMLElement => element instanceof HTMLElement)
-                .filter((element) => {
-                    try {
-                        return this.profile.parserAdapter.isMathNode(element);
-                    } catch {
-                        return false;
-                    }
-                })
-                .filter((element) => !contentRoots.some((contentRoot) => contentRoot.contains(element)))
-                .filter((element, index, elements) => !elements.some((parent, parentIndex) => (
-                    parentIndex < index && parent.contains(element)
-                )));
-            semanticElements.forEach((element) => this.formulaController.enable(element));
-        });
+            this.formulaController.observeSemanticRoot(root);
+        }
     }
 
     private findObserverRoots(): HTMLElement[] {

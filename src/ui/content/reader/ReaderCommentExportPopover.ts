@@ -104,7 +104,6 @@ ${getFlatWorkflowCss()}
 .reader-comment-export__head { border-bottom: 1px solid var(--aimd-border-subtle); }
 .reader-comment-export__actions { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--aimd-border-subtle); }
 .reader-comment-export__body { min-height: 0; }
-.reader-comment-export__prompt { display: grid; gap: var(--aimd-space-2); color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); }
 .reader-comment-export__prompt-select { min-height: var(--aimd-size-control-action-panel); }
 .reader-comment-export__selection { display: grid; gap: var(--aimd-space-3); min-width: 0; }
 .reader-comment-export__selection-title { margin: 0; font-size: var(--aimd-text-sm); font-weight: var(--aimd-font-medium); }

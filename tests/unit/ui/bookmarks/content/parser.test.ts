@@ -1,30 +1,44 @@
 import { describe, expect, it } from 'vitest';
 
+import { version } from '../../../../../package.json';
 import { parseBookmarksDoc, parseChangelogDoc, parseFaqDoc } from '@/ui/content/bookmarks/content/parser';
 import { loadBookmarksDoc } from '@/ui/content/bookmarks/content/loader';
 
 describe('bookmarks content parser', () => {
     it('parses changelog markdown for both locales', () => {
         const zh = parseChangelogDoc(loadBookmarksDoc('changelog', 'zh_CN'));
-        expect(zh.entries[0]?.version).toBe('6.3.0');
-        expect(zh.entries[1]?.version).toBe('6.2.5');
-        expect(zh.entries[0]?.leadBlocks[0]).toEqual(expect.objectContaining({ text: expect.stringContaining('朋友们好') }));
-        expect(zh.entries[2]?.version).toBe('6.2.0');
-        expect(zh.entries[3]?.version).toBe('6.1.0');
-        const latestZh = JSON.stringify(zh.entries[0]);
-        for (const user of ['@成长！', '@舟遥遥以轻飏', '@章鱼哥今天也忙着宠爱自己']) expect(latestZh).toContain(user);
-        const currentZh = JSON.stringify(zh.entries[1]);
-        for (const credit of ['（感谢邮箱@qds19100）', '（感谢小红书用户@Serein）', '（感谢小红书用户@短片）', '（感谢GitHub用户@neuromaancer）', '（感谢小红书用户@Jar Sin）']) expect(currentZh).toContain(credit);
-        expect(currentZh).toContain('50%～500%');
-        expect(currentZh).toContain('优化消息导出窗口');
-        zh.entries = zh.entries.filter(entry => !['6.3.0', '6.2.5', '6.2.0', '6.1.0', '6.0.0', '5.4.1'].includes(entry.version));
         const en = parseChangelogDoc(loadBookmarksDoc('changelog', 'en'));
-        expect(en.entries[0]?.version).toBe('6.3.0');
-        expect(en.entries[1]?.version).toBe('6.2.5');
-        expect(en.entries[2]?.version).toBe('6.2.0');
-        expect(en.entries[3]?.version).toBe('6.1.0');
-        expect(JSON.stringify(en.entries[1])).toContain('25%');
-        en.entries = en.entries.filter(entry => !['6.3.0', '6.2.5', '6.2.0', '6.1.0', '6.0.0', '5.4.1'].includes(entry.version));
+        expect(zh.entries[0]?.version).toBe(version);
+        expect(en.entries[0]?.version).toBe(version);
+        expect(zh.entries.map((entry) => entry.version)).toEqual(en.entries.map((entry) => entry.version));
+
+        const zh650 = zh.entries.find((entry) => entry.version === '6.5.0');
+        const en650 = en.entries.find((entry) => entry.version === '6.5.0');
+        expect(zh650?.leadBlocks[0]).toEqual(expect.objectContaining({ text: expect.stringContaining('好久不见') }));
+        for (const entry of [zh650, en650]) {
+            const copy = JSON.stringify(entry);
+            for (const name of ['@花花有点坏', '@章鱼哥今天也忙着宠爱自己', '@Jingrui', '\uE813']) {
+                expect(copy).toContain(name);
+            }
+        }
+
+        const zh640 = zh.entries.find((entry) => entry.version === '6.4.0');
+        expect(zh640?.leadBlocks[0]).toEqual(expect.objectContaining({ text: expect.stringContaining('朋友们好') }));
+        expect(JSON.stringify(zh640)).toContain('@Alex Wang');
+        const zh630 = JSON.stringify(zh.entries.find((entry) => entry.version === '6.3.0'));
+        for (const user of ['@成长！', '@舟遥遥以轻飏', '@章鱼哥今天也忙着宠爱自己']) expect(zh630).toContain(user);
+        const zh625 = JSON.stringify(zh.entries.find((entry) => entry.version === '6.2.5'));
+        for (const credit of ['（感谢邮箱@qds19100）', '（感谢小红书用户@Serein）', '（感谢小红书用户@短片）', '（感谢GitHub用户@neuromaancer）', '（感谢小红书用户@Jar Sin）']) expect(zh625).toContain(credit);
+        expect(zh625).toContain('50%～500%');
+        expect(zh625).toContain('优化消息导出窗口');
+        expect(JSON.stringify(en.entries.find((entry) => entry.version === '6.2.5'))).toContain('25%');
+        for (const doc of [zh, en]) {
+            const historicalStart = doc.entries.findIndex((entry) => entry.version === '5.4.0');
+            expect(doc.entries.slice(historicalStart - 7, historicalStart).map((entry) => entry.version)).toEqual([
+                '6.4.0', '6.3.0', '6.2.5', '6.2.0', '6.1.0', '6.0.0', '5.4.1',
+            ]);
+            doc.entries = doc.entries.slice(historicalStart);
+        }
 
         expect(zh.title).toBe('更新日志');
         expect(en.title).toBe('Changelog');
@@ -110,7 +124,7 @@ describe('bookmarks content parser', () => {
 
         expect(en.title).toBe('FAQ');
         expect(en.leadBlocks).toEqual([]);
-        expect(en.items).toHaveLength(20);
+        expect(en.items).toHaveLength(22);
         expect(en.items[0]?.question).toBe('Where can I use AI-MarkDone?');
         expect(en.items[0]?.blocks[0]).toEqual(
             expect.objectContaining({
@@ -130,10 +144,12 @@ describe('bookmarks content parser', () => {
         const zhExport = parseFaqDoc(zh).items.find((item) => item.question === '如何导出？');
         const enExport = parseFaqDoc(en).items.find((item) => item.question === 'How do I export messages?');
         expect(JSON.stringify(zhExport?.blocks)).toContain('Markdown 可继续编辑');
-        expect(JSON.stringify(zhExport?.blocks)).toContain('PDF 会打开浏览器打印窗口');
+        expect(JSON.stringify(zhExport?.blocks)).toContain('直接打开浏览器打印窗口');
+        expect(JSON.stringify(zhExport?.blocks)).toContain('预览与编辑');
         expect(JSON.stringify(zhExport?.blocks)).toContain('PNG 保存为一张长图片');
         expect(JSON.stringify(enExport?.blocks)).toContain('Markdown remains editable');
-        expect(JSON.stringify(enExport?.blocks)).toContain('PDF opens the browser’s print dialog');
+        expect(JSON.stringify(enExport?.blocks)).toContain('open the browser print dialog directly');
+        expect(JSON.stringify(enExport?.blocks)).toContain('Preview & edit');
         expect(JSON.stringify(enExport?.blocks)).toContain('PNG saves one long image');
         expect(zh).toContain('提问和回复分别保留开头 250 与结尾 250');
         expect(en).toContain('questions and replies longer than 500 characters each');

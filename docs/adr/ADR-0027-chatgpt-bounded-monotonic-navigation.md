@@ -52,6 +52,18 @@ deduplicated slot collection and never treat `conversation-turn-N` as identity.
 - Success is reported only after the exact target identity is connected and
   the existing bounded alignment verifies its anchor. Scrolling without exact
   identity is never success.
+- Directory and highlight locate share a single short remount recovery during
+  landing, within the original deadline. The existing Surface publishes the
+  replacement for the same document, projection and assistant message. A
+  temporary DOM gap is eligible for recovery, while user input and identity
+  changes still stop the operation.
+- Directory prefers the usual question alignment and confirms the exact reply
+  is visible. If the host moves a laid-out reply outside the viewport during
+  landing, the existing correction aligns that reply directly. If the reply is
+  still a zero-height placeholder, the correction uses its verified question.
+  At a scroll limit or after bounded corrections, a stable visible reply can
+  finish the jump. Highlight locate supplies a content-runtime-only passage
+  resolver and confirms the exact excerpt against freshly mounted geometry.
 - Browser/native scroll anchoring is allowed to preserve the current visible
   identity while history is prepended. The seeker re-measures identity and
   direction after every settle; it does not maintain a second observer or a

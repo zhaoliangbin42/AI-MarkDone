@@ -179,6 +179,7 @@ function mutationAffectsRoundStructure(mutation: MutationRecord): boolean {
 
 export class ChatGPTPageIndex {
     private readonly options: ChatGPTPageIndexOptions;
+    private observationEnabled = true;
     private observer: MutationObserver | null = null;
     private observedRoot: ParentNode | null = null;
     private surfaceRoot: ParentNode | null = null;
@@ -198,6 +199,7 @@ export class ChatGPTPageIndex {
     }
 
     getSnapshot(): ChatGPTDomRoundRef[] {
+        if (!this.observationEnabled) return [];
         this.ensureObservedRoot();
         if (!this.snapshot) {
             this.snapshot = this.options.discover();
@@ -238,16 +240,17 @@ export class ChatGPTPageIndex {
         return this.observationRevision;
     }
 
-    dispose(): void {
+    setObservationEnabled(enabled: boolean): void {
+        if (this.observationEnabled === enabled) return;
+        this.observationEnabled = enabled;
+        if (!enabled) this.clearObservedRoot();
+    }
+
+    private clearObservedRoot(): void {
         this.observer?.disconnect();
         this.observer = null;
         this.observedRoot = null;
         this.surfaceRoot = null;
-        this.roundSubscribers.clear();
-        this.mutationSubscribers.clear();
-        this.observationSubscribers.clear();
-        this.observationRevision = 0;
-        this.surfaceEpoch = 0;
         this.pageUrl = '';
         this.surfaceRouteKey = '';
         this.activeGenerationAssistantIds.clear();
@@ -255,7 +258,17 @@ export class ChatGPTPageIndex {
         this.invalidate();
     }
 
+    dispose(): void {
+        this.clearObservedRoot();
+        this.roundSubscribers.clear();
+        this.mutationSubscribers.clear();
+        this.observationSubscribers.clear();
+        this.observationRevision = 0;
+        this.surfaceEpoch = 0;
+    }
+
     private ensureObservedRoot(): void {
+        if (!this.observationEnabled) return;
         const currentRootIsConnected = Boolean(
             this.observedRoot
             && 'isConnected' in this.observedRoot

@@ -1,0 +1,1034 @@
+{
+  "cold": {
+    "self": [
+      {
+        "ms": 1559.9,
+        "function": "(idle)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 128.2,
+        "function": "(program)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 28.8,
+        "function": "syncViewportScrollbarWidth",
+        "location": "../src/ui/content/chatgptDirectory/ChatGPTDirectoryRail.ts:502:12",
+        "name": null
+      },
+      {
+        "ms": 17.6,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 17.5,
+        "function": "(garbage collector)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 15.1,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 13.8,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 13.2,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/components/outlineRail.ts:3:0",
+        "name": null
+      },
+      {
+        "ms": 12.5,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 12.4,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 10,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 9.7,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 8.8,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 8.6,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 8.6,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 7.5,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 7.5,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 7.5,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 7.5,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:388:14",
+        "name": "candidate"
+      },
+      {
+        "ms": 7.4,
+        "function": "I",
+        "location": "../src/ui/content/components/i18n.ts:121:16",
+        "name": "t"
+      },
+      {
+        "ms": 6.6,
+        "function": "lt",
+        "location": "../src/ui/content/components/Icon.ts:1:16",
+        "name": "createIcon"
+      },
+      {
+        "ms": 6.3,
+        "function": "querySelector",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 6.3,
+        "function": "querySelector",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 6,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:388:14",
+        "name": "candidate"
+      },
+      {
+        "ms": 6,
+        "function": "lt",
+        "location": "../src/ui/content/components/Icon.ts:1:16",
+        "name": "createIcon"
+      },
+      {
+        "ms": 5,
+        "function": "rebuildToolbarRecord",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1499:12",
+        "name": null
+      },
+      {
+        "ms": 5,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 5,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 5,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 5,
+        "function": "on",
+        "location": "../node_modules/micromark-util-chunked/index.js:23:16",
+        "name": "splice"
+      },
+      {
+        "ms": 4.9,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 4.9,
+        "function": "mount",
+        "location": "../src/ui/content/MessageToolbar.ts:322:12",
+        "name": null
+      },
+      {
+        "ms": 4.8,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:388:14",
+        "name": "candidate"
+      },
+      {
+        "ms": 3.8,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:388:14",
+        "name": "candidate"
+      },
+      {
+        "ms": 3.8,
+        "function": "hy",
+        "location": "../node_modules/micromark-util-combine-extensions/index.js:22:16",
+        "name": "combineExtensions"
+      }
+    ],
+    "inclusive": [
+      {
+        "ms": 2319.9,
+        "function": "(root)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 1559.9,
+        "function": "(idle)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 293.1,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/components/outlineRail.ts:3:0",
+        "name": null
+      },
+      {
+        "ms": 209.2,
+        "function": "te",
+        "location": "../src/runtimes/content/entry.ts:597:32",
+        "name": null
+      },
+      {
+        "ms": 170.5,
+        "function": "init",
+        "location": "../src/runtimes/content/ChatGPTConversationContentRuntime.ts:124:4",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "rebuild",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:184:12",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:82:60",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "publish",
+        "location": "../src/services/content/ConversationContentRepository.ts:648:12",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "switchDocument",
+        "location": "../src/services/content/ConversationContentRepository.ts:557:12",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "bindCurrentDocument",
+        "location": "../src/services/content/ConversationContentRepository.ts:189:4",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "notifyRouteChanged",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:95:4",
+        "name": null
+      },
+      {
+        "ms": 169.2,
+        "function": "synchronizeCurrentEpoch",
+        "location": "../src/runtimes/content/ChatGPTConversationContentRuntime.ts:185:12",
+        "name": null
+      },
+      {
+        "ms": 167.9,
+        "function": "handleChatGptSurface",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:254:12",
+        "name": null
+      },
+      {
+        "ms": 167.9,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:936:17",
+        "name": "frame"
+      },
+      {
+        "ms": 167.9,
+        "function": "notify",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:314:12",
+        "name": null
+      },
+      {
+        "ms": 159.1,
+        "function": "createToolbarRecord",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1433:12",
+        "name": null
+      },
+      {
+        "ms": 159.1,
+        "function": "reconcileScanSnapshot",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1637:12",
+        "name": null
+      },
+      {
+        "ms": 132.8,
+        "function": "ml",
+        "location": "../src/ui/content/components/i18n.ts:90:22",
+        "name": "setLocale"
+      },
+      {
+        "ms": 131.5,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/components/i18n.ts:118:23",
+        "name": "l"
+      },
+      {
+        "ms": 131.2,
+        "function": "refreshExistingToolbarsForLocale",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1511:12",
+        "name": null
+      },
+      {
+        "ms": 131.2,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:931:55",
+        "name": null
+      },
+      {
+        "ms": 129.9,
+        "function": "rebuildToolbarRecord",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1499:12",
+        "name": null
+      },
+      {
+        "ms": 128.2,
+        "function": "(program)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 123.8,
+        "function": "createToolbarRecord",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1433:12",
+        "name": null
+      },
+      {
+        "ms": 99.7,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:279:46",
+        "name": "mutations"
+      },
+      {
+        "ms": 95.3,
+        "function": "rebuild",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:184:12",
+        "name": null
+      },
+      {
+        "ms": 95.3,
+        "function": "handleHostObservation",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:282:12",
+        "name": null
+      },
+      {
+        "ms": 95.3,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:86:69",
+        "name": "batch"
+      },
+      {
+        "ms": 95.3,
+        "function": "notifyObservations",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:401:12",
+        "name": null
+      },
+      {
+        "ms": 94.7,
+        "function": "handleChatGptSurface",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:254:12",
+        "name": null
+      },
+      {
+        "ms": 94.7,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:936:17",
+        "name": "frame"
+      },
+      {
+        "ms": 94.7,
+        "function": "notify",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:314:12",
+        "name": null
+      },
+      {
+        "ms": 84.7,
+        "function": "refreshDerivedStateForToolbar",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1756:12",
+        "name": null
+      },
+      {
+        "ms": 84.7,
+        "function": "reconcileScanSnapshot",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1637:12",
+        "name": null
+      },
+      {
+        "ms": 84.2,
+        "function": "refreshWordCountForToolbar",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1791:12",
+        "name": null
+      },
+      {
+        "ms": 65.1,
+        "function": "refreshWordCountForToolbar",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1791:12",
+        "name": null
+      },
+      {
+        "ms": 58.6,
+        "function": "Fu",
+        "location": "../src/services/content/compileRenderedBody.ts:37:16",
+        "name": "compileRenderedBody"
+      },
+      {
+        "ms": 58.6,
+        "function": "compile",
+        "location": "../src/services/content/RenderedContentCompiler.ts:35:4",
+        "name": null
+      },
+      {
+        "ms": 58.6,
+        "function": "ok",
+        "location": "../src/services/copy/copy-markdown.ts:22:9",
+        "name": "copyMarkdownFromElementInternal"
+      },
+      {
+        "ms": 58.6,
+        "function": "Xs",
+        "location": "../src/services/copy/copy-markdown.ts:63:16",
+        "name": "copyMarkdownFromMessage"
+      },
+      {
+        "ms": 57.4,
+        "function": "refreshWordCountForToolbar",
+        "location": "../src/ui/content/controllers/MessageToolbarOrchestrator.ts:1791:12",
+        "name": null
+      },
+      {
+        "ms": 53.7,
+        "function": "H7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:739:9",
+        "name": "discoverChatGPTDomRoundRefs"
+      },
+      {
+        "ms": 53.7,
+        "function": "discover",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:769:18",
+        "name": null
+      },
+      {
+        "ms": 53.7,
+        "function": "getSnapshot",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:200:4",
+        "name": null
+      },
+      {
+        "ms": 53.7,
+        "function": "rebuild",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:184:12",
+        "name": null
+      },
+      {
+        "ms": 53.7,
+        "function": "refreshSurface",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationSurface.ts:172:4",
+        "name": null
+      },
+      {
+        "ms": 53.7,
+        "function": "(anonymous)",
+        "location": "../src/runtimes/content/ChatGPTConversationContentRuntime.ts:174:52",
+        "name": null
+      },
+      {
+        "ms": 52.7,
+        "function": "H7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:739:9",
+        "name": "discoverChatGPTDomRoundRefs"
+      },
+      {
+        "ms": 52.7,
+        "function": "discover",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:769:18",
+        "name": null
+      },
+      {
+        "ms": 52.7,
+        "function": "getSnapshot",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:200:4",
+        "name": null
+      }
+    ]
+  },
+  "streaming": {
+    "self": [
+      {
+        "ms": 3158.2,
+        "function": "(idle)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 531.7,
+        "function": "(program)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 102.5,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 70.6,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 27.7,
+        "function": "querySelector",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 24.8,
+        "function": "querySelector",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 22.6,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 16.3,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 12.6,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 9.8,
+        "function": "(anonymous)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 7.4,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 6.3,
+        "function": "y7",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:446:9",
+        "name": "resolveSurfaceRouteKey"
+      },
+      {
+        "ms": 5,
+        "function": "(garbage collector)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 5,
+        "function": "vm",
+        "location": "../src/contracts/chatgptHosts.ts:14:16",
+        "name": "isChatGPTPageUrl"
+      },
+      {
+        "ms": 3.8,
+        "function": "p7",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:100:9",
+        "name": "mutationAffectsHostPage"
+      },
+      {
+        "ms": 3.8,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:279:46",
+        "name": "mutations"
+      },
+      {
+        "ms": 3.7,
+        "function": "URL",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 3.3,
+        "function": "set dynamicId",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 2.5,
+        "function": "contains",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 2.5,
+        "function": "mutationMayAffectComposer",
+        "location": "../src/ui/content/controllers/ChatGPTComposerBindingSource.ts:62:12",
+        "name": null
+      },
+      {
+        "ms": 2.5,
+        "function": "va",
+        "location": "../src/contracts/chatgptHosts.ts:4:16",
+        "name": "isChatGPTPageHostname"
+      },
+      {
+        "ms": 2.5,
+        "function": "H7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:739:9",
+        "name": "discoverChatGPTDomRoundRefs"
+      },
+      {
+        "ms": 2.5,
+        "function": "W7",
+        "location": "../src/drivers/content/chatgpt/chatgptMessageContentIdentity.ts:30:16",
+        "name": "hasConsistentChatGPTMessageContentIdentity"
+      },
+      {
+        "ms": 2.5,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 2.5,
+        "function": "_7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:129:9",
+        "name": "listTurnWrappers"
+      },
+      {
+        "ms": 1.3,
+        "function": "setTimeout",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 1.3,
+        "function": "observe",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:150:12",
+        "name": null
+      },
+      {
+        "ms": 1.3,
+        "function": "vi",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:79:9",
+        "name": "getElementForOwnershipCheck"
+      },
+      {
+        "ms": 1.3,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 1.3,
+        "function": "ww",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:147:9",
+        "name": "mutationRemovesConversationSurfaceConsumer"
+      },
+      {
+        "ms": 1.3,
+        "function": "Dt",
+        "location": "../src/contracts/chatgptConversationId.ts:3:16",
+        "name": "getChatGPTConversationId"
+      },
+      {
+        "ms": 1.3,
+        "function": "k7",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:486:9",
+        "name": "nodeMayContainContentLifecycleFromMutation"
+      },
+      {
+        "ms": 1.3,
+        "function": "closest",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 1.3,
+        "function": "nd",
+        "location": "../src/drivers/content/chatgpt/chatgptActiveSurface.ts:8:9",
+        "name": "mainElements"
+      },
+      {
+        "ms": 1.3,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      }
+    ],
+    "inclusive": [
+      {
+        "ms": 4064.3,
+        "function": "(root)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 3158.2,
+        "function": "(idle)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 531.7,
+        "function": "(program)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 307.1,
+        "function": "captureMountedRounds",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:246:18",
+        "name": null
+      },
+      {
+        "ms": 307.1,
+        "function": "startCapture",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:230:12",
+        "name": null
+      },
+      {
+        "ms": 307.1,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:217:38",
+        "name": null
+      },
+      {
+        "ms": 302.1,
+        "function": "H7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:739:9",
+        "name": "discoverChatGPTDomRoundRefs"
+      },
+      {
+        "ms": 302.1,
+        "function": "discover",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:769:18",
+        "name": null
+      },
+      {
+        "ms": 302.1,
+        "function": "getSnapshot",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:200:4",
+        "name": null
+      },
+      {
+        "ms": 172.9,
+        "function": "N7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:377:9",
+        "name": "collectTurnWrapperRoundRefs"
+      },
+      {
+        "ms": 120.3,
+        "function": "O7",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:539:9",
+        "name": "collectRoleRoundRefs"
+      },
+      {
+        "ms": 102.5,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 102.5,
+        "function": "aa",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:245:9",
+        "name": "areAdjacentConversationItems"
+      },
+      {
+        "ms": 70.6,
+        "function": "n",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:246:25",
+        "name": "element"
+      },
+      {
+        "ms": 70.6,
+        "function": "aa",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:245:9",
+        "name": "areAdjacentConversationItems"
+      },
+      {
+        "ms": 65.4,
+        "function": "isStreamingMessage",
+        "location": "../src/drivers/content/adapters/sites/chatgpt.ts:243:4",
+        "name": null
+      },
+      {
+        "ms": 64.1,
+        "function": "hasActiveGenerationControl",
+        "location": "../src/drivers/content/adapters/sites/chatgpt.ts:50:12",
+        "name": null
+      },
+      {
+        "ms": 49.8,
+        "function": "hasActiveGenerationControl",
+        "location": "../src/drivers/content/adapters/sites/chatgpt.ts:50:12",
+        "name": null
+      },
+      {
+        "ms": 49.8,
+        "function": "isStreamingMessage",
+        "location": "../src/drivers/content/adapters/sites/chatgpt.ts:243:4",
+        "name": null
+      },
+      {
+        "ms": 41.5,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:279:46",
+        "name": "mutations"
+      },
+      {
+        "ms": 36.5,
+        "function": "Ni",
+        "location": "../src/drivers/content/chatgpt/chatgptActiveSurface.ts:14:16",
+        "name": "resolveChatGPTActiveSurface"
+      },
+      {
+        "ms": 27.7,
+        "function": "querySelector",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 25,
+        "function": "Ni",
+        "location": "../src/drivers/content/chatgpt/chatgptActiveSurface.ts:14:16",
+        "name": "resolveChatGPTActiveSurface"
+      },
+      {
+        "ms": 24.8,
+        "function": "querySelector",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 23.9,
+        "function": "nd",
+        "location": "../src/drivers/content/chatgpt/chatgptActiveSurface.ts:8:9",
+        "name": "mainElements"
+      },
+      {
+        "ms": 22.6,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 17.6,
+        "function": "nd",
+        "location": "../src/drivers/content/chatgpt/chatgptActiveSurface.ts:8:9",
+        "name": "mainElements"
+      },
+      {
+        "ms": 16.4,
+        "function": "notifyObservations",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:401:12",
+        "name": null
+      },
+      {
+        "ms": 16.3,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 12.6,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 12.4,
+        "function": "(anonymous)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 10.1,
+        "function": "Dt",
+        "location": "../src/contracts/chatgptConversationId.ts:3:16",
+        "name": "getChatGPTConversationId"
+      },
+      {
+        "ms": 10.1,
+        "function": "resolveDocument",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationDiscoveryAdapter.ts:59:4",
+        "name": null
+      },
+      {
+        "ms": 10.1,
+        "function": "resolveCurrentDocument",
+        "location": "../src/runtimes/content/ChatGPTConversationContentRuntime.ts:204:12",
+        "name": null
+      },
+      {
+        "ms": 10.1,
+        "function": "synchronizeCurrentEpoch",
+        "location": "../src/runtimes/content/ChatGPTConversationContentRuntime.ts:185:12",
+        "name": null
+      },
+      {
+        "ms": 10.1,
+        "function": "(anonymous)",
+        "location": "../src/runtimes/content/ChatGPTConversationContentRuntime.ts:129:69",
+        "name": "batch"
+      },
+      {
+        "ms": 10,
+        "function": "y7",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:446:9",
+        "name": "resolveSurfaceRouteKey"
+      },
+      {
+        "ms": 10,
+        "function": "advanceSurface",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:376:12",
+        "name": null
+      },
+      {
+        "ms": 8.8,
+        "function": "vm",
+        "location": "../src/contracts/chatgptHosts.ts:14:16",
+        "name": "isChatGPTPageUrl"
+      },
+      {
+        "ms": 7.4,
+        "function": "querySelectorAll",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 6.3,
+        "function": "p7",
+        "location": "../src/drivers/content/chatgpt/ChatGPTPageIndex.ts:100:9",
+        "name": "mutationAffectsHostPage"
+      },
+      {
+        "ms": 6.3,
+        "function": "observe",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:150:12",
+        "name": null
+      },
+      {
+        "ms": 6.3,
+        "function": "(anonymous)",
+        "location": "../src/drivers/content/chatgpt/ChatGPTConversationHostMonitor.ts:88:69",
+        "name": "batch"
+      },
+      {
+        "ms": 5.1,
+        "function": "mutationMayAffectComposer",
+        "location": "../src/ui/content/controllers/ChatGPTComposerBindingSource.ts:62:12",
+        "name": null
+      },
+      {
+        "ms": 5.1,
+        "function": "(anonymous)",
+        "location": "../src/ui/content/controllers/ChatGPTComposerBindingSource.ts:44:46",
+        "name": "records"
+      },
+      {
+        "ms": 5,
+        "function": "(garbage collector)",
+        "location": "(native)",
+        "name": null
+      },
+      {
+        "ms": 3.8,
+        "function": "Ni",
+        "location": "../src/drivers/content/chatgpt/chatgptActiveSurface.ts:14:16",
+        "name": "resolveChatGPTActiveSurface"
+      },
+      {
+        "ms": 3.8,
+        "function": "getObserverContainer",
+        "location": "../src/drivers/content/adapters/sites/chatgpt.ts:290:4",
+        "name": null
+      },
+      {
+        "ms": 3.8,
+        "function": "km",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:119:9",
+        "name": "getDiscoveryRoot"
+      },
+      {
+        "ms": 3.8,
+        "function": "Tw",
+        "location": "../src/drivers/content/chatgpt/domConversationDiscovery.ts:147:16",
+        "name": "collectChatGPTDomTurnSlots"
+      }
+    ]
+  }
+}

@@ -6,12 +6,6 @@ export const ANNOTATION_DRAFT_LIMITS = { count: 100, textLength: 20_000, bytes: 
 export type AnnotationDraftIdentity = { documentKey: string; assistantMessageId: string; selectionKey: string };
 export type AnnotationDraft = { identity: AnnotationDraftIdentity; text: string; revision: number; updatedAt: number };
 export type AnnotationDraftPayload = { identity: AnnotationDraftIdentity; text?: string; expectedRevision?: number };
-type DraftResult<T> = { ok: true; data: T } | { ok: false; errorCode: string };
-export type AnnotationDraftClient = {
-    read: (identity: AnnotationDraftIdentity) => Promise<DraftResult<{ draft: AnnotationDraft | null; revision: number }>>;
-    write: (identity: AnnotationDraftIdentity, text: string, expectedRevision: number) => Promise<DraftResult<{ revision: number }>>;
-    remove: (identity: AnnotationDraftIdentity, expectedRevision: number) => Promise<DraftResult<{ revision: number }>>;
-};
 
 export function createAnnotationDraftIdentity(document: ReaderAnnotationDocument | null, assistantMessageId: string | null | undefined,
     selection: { annotationId?: string; sourceMarkdown: string; textQuote: { exact: string; prefix: string; suffix: string }; textPosition?: { start: number | null; end: number | null } }): AnnotationDraftIdentity | null {

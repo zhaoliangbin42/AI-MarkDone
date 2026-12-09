@@ -132,9 +132,6 @@ export class ChatGPTConversationReaderBinding {
             });
             return;
         }
-        for (const item of plan.items) {
-            if (!this.isCurrent(version, state)) return;
-            await this.options.readerPanel.appendItem(item);
-        }
+        this.options.readerPanel.appendItems(plan.items);
     }
 }

@@ -17,10 +17,6 @@ export class RuleEngine {
         }
         return null;
     }
-
-    getRules(): Rule[] {
-        return [...this.rules];
-    }
 }
 
 function matchesFilter(filter: Rule['filter'], node: Node, adapter: MarkdownParserAdapter): boolean {

@@ -21,7 +21,7 @@
 |:--|:--|:--|:--|
 | Content Script | `content.js`（由 `src/runtimes/content/entry.ts` 编译） | 同上 | ✅ 100% |
 | Lazy content features | `content-features.js` + `content-feature-chunks/*.js` ES modules | 同上 | 与 `reader.js` 共用一个 Rollup graph；只从 extension origin 按真实用户动作加载 |
-| Image export renderer | `export-renderer.html` + `export-renderer.js` + capability chunks + `png-encoder-worker.js` | 同上 | 两端共享 extension-origin iframe、MessageChannel、worker 与 `fflate`；不使用 background/offscreen renderer |
+| Formula asset renderer | `export-renderer.html` + `export-renderer.js` + formula capability chunk | 同上 | 两端共享 extension-origin iframe 与 MessageChannel；消息 PNG 由 content runtime 渲染 |
 | Background | `src/runtimes/background/entry.ts`（编译） | 同上（用 MV2 manifest + polyfill 兼容） | ✅ 100% |
 | Manifest | `manifest.chrome.json` | `manifest.firefox.json` | 由 `config/extension/*` + `scripts/generate-manifest.ts` 生成 |
 | Google Drive Backup | `identity` + manifest `oauth2` + WebAuth fallback | `identity.launchWebAuthFlow` + configured Web OAuth client | 云端副作用统一在 background provider，UI 只能走 `cloudBackup:*` 协议 |
@@ -49,20 +49,20 @@
 ```
 dist-chrome/
   background.js   (from src/runtimes/background/entry.ts)
-  content.js      (from src/runtimes/content/entry.ts)
-  content-features.js, content-feature-chunks/*.js
+  background-features.js   (private deferred background operations)
+  content.js      (classic bootstrap)
+  content-runtime.js, content-features.js, content-feature-chunks/*.js
   export-renderer.html, export-renderer.js, export-renderer-chunks/*.js
-  png-encoder-worker.js
   reader.js       (shared feature graph entry)
   manifest.json   (from manifest.chrome.json)
   icons/, _locales/, vendor/katex/, src/popup/
 
 dist-firefox/
   background.js   (from src/runtimes/background/entry.ts)
-  content.js      (from src/runtimes/content/entry.ts)
-  content-features.js, content-feature-chunks/*.js
+  background-features.js   (private deferred background operations)
+  content.js      (classic bootstrap)
+  content-runtime.js, content-features.js, content-feature-chunks/*.js
   export-renderer.html, export-renderer.js, export-renderer-chunks/*.js
-  png-encoder-worker.js
   reader.js       (shared feature graph entry)
   manifest.json   (from manifest.firefox.json)
   icons/, _locales/, vendor/katex/, src/popup/
@@ -77,14 +77,19 @@ dist-firefox/
 - 支持网站唯一来源：`config/extension/hosts.ts`
 - icons、popup、web accessible resources、entry 文件名唯一来源：`config/extension/assets.ts`
 - target 差异唯一来源：`config/extension/targets.ts`
+- 生产构建入口为 `scripts/build-extension-target.ts`，两端复用 `config/extension/productionBuild.ts`。双目标命令只执行一次类型检查。
 - manifest 生成入口：`scripts/generate-manifest.ts`
 - dist 资源准备入口：`scripts/prepare-extension-target.ts`
 
-Chrome 与 Firefox manifest 都把 `content-features.js`、`content-feature-chunks/*.js` 与 `export-renderer.html` 声明为受支持 host 可访问的 extension resources。classic `content.js` 只能以 `browser.runtime.getURL()` 解析固定 feature facade；真实图片动作进入 lazy feature 后，host client 才能用同一固定 asset contract 解析 renderer URL。模块构建使用相对 base，使 Vite preload 以 `import.meta.url` 解析到 `chrome-extension://` 或 `moz-extension://`，而不是当前网页 origin。Export renderer 的 entry、capability chunks 与 worker 由 iframe 内部从 extension origin 加载，不扩大 host-facing resource allowlist。`scripts/verify-extension-entry-format.sh` 同时验证 classic entries、全部 module chunks、export renderer/worker，以及 facade callable exports；旧的 `scripts/verify-extension-bundle-size.ts` 仅用于历史体积比较，不属于构建门禁。
+目标产物校验从实际的 `dist-chrome/manifest.json` 和 `dist-firefox/manifest.json` 读取配置，核对 ChatGPT bridge 的注入阶段和权限范围，并逐字节检查桥接资源。模块格式校验遍历各自的延迟模块图，macOS 元数据不进入包体。
+
+后台的常用 RPC 和生命周期监听器由 classic `background.js` 同步注册。Prompt、Drive 和部分完整 Library 导入导出使用私有 `background-features.js`。Chrome 在安装阶段登记该脚本的单个工厂，冷启动后只在需要时执行对应工厂；Firefox 后台页按需加载同一包内脚本。两段共用后台状态、存储队列和校验。包体门禁把延迟后台脚本计入原有延迟功能额度，也独立报告全部后台字节。
+
+Chrome 与 Firefox manifest 都把 `content-runtime.js`、`content-features.js`、`content-feature-chunks/*.js` 与 `export-renderer.html` 声明为受支持 host 可访问的扩展资源。classic `content.js` 通过 `runtime.getURL()` 加载固定的 `content-runtime.js`，随后由现有 loader 从扩展地址按需加载固定的 `content-features.js`。模块构建使用相对 base，使 preload 从扩展 origin 解析。公式 iframe 仍在自己的扩展文档内加载 renderer entry 与 capability chunk。`scripts/verify-extension-entry-format.ts` 校验 classic 入口、动态模块和入口导出，并拒绝随包交付的实验消息 PNG capability 或 worker。`npm run verify:bundle-size` 对两端实际产物检查原体积阈值。
 
 Google Drive Backup v1 是浏览器兼容性边界内的显式差异：Google Chrome 使用 `chrome.identity.getAuthToken()` 与 manifest `oauth2.client_id/scopes`，由浏览器托管授权缓存；Firefox 使用 `identity.launchWebAuthFlow()` 与 `identity.getRedirectURL()`，必要时把 Firefox allizom redirect 转成 MDN 允许的 loopback redirect。两端都不得把 refresh token、client secret、cookie、Google account id 或 Drive 文件内容写入协议响应、snapshot 或 `storage.sync`。
 
-图片导出不允许出现浏览器专用 renderer fork：Chrome MV3 不使用 Offscreen Document，Firefox MV2 不使用 background canvas。两端统一依赖普通 extension page iframe、`MessageChannel` transferable chunks、static worker、共享高内存 scheduler 和 `fflate` zlib/ZIP；无法跨 iframe 传递 Element 的 `dom-only` 公式 PNG 共用同一 content-side compatibility adapter。该架构不新增 `offscreen`、`downloads`、`debugger` 或远程资源权限，也不依赖 `CompressionStream`。
+Chrome 与 Firefox 共用 content-side `message-card-v1` 消息 PNG 渲染、语义导出和 `fflate` ZIP。authoritative TeX 公式走普通 extension page iframe 与 `MessageChannel` transferable chunks。`dom-only` 公式 PNG 共用 content-side compatibility adapter。渲染宿主的私有端口仅发送到扩展 origin，收到同协议版本的 `ready` 后提交任务。连接超时或 iframe 被替换时沿用一次重连，取消等待时释放尚未连接的 iframe。旧的带状消息 PNG renderer 和 static worker 由基准命令在临时目录构建，应用于两种浏览器的实验夹具。
 
 ---
 

@@ -1,3 +1,4 @@
+import { moveFolderPickerFocus } from './folderPickerKeyboard';
 import { PathUtils } from '../../../../core/bookmarks/path';
 import { emptyMarkCatalog, type MarkCatalog, type MarkFolder, type MarkConversation, type MarkLibraryOperation } from '../../../../contracts/markLibrary';
 import { readerAnnotationDocumentKey, type ReaderAnnotationDocument } from '../../../../contracts/readerAnnotations';
@@ -215,21 +216,20 @@ export class MarkFolderNavigation {
         const note = document.createElement('p');
         note.textContent = t(exclude ? 'libraryMoveFolderHint' : 'libraryMoveConversationHint');
         body.append(note);
-        const path = (folder: MarkFolder): string => { const parts = [folder.name]; let parent = folder.parentId; const seen = new Set([folder.id]); while (parent && !seen.has(parent)) {
-            seen.add(parent);
-            const f = this.catalog.folders.find(f => f.id === parent);
-            if (!f)
-                break;
-            parts.unshift(f.name);
-            parent = f.parentId;
-        } return parts.join(' / '); };
-        const depth = (folder: MarkFolder): number => { let value = 0; let parent = folder.parentId; const seen = new Set([folder.id]); while (parent && !seen.has(parent)) {
-            seen.add(parent);
-            const ancestor = this.catalog.folders.find(f => f.id === parent);
-            if (!ancestor) break;
-            value++;
-            parent = ancestor.parentId;
-        } return value; };
+        const foldersById = new Map(this.catalog.folders.map(folder => [folder.id, folder]));
+        const destinations = this.catalog.folders.map(folder => {
+            const lineage = [folder];
+            for (let parent = folder.parentId; parent;) {
+                const ancestor = foldersById.get(parent);
+                if (!ancestor || lineage.includes(ancestor)) break;
+                lineage.push(ancestor);
+                parent = ancestor.parentId;
+            }
+            const path = lineage.slice().reverse().map(ancestor => ancestor.name).join(' / ');
+            const sourceIndex = lineage.findIndex(ancestor => ancestor.id === exclude);
+            return { folder, depth: lineage.length, path, sourceIndex };
+        }).sort((a, b) => a.path.localeCompare(b.path));
+        const subtreeHeight = destinations.reduce((height, candidate) => Math.max(height, candidate.sourceIndex + 1), 1);
         const options = document.createElement('div');
         options.className = 'library-folder-picker__options';
         options.setAttribute('role', 'listbox');
@@ -239,6 +239,7 @@ export class MarkFolderNavigation {
         let confirmButton: HTMLButtonElement | null = null;
         let cancelButton: HTMLButtonElement | null = null;
         let optionButtons: HTMLButtonElement[] = [];
+        let submitting = false;
         const sync = () => {
             optionButtons.forEach(option => {
                 const selected = option.dataset.folderId === selectedValue;
@@ -247,44 +248,43 @@ export class MarkFolderNavigation {
                 option.querySelector('.library-folder-picker__selected')?.toggleAttribute('data-active', selected);
             });
             const currentValue = current === undefined ? unset : current ?? '';
-            const busy = this.pending;
+            const busy = submitting || this.pending;
             if (confirmButton) confirmButton.disabled = busy || selectedValue === unset || (current !== undefined && selectedValue === currentValue);
             if (cancelButton) cancelButton.disabled = busy;
-            optionButtons.forEach(option => { option.disabled = busy; });
+            optionButtons.forEach(option => { option.disabled = busy || option.hasAttribute('data-depth-limit'); });
         };
-        const choices: Array<{ value: string; label: string; depth: number; icon: string }> = [{
+        const choices = [{
             value: '',
             label: t(exclude ? 'libraryRootFolder' : 'libraryUnfiled'),
             depth: 0,
             icon: folderOpenIcon,
-        }];
-        for (const folder of [...this.catalog.folders].sort((a, b) => path(a).localeCompare(path(b)))) {
-            let ancestor: string | null = folder.id;
-            let forbidden = false;
-            const seen = new Set<string>();
-            while (ancestor && !seen.has(ancestor)) {
-                seen.add(ancestor);
-                if (ancestor === exclude) {
-                    forbidden = true;
-                    break;
-                }
-                ancestor = this.catalog.folders.find(f => f.id === ancestor)?.parentId ?? null;
-            }
-            if (forbidden)
-                continue;
-            choices.push({ value: folder.id, label: folder.name, depth: depth(folder), icon: folderIcon });
-        }
+            path: '',
+            blockedByDepth: false,
+        }, ...destinations.filter(candidate => candidate.sourceIndex < 0).map(candidate => ({
+            value: candidate.folder.id,
+            label: candidate.folder.name,
+            depth: candidate.depth,
+            icon: folderIcon,
+            path: candidate.path,
+            blockedByDepth: Boolean(exclude) && !PathUtils.canFitSubtree(candidate.depth, subtreeHeight),
+        }))];
+        const nameCounts = new Map<string, number>();
+        for (const choice of choices) nameCounts.set(choice.label, (nameCounts.get(choice.label) ?? 0) + 1);
         optionButtons = choices.map(choice => {
             const option = document.createElement('button');
             option.type = 'button';
             option.className = 'library-folder-picker__option';
             option.dataset.folderId = choice.value;
             option.setAttribute('role', 'option');
+            option.toggleAttribute('data-depth-limit', choice.blockedByDepth);
+            const isCurrent = current !== undefined && choice.value === (current ?? '');
+            if (isCurrent) option.setAttribute('aria-current', 'location');
             option.style.paddingInlineStart = 'calc(var(--aimd-space-3) + var(--aimd-space-4) * ' + choice.depth + ')';
             const icon = createIcon(choice.icon);
             const label = document.createElement('span');
-            label.textContent = choice.label;
-            label.title = choice.value ? path(this.catalog.folders.find(folder => folder.id === choice.value)!) : choice.label;
+            const name = choice.path && (nameCounts.get(choice.label) ?? 0) > 1 ? choice.path : choice.label;
+            label.textContent = isCurrent ? `${name} · ${t('libraryCurrentFolder')}` : name;
+            label.title = choice.blockedByDepth ? t('maxDepthMessage') : choice.path || choice.label;
             const selected = document.createElement('span');
             selected.className = 'library-folder-picker__selected';
             selected.setAttribute('aria-hidden', 'true');
@@ -294,26 +294,39 @@ export class MarkFolderNavigation {
             options.append(option);
             return option;
         });
+        options.addEventListener('keydown', event => moveFolderPickerFocus(event, optionButtons));
         body.append(options);
         const error = document.createElement('p');
         error.className = 'mock-modal__error';
         error.setAttribute('role', 'alert');
         body.append(error);
-        await this.modal.showCustom({ canDismiss: () => !this.pending, kind: 'info', title, body, footer: (footer, close) => {
+        const submit = async (close: () => void) => {
+            if (submitting || confirmButton?.disabled) return;
+            submitting = true;
+            error.textContent = '';
+            sync();
+            try {
+                await save(selectedValue === '' ? null : selectedValue);
+                close();
+            } catch {
+                error.textContent = t('libraryFolderSaveFailed');
+            } finally {
+                submitting = false;
+                sync();
+            }
+        };
+        await this.modal.showCustom({
+            canDismiss: () => !submitting && !this.pending,
+            kind: 'info',
+            title,
+            body,
+            footer: (footer, close) => {
                 cancelButton = this.button(t('btnCancel'), close);
-                confirmButton = this.button(t('confirmAction'), () => { void (async () => { confirmButton!.disabled = true; cancelButton!.disabled = true; optionButtons.forEach(option => { option.disabled = true; }); try {
-                    await save(selectedValue === '' ? null : selectedValue);
-                    close();
-                }
-                catch {
-                    error.textContent = t('libraryFolderSaveFailed');
-                }
-                finally {
-                    sync();
-                } })(); });
+                confirmButton = this.button(t('bookmarkMoveAction'), () => void submit(close));
                 confirmButton.classList.add('secondary-btn--primary');
                 sync();
                 footer.append(cancelButton, confirmButton);
-            } });
+            },
+        });
     }
 }

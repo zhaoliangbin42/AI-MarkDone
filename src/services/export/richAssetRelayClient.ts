@@ -257,7 +257,3 @@ export function retainRichContentAssets(
 ): Promise<RichAssetRelayLease> {
     return sharedRelay.retainAssets(assets, options);
 }
-
-export function releaseRichContentAssets(leaseId: string): Promise<void> {
-    return sharedRelay.releaseLease(leaseId);
-}

@@ -1,4 +1,4 @@
-import type { Rule } from '../../core/Rule';
+import type { Rule, RuleContext } from '../../core/Rule';
 
 export function createListRule(): Rule {
     return {
@@ -20,8 +20,10 @@ export function createListRule(): Rule {
                 const explicitValue = readIntegerAttribute(item, 'value');
                 if (isOrdered && explicitValue !== null) orderedIndex = explicitValue;
                 const marker = isOrdered ? `${orderedIndex}.` : '-';
+                const checked = context.adapter.getTaskListItemChecked?.(item);
+                const task = checked === undefined ? '' : `[${checked ? 'x' : ' '}] `;
                 const itemContent = processListItem(item as HTMLElement, context);
-                result += `${indent}${marker} ${itemContent}\n`;
+                result += `${indent}${marker} ${task}${itemContent}\n`;
                 if (isOrdered) orderedIndex += 1;
             });
 
@@ -47,7 +49,7 @@ function getListLevel(listElem: HTMLElement): number {
     return level;
 }
 
-function processListItem(li: HTMLElement, context: any): string {
+function processListItem(li: HTMLElement, context: RuleContext): string {
     let content = '';
     for (const child of Array.from(li.childNodes)) {
         if (child.nodeType === Node.TEXT_NODE) content += child.textContent || '';

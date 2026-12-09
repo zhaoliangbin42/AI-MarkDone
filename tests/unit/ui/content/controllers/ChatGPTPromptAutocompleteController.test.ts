@@ -357,6 +357,40 @@ describe('ChatGPTPromptAutocompleteController', () => {
         controller.dispose();
     });
 
+    it('shares a cold library read across rapid composer input and renders the latest match', async () => {
+        const composer = createTextareaComposer('');
+        composer.focus();
+        let finish!: (prompts: PromptRecord[]) => void;
+        const pending = new Promise<PromptRecord[]>(resolve => { finish = resolve; });
+        const client = {
+            listPrompts: vi.fn(() => pending),
+            recordUse: vi.fn(), savePrompt: vi.fn(), deletePrompt: vi.fn(), restoreDefaults: vi.fn(),
+        };
+        const controller = new ChatGPTPromptAutocompleteController({
+            getComposerInputElement: () => composer, getComposerKind: () => 'textarea',
+        } as any, client);
+        controller.init();
+        try {
+            for (const text of ['\\r', '\\rew']) {
+                composer.value = text;
+                composer.setSelectionRange(text.length, text.length);
+                composer.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            }
+            finish([
+                createPrompt({ id: 'rewrite', title: 'Rewrite' }),
+                createPrompt({ id: 'review', title: 'Review', triggerText: 'review' }),
+            ]);
+            await tick();
+
+            const host = document.getElementById('aimd-chatgpt-prompt-popover-host');
+            expect(host?.shadowRoot?.textContent).toContain('Rewrite');
+            expect(host?.shadowRoot?.textContent).not.toContain('Review');
+            expect(client.listPrompts).toHaveBeenCalledTimes(1);
+        } finally {
+            controller.dispose();
+        }
+    });
+
     it('manually opens and accepts suggestions while automatic completion is disabled, preserving surrounding text', async () => {
         const composer = createTextareaComposer('before after');
         composer.focus();
@@ -694,8 +728,8 @@ describe('ChatGPTPromptAutocompleteController', () => {
         const shadow = host.shadowRoot!;
         expect(shadow.querySelector('[data-role="prompt-suggestion"]')?.textContent).toContain('Rewrite Clearly');
         const hint = shadow.querySelector<HTMLElement>('[data-role="prompt-autocomplete-hint"]');
-        expect(hint?.textContent).toContain('\\');
-        expect(hint?.textContent).toContain('→');
+        expect(hint?.textContent).toContain('Enter/Tab');
+        expect(hint?.textContent).not.toContain('→');
 
         const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
         composer.dispatchEvent(event);

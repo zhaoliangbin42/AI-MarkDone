@@ -39,7 +39,6 @@
         "node_modules",
         "dist-chrome",
         "dist-firefox",
-        "**/__tests__/**",
-        "src/background/background-firefox.ts"
+        "**/__tests__/**"
     ]
 }

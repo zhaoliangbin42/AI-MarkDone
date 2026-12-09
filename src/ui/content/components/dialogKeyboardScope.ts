@@ -4,14 +4,14 @@ import { eventWithinTransientRoot, TRANSIENT_ROOT_ATTR } from './transientUi';
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
     const focusables = container.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        'button, [href], input, select, textarea, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])'
     );
-    return Array.from(focusables).filter((el) => !el.hasAttribute('disabled') && !el.getAttribute('aria-disabled'));
+    return Array.from(focusables).filter(el => !el.matches(':disabled, [aria-disabled="true"], [tabindex="-1"]')
+        && !el.closest('[hidden], [inert]'));
 }
 
 type InternalScope = {
     root: HTMLElement;
-    ensureFocusInside(): void;
 };
 
 const scopeStack: InternalScope[] = [];
@@ -19,10 +19,6 @@ export const DIALOG_KEYBOARD_SCOPE_ATTRIBUTE = 'data-aimd-keyboard-scope';
 
 export function getTopDialogKeyboardScopeRoot(): HTMLElement | null {
     return [...scopeStack].reverse().find(scope => scope.root.isConnected)?.root ?? null;
-}
-
-export function isTopDialogKeyboardScope(root: HTMLElement): boolean {
-    return getTopDialogKeyboardScopeRoot() === root;
 }
 
 function isTopMost(scope: InternalScope): boolean {
@@ -82,7 +78,7 @@ export function attachDialogKeyboardScope(opts: {
         focusFallback();
     };
 
-    const internalScope: InternalScope = { root: opts.root, ensureFocusInside };
+    const internalScope: InternalScope = { root: opts.root };
     scopeStack.push(internalScope);
     // Classic content and lazy UI are separate module graphs; DOM ownership also
     // fences page shortcuts while a lazy Reader or modal owns the keyboard.
@@ -110,7 +106,7 @@ export function attachDialogKeyboardScope(opts: {
             if (list.length === 0) return;
             const first = list[0];
             const last = list[list.length - 1];
-            const active = document.activeElement as HTMLElement | null;
+            const active = opts.root.shadowRoot?.activeElement ?? document.activeElement;
             if (e.shiftKey && active === first) {
                 e.preventDefault();
                 last.focus();

@@ -1,6 +1,7 @@
 import { createServer, type ServerResponse } from 'node:http';
-import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
+import { readFile, writeFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
 import {
     chromium,
     firefox,
@@ -8,6 +9,8 @@ import {
     type Page,
 } from '@playwright/test';
 import type { ExportDocumentV1 } from '../src/services/export/imageExportContracts';
+import { buildImageExportHarness } from './build-export-renderer';
+import { readImageExportReferenceFont } from './fixtures/image-export-reference-font';
 
 type BrowserName = 'chromium' | 'firefox';
 
@@ -134,11 +137,10 @@ const SHORT_RENDER_OPTIONS: MessageRenderOptions = {
 
 const BROWSER_CONFIGS: Array<{
     name: BrowserName;
-    distDir: string;
     launcher: BrowserType;
 }> = [
-    { name: 'chromium', distDir: 'dist-chrome', launcher: chromium },
-    { name: 'firefox', distDir: 'dist-firefox', launcher: firefox },
+    { name: 'chromium', launcher: chromium },
+    { name: 'firefox', launcher: firefox },
 ];
 
 const MIME_TYPES: Record<string, string> = {
@@ -173,16 +175,6 @@ async function pathExists(path: string): Promise<boolean> {
     }
 }
 
-async function assertBuiltRenderer(distDir: string): Promise<void> {
-    for (const relativePath of ['export-renderer.html', 'export-renderer.js', 'png-encoder-worker.js']) {
-        const path = resolve(distDir, relativePath);
-        invariant(
-            await pathExists(path),
-            `${path} is missing; build the target before running this harness`,
-        );
-    }
-}
-
 function harnessHtml(target: BrowserName): string {
     return `<!doctype html>
 <html lang="en">
@@ -200,11 +192,7 @@ function harnessHtml(target: BrowserName): string {
 </html>`;
 }
 
-async function createHarnessServer(): Promise<HarnessServer> {
-    const roots: Record<BrowserName, string> = {
-        chromium: resolve('dist-chrome'),
-        firefox: resolve('dist-firefox'),
-    };
+async function createHarnessServer(root: string): Promise<HarnessServer> {
     const server = createServer((request, response) => {
         void (async () => {
             const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -223,8 +211,6 @@ async function createHarnessServer(): Promise<HarnessServer> {
                 sendText(response, 404, 'text/plain; charset=utf-8', 'Not found');
                 return;
             }
-            const target = match[1] as BrowserName;
-            const root = roots[target];
             const path = resolve(root, decodeURIComponent(match[2] || ''));
             if (path !== root && !path.startsWith(`${root}${sep}`)) {
                 sendText(response, 403, 'text/plain; charset=utf-8', 'Forbidden');
@@ -867,12 +853,7 @@ async function handleGolden(
         `${path} is missing; run npm run harness:image-export:update-goldens`,
     );
     const goldenBase64 = (await readFile(path)).toString('base64');
-    const comparison = await comparePngs(page, actualBase64, goldenBase64);
-    invariant(
-        comparison.changedPixelRatio <= VISUAL_GOLDEN_LIMITS.maxChangedPixelRatio,
-        `${browserName} short golden changed ${(comparison.changedPixelRatio * 100).toFixed(3)}%`,
-    );
-    return { ...comparison, updated: false };
+    return { ...await comparePngs(page, actualBase64, goldenBase64), updated: false };
 }
 
 async function runBrowserHarness(
@@ -892,7 +873,7 @@ async function runBrowserHarness(
             timezoneId: 'UTC',
             viewport: { width: 1280, height: 720 },
         });
-        // The production bundle reads only runtime.id/getURL here; this shim keeps the real bundle on local HTTP.
+        // The renderer resolves its fixture assets on the local HTTP server.
         const runtimeBase = `${server.origin}/${config.name}/`;
         await context.addInitScript(`(() => {
             const runtime = { id: 'aimd-renderer-harness', getURL: (path) => ${JSON.stringify(runtimeBase)} + path };
@@ -1008,12 +989,15 @@ function selectedBrowserNames(): BrowserName[] {
 export async function runImageExportBrowserHarness(): Promise<ImageExportBrowserHarnessReport> {
     const names = selectedBrowserNames();
     const configs = BROWSER_CONFIGS.filter((config) => names.includes(config.name));
-    for (const config of configs) await assertBuiltRenderer(config.distDir);
     const documents = await loadCorpus();
     const longRenderOptions = readLongRenderOptions();
     const updateGoldens = process.argv.includes('--update-goldens');
-    const server = await createHarnessServer();
+    const referenceCjkFont = await readImageExportReferenceFont();
+    const rendererDir = await mkdtemp(join(tmpdir(), 'aimd-image-export-'));
+    let server: HarnessServer | undefined;
     try {
+        await buildImageExportHarness(rendererDir, referenceCjkFont);
+        server = await createHarnessServer(rendererDir);
         const browsers: BrowserHarnessResult[] = [];
         for (const config of configs) {
             browsers.push(await runBrowserHarness(
@@ -1034,12 +1018,22 @@ export async function runImageExportBrowserHarness(): Promise<ImageExportBrowser
             browsers,
         };
     } finally {
-        await server.close();
+        try {
+            await server?.close();
+        } finally {
+            await rm(rendererDir, { recursive: true, force: true });
+        }
     }
 }
 
 runImageExportBrowserHarness().then((report) => {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    for (const result of report.browsers) {
+        const drift = result.short.golden.changedPixelRatio;
+        if (drift <= VISUAL_GOLDEN_LIMITS.maxChangedPixelRatio) continue;
+        console.error(`${result.browser} short golden changed ${(drift * 100).toFixed(3)}%`);
+        process.exitCode = 1;
+    }
 }).catch((error) => {
     console.error(error instanceof Error ? error.stack ?? error.message : error);
     process.exitCode = 1;

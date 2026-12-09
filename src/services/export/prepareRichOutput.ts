@@ -39,7 +39,9 @@ export async function prepareRichOutput(
     turns: ChatTurn[], selected: readonly number[],
     options: { target: 'archive' | 'visual'; visuals: 'include' | 'placeholder'; signal?: AbortSignal; onProgress?: ExportProgressCallback },
 ): Promise<PreparedRichOutput> {
-    const prepared = turns.map(turn => ({ ...turn }));
+    const positions = selectMessageExportPositions(turns, selected);
+    const prepared = turns.slice();
+    for (const position of positions) prepared[position] = { ...turns[position]! };
     const leases: RichContentAssetsLease[] = [];
     const files: PreparedRichOutput['files'] = [];
     const manifest: RichOutputManifest = { schemaVersion: 1, blocks: [] };
@@ -49,8 +51,7 @@ export async function prepareRichOutput(
         released = true;
         leases.forEach(lease => lease.release());
     };
-    const positions = selectMessageExportPositions(turns, selected);
-    const total = positions.reduce((sum, position) => sum + (turns[position]!.richBlocks?.length ?? 0), 0);
+    const total = positions.reduce((sum, position) => sum + (prepared[position]!.richBlocks?.length ?? 0), 0);
     const deadline = Date.now() + 30_000;
     let completed = 0;
     let captured = 0;

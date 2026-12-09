@@ -9,6 +9,52 @@ function file(settings: unknown): string {
     return JSON.stringify({ format: 'ai-markdone-settings', formatVersion: 1, appVersion: '6.0.0', exportedAt: '2026-09-30T00:00:00.000Z', settings });
 }
 describe('portable settings', () => {
+    it('roundtrips a directory auto-loading opt-out as a boolean', () => {
+        const current = planSetCategory(DEFAULT_SETTINGS, 'chatgptBehavior', { autoLoadDirectoryOnOpen: false }).next;
+        const parsed = parseSettingsFile(JSON.stringify(createSettingsFile(current, '6.4.0')));
+        expect(mergePortableSettings(DEFAULT_SETTINGS, parsed.file.settings, ['chatgptBehavior'])
+            .chatgptBehavior.autoLoadDirectoryOnOpen).toBe(false);
+        expect(() => parseSettingsFile(file({ chatgptBehavior: { autoLoadDirectoryOnOpen: 'false' } })))
+            .toThrow('SETTINGS_FILE_INVALID');
+    });
+
+    it('roundtrips every new directory preference and the custom conversation-search shortcut', () => {
+        const current = structuredClone(DEFAULT_SETTINGS);
+        Object.assign(current.chatgptDirectory, { mode: 'grouped', railScale: 170, outlineScale: 80, outlineEnabled: false, previewFontSizePx: 19, previewMaxChars: 1800, previewAssistant: false });
+        current.shortcuts = withShortcutBinding(current.shortcuts, 'navigation.search', { code: 'KeyF', primary: false, shift: true, alt: true });
+        const exported = createSettingsFile(current, '6.3.0');
+        expect(exported.formatVersion).toBe(1);
+        const parsed = parseSettingsFile(JSON.stringify(exported), '6.3.0');
+        expect(parsed.ignoredCount).toBe(0);
+        const restored = mergePortableSettings(DEFAULT_SETTINGS, parsed.file.settings, ['chatgptDirectory', 'shortcuts']);
+        expect(restored.chatgptDirectory).toEqual(current.chatgptDirectory);
+        expect(restored.shortcuts).toEqual(current.shortcuts);
+        expect(restored.version).toBe(6);
+        expect(() => parseSettingsFile(JSON.stringify(exported), '6.2.5')).toThrow('SETTINGS_FILE_NEWER_VERSION');
+    });
+    it('fills additive defaults in older v6 settings and keeps device window state out of exports', () => {
+        const legacy = { ...structuredClone(DEFAULT_SETTINGS), chatgptDirectory: { enabled: false, mode: 'preview' } };
+        const normalized = loadAndNormalize(legacy);
+        expect(normalized.chatgptDirectory.enabled).toBe(false);
+        expect(normalized.chatgptDirectory.outlineScale).toBe(DEFAULT_SETTINGS.chatgptDirectory.outlineScale);
+        expect(normalized.chatgptDirectory.previewFontSizePx).toBe(DEFAULT_SETTINGS.chatgptDirectory.previewFontSizePx);
+        const exported = projectPortableSettings({ ...normalized, annotationPanel: { locked: true, width: .4, x: .5 } } as any);
+        expect(exported).not.toHaveProperty('annotationPanel');
+        const imported = parseSettingsFile(file({ chatgptDirectory: { enabled: true } }));
+        const merged = mergePortableSettings(normalized, imported.file.settings, ['chatgptDirectory']);
+        expect(merged.chatgptDirectory.outlineScale).toBe(normalized.chatgptDirectory.outlineScale);
+    });
+
+    it('imports older Accordion preferences as Grouped and exports the new value', () => {
+        const parsed = parseSettingsFile(file({ chatgptDirectory: { enabled: false, mode: 'preview' } }));
+        expect(parsed.file.settings.chatgptDirectory).toEqual({ enabled: false, mode: 'grouped' });
+        const merged = mergePortableSettings(DEFAULT_SETTINGS, parsed.file.settings, ['chatgptDirectory']);
+        expect(createSettingsFile(merged, '6.4.0').settings.chatgptDirectory).toMatchObject({ enabled: false, mode: 'grouped' });
+    });
+    it.each([{ railScale: 55 }, { outlineScale: 210 }, { previewFontSizePx: 25 }])('rejects invalid new directory preferences %j', settings => {
+        expect(() => parseSettingsFile(file({ chatgptDirectory: settings }))).toThrow();
+    });
+
     it.each(['modern', 'book', 'document', 'solarized-dark', 'nord', 'dracula'] as const)('persists and transfers the %s reading style', readingStyle => {
         const current = planSetCategory(DEFAULT_SETTINGS, 'reader', { readingStyle }).next;
         const parsed = parseSettingsFile(JSON.stringify(createSettingsFile(current, '6.2.5')));
@@ -182,4 +228,14 @@ it('round-trips directory preview text size', () => {
 it('imports unreleased percentage values and gives px precedence', () => {
     expect(parseSettingsFile(file({ chatgptDirectory: { previewFontScale: 140 } })).file.settings.chatgptDirectory?.previewFontSizePx).toBe(18);
     expect(parseSettingsFile(file({ chatgptDirectory: { previewFontScale: 140, previewFontSizePx: 20 } })).file.settings.chatgptDirectory?.previewFontSizePx).toBe(20);
+});
+
+it('round-trips Sticky visibility and its pinned placement together',()=>{
+ const current=structuredClone(DEFAULT_SETTINGS);
+ current.chatgptBehavior.showAnnotationPanelControl=false;
+ current.chatgptBehavior.pinnedPageControls=['annotation-panel'];
+ const parsed=parseSettingsFile(JSON.stringify(createSettingsFile(current,'6.3.0')),'6.3.0');
+ const next=mergePortableSettings(DEFAULT_SETTINGS,parsed.file.settings,['chatgptBehavior']);
+ expect(next.chatgptBehavior.showAnnotationPanelControl).toBe(false);
+ expect(next.chatgptBehavior.pinnedPageControls).toEqual(['annotation-panel']);
 });

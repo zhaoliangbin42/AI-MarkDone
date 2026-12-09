@@ -3,7 +3,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import type { ContentCleanupSettings } from '../settings/content';
+import { rewriteMarkdownFormulaSources } from '../math/formulaSourceFormat';
 import { normalizeMarkdownWhitespace, protectMarkdownCode } from './markdownCodeProtection';
+import { normalizeMarkdownLatexDelimiters, recoverChatGPTBareMath } from './markdownLatexDelimiters';
 import { isRichContentUrl } from '../../contracts/richContent';
 
 export type ChatGPTReferenceNoiseOptions = {
@@ -42,70 +44,8 @@ function visitMarkdownAst(node: MarkdownAstNode, visitor: (node: MarkdownAstNode
     node.children?.forEach((child) => visitMarkdownAst(child, visitor));
 }
 
-function normalizeInlineMathContent(value: string): string {
-    return value.replace(/\r\n?/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-function normalizeDisplayMathContent(value: string): string {
-    return value.replace(/\r\n?/g, '\n').replace(/\n\s*\n/g, '\n').trim();
-}
-
 function normalizeMarkdownMathDelimiters(markdown: string): string {
-    try {
-        const tree = unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(markdown || '') as MarkdownAstNode;
-        const replacements: Array<{ start: number; end: number; value: string }> = [];
-
-        visitMarkdownAst(tree, (node) => {
-            const start = node.position?.start?.offset;
-            const end = node.position?.end?.offset;
-            if (typeof start !== 'number' || typeof end !== 'number' || end <= start) return;
-            if (typeof node.value !== 'string') return;
-
-            if (node.type === 'inlineMath') {
-                replacements.push({
-                    start,
-                    end,
-                    value: `$${normalizeInlineMathContent(node.value)}$`,
-                });
-                return;
-            }
-
-            if (node.type === 'math') {
-                replacements.push({
-                    start,
-                    end,
-                    value: `$$\n${normalizeDisplayMathContent(node.value)}\n$$`,
-                });
-            }
-        });
-
-        let result = markdown;
-        replacements
-            .sort((a, b) => b.start - a.start)
-            .forEach((replacement) => {
-                result = result.slice(0, replacement.start) + replacement.value + result.slice(replacement.end);
-            });
-        return result;
-    } catch {
-        return markdown;
-    }
-}
-
-function normalizeLatexDelimiters(markdown: string): string {
-    const protectedCode = protectMarkdownCode(markdown);
-    let result = protectedCode.masked;
-
-    result = result.replace(/\\\[([\s\S]*?)\\\]/g, (_match, content: string) => {
-        const normalized = String(content).replace(/\r\n?/g, '\n').trim();
-        return `\n\n$$\n${normalized}\n$$\n\n`;
-    });
-
-    result = result.replace(/\\\(([\s\S]*?)\\\)/g, (_match, content: string) => {
-        const normalized = String(content).replace(/\r\n?/g, ' ').replace(/\s+/g, ' ').trim();
-        return `$${normalized}$`;
-    });
-
-    return protectedCode.restore(result);
+    return rewriteMarkdownFormulaSources(markdown, 'markdown-dollar');
 }
 
 function parseAnnotationPayload(payload: string): unknown {
@@ -227,7 +167,7 @@ export function normalizeChatGPTReaderMarkdown(markdown: string, cleanupOptions?
     // Image-label escapes are Markdown syntax, not TeX delimiters.
     const richReferences = protectRichReferences(source);
     const cleaned = cleanChatGPTReferenceNoise(richReferences.masked, cleanupOptions);
-    const withLatexDelimiters = normalizeLatexDelimiters(cleaned);
+    const withLatexDelimiters = recoverChatGPTBareMath(normalizeMarkdownLatexDelimiters(cleaned));
     const withMathDelimiters = normalizeMarkdownMathDelimiters(withLatexDelimiters);
     return richReferences.restore(normalizeMarkdownWhitespace(withMathDelimiters));
 }

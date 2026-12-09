@@ -81,6 +81,49 @@ function sourceCandidate(ref: ConversationDocumentRefV1, ...turns: ConversationT
 }
 
 describe('ConversationContentRepository DOM pool', () => {
+    it.each([false, true])('does not serialize unrelated retained bodies for a single capture (changed=%s)', (changed) => {
+        const ref = documentRef('bounded-body-work');
+        const repository = new ConversationContentRepository({ resolveDocument: () => ref });
+        const turns = Array.from({ length: 80 }, (_, index) => turn(index + 1, `Answer ${index + 1} ${'body '.repeat(200)}`));
+        repository.ingestHostBatch(turns.map(item => observation(item, null)));
+        const previous = repository.read().snapshot!;
+        const stringify = vi.spyOn(JSON, 'stringify');
+        const last = turns[turns.length - 1]!;
+
+        const result = repository.admitHostBatch([
+            observation({ ...last, assistantMarkdown: changed ? `${last.assistantMarkdown} changed` : last.assistantMarkdown }, null),
+        ], turns.slice(-20).map(item => item.identity.assistantMessageId));
+
+        const serializedBodies = stringify.mock.calls.flatMap(([value]) => (
+            value && typeof value === 'object' && 'assistantMarkdown' in value
+                ? [value as { identity: { assistantMessageId: string } }]
+                : []
+        ));
+        expect(serializedBodies.filter(value => value.identity.assistantMessageId !== last.identity.assistantMessageId)).toHaveLength(0);
+        expect(serializedBodies.length).toBeLessThanOrEqual(2);
+        expect(result.admittedAssistantMessageIds).toEqual([last.identity.assistantMessageId]);
+        expect(result.state.snapshot!.turns.slice(0, -1)).toEqual(previous.turns.slice(0, -1));
+        expect(result.state.snapshot!.contentToken === previous.contentToken).toBe(!changed);
+        repository.dispose();
+    });
+
+    it('does not trust external shallow freezes when the same incoming turn is reused', () => {
+        const ref = documentRef('mutable-caller-body');
+        const repository = new ConversationContentRepository({ resolveDocument: () => ref });
+        const provenance = { authority: 'host-rendered' as const, fidelity: 'normalized' as const, producer: 'first-producer' };
+        const incoming = Object.freeze({ ...turn(1, 'Answer'), assistantProvenance: provenance });
+        repository.ingestHostTurn(observation(incoming, null));
+        const previous = repository.read().snapshot!;
+
+        provenance.producer = 'second-producer';
+        repository.ingestHostTurn(observation(incoming, null));
+
+        expect(previous.turns[0]!.assistantProvenance!.producer).toBe('first-producer');
+        expect(repository.read().snapshot!.turns[0]!.assistantProvenance!.producer).toBe('second-producer');
+        expect(repository.read().snapshot!.contentToken).not.toBe(previous.contentToken);
+        repository.dispose();
+    });
+
     it('stays idle when no page document is bound', async () => {
         const repository = new ConversationContentRepository({ resolveDocument: () => null });
 

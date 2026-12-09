@@ -1,12 +1,12 @@
+import { handleAnnotationPanelRequest, removeAnnotationPanelTabState } from './handlers/annotationPanel';
 import { handleMarkLibraryRequest } from './handlers/markLibrary';
 import { PROTOCOL_VERSION, createRequestId, isExtRequest, type ExtResponse, type ExtRequest } from '../../contracts/protocol';
 import { handleBookmarksRequest, recoverJournalIfAny, recordPendingChangelogNotice } from './handlers/bookmarks';
-import { handleCloudBackupRequest } from './handlers/cloudBackup';
-import { handlePromptsRequest } from './handlers/prompts';
 import { handleReaderSessionRequest, handleReaderSessionTabRemoved } from './handlers/readerSession';
 import { consumeReaderAnnotationNavigationIntent, handleReaderAnnotationRequest } from './handlers/annotations';
 import { handleHighlightRequest } from './handlers/highlights';
 import { handleSettingsRequest, initializeSettingsForInstall } from './handlers/settings';
+import { backgroundBrowser } from '../../drivers/background/browserOperations';
 import { browserCompat } from '../../drivers/shared/browser';
 import { logger } from '../../core/logger';
 import { SUPPORTED_HOST_PATTERNS } from '../../../config/extension/hosts';
@@ -43,59 +43,6 @@ function isBenignTabLifecycleError(error: unknown): boolean {
     ].some((pattern) => message.includes(pattern));
 }
 
-function getNativeChromeApi(): any | null {
-    const chromeLike = (globalThis as any).chrome;
-    return chromeLike?.runtime ? chromeLike : null;
-}
-
-function readChromeRuntimeLastError(chromeLike: any): Error | null {
-    const runtimeError = chromeLike?.runtime?.lastError;
-    const message = typeof runtimeError?.message === 'string'
-        ? runtimeError.message
-        : typeof runtimeError === 'string'
-            ? runtimeError
-            : '';
-    return message ? new Error(message) : null;
-}
-
-function callChromeCallbackApi<T>(
-    chromeLike: any,
-    fn: (...args: any[]) => unknown,
-    args: unknown[],
-    mapResult: (...callbackArgs: any[]) => T,
-): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-        let settled = false;
-        const settleResolve = (value: T) => {
-            if (settled) return;
-            settled = true;
-            resolve(value);
-        };
-        const settleReject = (error: unknown) => {
-            if (settled) return;
-            settled = true;
-            reject(error);
-        };
-        try {
-            const maybePromise = fn(...args, (...callbackArgs: any[]) => {
-                const runtimeError = readChromeRuntimeLastError(chromeLike);
-                if (runtimeError) {
-                    settleReject(runtimeError);
-                    return;
-                }
-                settleResolve(mapResult(...callbackArgs));
-            });
-            if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
-                (maybePromise as Promise<unknown>)
-                    .then((value) => settleResolve(mapResult(value)))
-                    .catch(settleReject);
-            }
-        } catch (error) {
-            settleReject(error);
-        }
-    });
-}
-
 async function safeTabOperation(label: string, operation: () => unknown): Promise<boolean> {
     try {
         await Promise.resolve(operation());
@@ -108,18 +55,9 @@ async function safeTabOperation(label: string, operation: () => unknown): Promis
     }
 }
 
-async function safeGetTab(tabId: number): Promise<{ id?: number; url?: string } | null> {
+async function safeGetTab(tabId: number) {
     try {
-        const chromeLike = getNativeChromeApi();
-        if (typeof chromeLike?.tabs?.get === 'function') {
-            return await callChromeCallbackApi(
-                chromeLike,
-                chromeLike.tabs.get.bind(chromeLike.tabs),
-                [tabId],
-                (tab) => tab ?? null,
-            ) as { id?: number; url?: string } | null;
-        }
-        return await Promise.resolve(browserCompat.tabs?.get?.(tabId)) as { id?: number; url?: string } | null;
+        return await backgroundBrowser.getTab(tabId);
     } catch (error) {
         if (!isBenignTabLifecycleError(error)) {
             logger.debug('[AI-MarkDone][Background] tabs.get failed', error);
@@ -128,57 +66,31 @@ async function safeGetTab(tabId: number): Promise<{ id?: number; url?: string } 
     }
 }
 
-async function safeSendTabMessage(tabId: number, request: ExtRequest): Promise<boolean> {
-    return safeTabOperation(`tabs.sendMessage:${request.type}`, () => {
-        const chromeLike = getNativeChromeApi();
-        if (typeof chromeLike?.tabs?.sendMessage === 'function') {
-            return callChromeCallbackApi(
-                chromeLike,
-                chromeLike.tabs.sendMessage.bind(chromeLike.tabs),
-                [tabId, request],
-                () => undefined,
-            );
+async function requestTab(tabId: number, request: ExtRequest): Promise<ExtResponse | null> {
+    try {
+        return await backgroundBrowser.requestTab(tabId, request);
+    } catch (error) {
+        if (!isBenignTabLifecycleError(error)) {
+            logger.debug(`[AI-MarkDone][Background] tabs.sendMessage:${request.type} failed`, error);
         }
-        return browserCompat.tabs?.sendMessage?.(tabId, request);
-    });
-}
-
-async function updateActionState(tabId: number, url?: string) {
-    const action = browserCompat.action;
-    if (!action) return;
-
-    if (isSupportedUrl(url)) {
-        const iconUpdated = await safeActionOperation('action.setIcon:supported', 'setIcon', {
-            tabId,
-            path: { '16': 'icons/icon16.png', '48': 'icons/icon48.png', '128': 'icons/icon128.png' }
-        });
-        if (!iconUpdated) return;
-        await safeActionOperation('action.setPopup:supported', 'setPopup', { tabId, popup: '' });
-    } else {
-        const iconUpdated = await safeActionOperation('action.setIcon:unsupported', 'setIcon', {
-            tabId,
-            path: { '16': 'icons/icon16_gray.png', '48': 'icons/icon48_gray.png', '128': 'icons/icon128_gray.png' }
-        });
-        if (!iconUpdated) return;
-        await safeActionOperation('action.setPopup:unsupported', 'setPopup', { tabId, popup: 'src/popup/popup.html' });
+        return null;
     }
 }
 
-async function safeActionOperation(label: string, method: 'setIcon' | 'setPopup', details: Record<string, unknown>): Promise<boolean> {
-    return safeTabOperation(label, () => {
-        const chromeLike = getNativeChromeApi();
-        const nativeAction = chromeLike?.action || chromeLike?.browserAction;
-        const nativeMethod = nativeAction?.[method];
-        if (typeof nativeMethod === 'function') {
-            return callChromeCallbackApi(
-                chromeLike,
-                nativeMethod.bind(nativeAction),
-                [details],
-                () => undefined,
-            );
-        }
-        return browserCompat.action?.[method]?.(details as any);
-    });
+async function updateActionState(tabId: number, url?: string) {
+    if (!browserCompat.action) return;
+    const supported = isSupportedUrl(url);
+    const suffix = supported ? '' : '_gray';
+    const iconUpdated = await safeTabOperation('action.setIcon', () => backgroundBrowser.setActionIcon(tabId, {
+        '16': `icons/icon16${suffix}.png`,
+        '48': `icons/icon48${suffix}.png`,
+        '128': `icons/icon128${suffix}.png`,
+    }));
+    if (!iconUpdated) return;
+    await safeTabOperation('action.setPopup', () => backgroundBrowser.setActionPopup(
+        tabId,
+        supported ? '' : 'src/popup/popup.html',
+    ));
 }
 
 // Chrome MV3: prefer chrome.* events (more direct), but browser.* works as well.
@@ -214,6 +126,7 @@ if (tabs?.onUpdated?.addListener) {
     });
     tabs.onRemoved?.addListener?.((tabId: number) => {
         void handleReaderSessionTabRemoved(tabId);
+        void removeAnnotationPanelTabState(tabId).catch(() => undefined);
     });
     tabs.onActivated?.addListener?.(async (activeInfo: { tabId: number }) => {
         const tab = await safeGetTab(activeInfo.tabId);
@@ -225,15 +138,29 @@ if (tabs?.onUpdated?.addListener) {
             void updateActionState(tab.id, tab.url);
             return;
         }
-        const pingOk = await safeSendTabMessage(tab.id, { v: PROTOCOL_VERSION, id: createRequestId(), type: 'ping' });
-        if (!pingOk) return;
-        await safeSendTabMessage(tab.id, { v: PROTOCOL_VERSION, id: createRequestId(), type: 'ui:toggle_toolbar' });
+        const ping = await requestTab(tab.id, { v: PROTOCOL_VERSION, id: createRequestId(), type: 'ping' });
+        if (!ping?.ok || (ping.data as { pong?: unknown } | null)?.pong !== true) return;
+        await requestTab(tab.id, { v: PROTOCOL_VERSION, id: createRequestId(), type: 'ui:toggle_toolbar' });
     });
+}
+
+async function dispatchRequest(request: ExtRequest, sender: unknown): Promise<{ response: ExtResponse } | null> {
+    switch (request.type.split(':', 1)[0]) {
+        case 'annotationPanel': return handleAnnotationPanelRequest(request, sender);
+        case 'readerSession': return handleReaderSessionRequest(request, sender);
+        case 'markLibrary': return handleMarkLibraryRequest(request);
+        case 'highlights': return handleHighlightRequest(request);
+        case 'annotations': return handleReaderAnnotationRequest(request);
+        case 'prompts': return (await import('./backgroundFeatures')).handlePromptsRequest(request);
+        case 'settings': return handleSettingsRequest(request);
+        case 'cloudBackup': return (await import('./backgroundFeatures')).handleCloudBackupRequest(request);
+        case 'bookmarks': return handleBookmarksRequest(request);
+        default: return null;
+    }
 }
 
 runtime?.onMessage?.addListener?.((msg: unknown, sender: any, sendResponse: (r: ExtResponse) => void) => {
     if (!isExtRequest(msg)) return;
-    if (msg.v !== PROTOCOL_VERSION) return;
     if (msg.type === 'ping') {
         sendResponse({ v: PROTOCOL_VERSION, id: msg.id, ok: true, type: msg.type, data: { pong: true } });
         return true;
@@ -247,7 +174,7 @@ runtime?.onMessage?.addListener?.((msg: unknown, sender: any, sendResponse: (r: 
         void updateActionState(tabId, sender?.tab?.url ?? msg.payload.url);
         void consumeReaderAnnotationNavigationIntent(tabId, sender?.tab?.url ?? msg.payload.url).then((intent) => {
             if (!intent) return;
-            void safeSendTabMessage(tabId, {
+            void requestTab(tabId, {
                 v: PROTOCOL_VERSION,
                 id: createRequestId(),
                 type: 'annotations:focus',
@@ -258,23 +185,7 @@ runtime?.onMessage?.addListener?.((msg: unknown, sender: any, sendResponse: (r: 
         return true;
     }
 
-    void (async () => {
-        const readerSession = await handleReaderSessionRequest(msg, sender);
-        if (readerSession) return readerSession;
-        const markLibrary = await handleMarkLibraryRequest(msg);
-        if (markLibrary) return markLibrary;
-        const highlights = await handleHighlightRequest(msg);
-        if (highlights) return highlights;
-        const annotations = await handleReaderAnnotationRequest(msg);
-        if (annotations) return annotations;
-        const prompts = await handlePromptsRequest(msg);
-        if (prompts) return prompts;
-        const settings = await handleSettingsRequest(msg);
-        if (settings) return settings;
-        const cloudBackup = await handleCloudBackupRequest(msg);
-        if (cloudBackup) return cloudBackup;
-        return handleBookmarksRequest(msg);
-    })().then((result) => {
+    void dispatchRequest(msg, sender).then((result) => {
         if (result) {
             sendResponse(result.response);
         } else {

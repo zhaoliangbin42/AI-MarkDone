@@ -1,3 +1,6 @@
+const chatgptConversationBridge = 'page-bridges/chatgpt-conversation-bridge.js';
+const contentRuntimeEntry = 'content-runtime.js';
+
 const sharedNonIconWebAccessibleResources = [
     '_locales/*/messages.json',
     'vendor/katex/*.css',
@@ -5,6 +8,7 @@ const sharedNonIconWebAccessibleResources = [
     'vendor/latex-workshop/formula-snippets.json',
     'export-renderer.html',
     'rich-asset-relay.html',
+    contentRuntimeEntry,
     'content-features.js',
     'content-feature-chunks/*.js',
 ] as const;
@@ -13,17 +17,20 @@ const defaultWebAccessibleResources = [
     'icons/*.png',
     'icons/*.svg',
     ...sharedNonIconWebAccessibleResources,
-    'page-bridges/chatgpt-conversation-bridge.js',
+    chatgptConversationBridge,
 ] as const;
 
 export const extensionAssets = {
     chatgptConversationBootstrap: 'page-bridges/chatgpt-conversation-bootstrap.js',
+    chatgptConversationBridge,
     contentEntry: 'content.js',
+    contentRuntimeEntry,
     contentFeaturesEntry: 'content-features.js',
     exportRendererPath: 'export-renderer.html',
     richAssetRelayPath: 'rich-asset-relay.html',
     formulaSnippetCatalog: 'vendor/latex-workshop/formula-snippets.json',
     backgroundEntry: 'background.js',
+    backgroundFeaturesEntry: 'background-features.js',
     popupPath: 'src/popup/popup.html',
     icons: {
         '16': 'icons/icon16.png',

@@ -119,16 +119,24 @@ function replaceUnavailableImages(root: HTMLElement): void {
     }
 }
 
-function resolveSafePixelRatio(requestedPixelRatio: number, width: number, height: number): PixelRatioResult {
-    const requested = Number.isFinite(requestedPixelRatio) && requestedPixelRatio > 0 ? requestedPixelRatio : 1;
+function resolveCanvasBudget(width: number, height: number) {
     const maxDimension = Math.max(1, width, height);
     const dimensionRatio = SAFE_CANVAS_DIMENSION_LIMIT / maxDimension;
     const areaRatio = Math.sqrt(SAFE_CANVAS_PIXEL_AREA_LIMIT / Math.max(1, width * height));
-    const safeRatio = Math.min(requested, dimensionRatio, areaRatio);
+    return {
+        ratio: Math.min(dimensionRatio, areaRatio),
+        reason: dimensionRatio <= areaRatio ? 'dimension' as const : 'pixel-area' as const,
+    };
+}
+
+function resolveSafePixelRatio(requestedPixelRatio: number, width: number, height: number): PixelRatioResult {
+    const requested = Number.isFinite(requestedPixelRatio) && requestedPixelRatio > 0 ? requestedPixelRatio : 1;
+    const budget = resolveCanvasBudget(width, height);
+    const safeRatio = Math.min(requested, budget.ratio);
     const effectivePixelRatio = Math.max(0.1, Math.round(safeRatio * 10000) / 10000);
     let capReason: 'dimension' | 'pixel-area' | undefined;
     if (effectivePixelRatio < requested) {
-        capReason = dimensionRatio <= areaRatio ? 'dimension' : 'pixel-area';
+        capReason = budget.reason;
     }
     return { effectivePixelRatio, capReason };
 }
@@ -283,6 +291,7 @@ async function renderNodeToCanvas(node: HTMLElement, plan: RenderPngPlan, pixelR
 async function renderChunkedCanvas(sourceNode: HTMLElement, plan: RenderPngPlan, pixelRatio: number, totalHeight: number): Promise<{
     canvas: HTMLCanvasElement;
     chunkCount: number;
+    stitchBudget?: ReturnType<typeof resolveCanvasBudget>;
 }> {
     const groups = planChunkGroups(sourceNode, totalHeight);
     if (groups.length <= 1) {
@@ -312,22 +321,29 @@ async function renderChunkedCanvas(sourceNode: HTMLElement, plan: RenderPngPlan,
     await yieldToBrowser(plan.signal);
     const width = Math.max(...canvases.map((canvas) => canvas.width));
     const height = canvases.reduce((sum, canvas) => sum + canvas.height, 0);
-    if (width > SAFE_CANVAS_DIMENSION_LIMIT || height > SAFE_CANVAS_DIMENSION_LIMIT) {
-        throw new Error(`PNG export failed for ${plan.filename}: stitched canvas exceeds browser limit (${width}x${height}).`);
-    }
+    const budget = resolveCanvasBudget(width, height);
+    const stitchBudget = budget.ratio < 1 ? budget : undefined;
     const stitched = document.createElement('canvas');
-    stitched.width = width;
-    stitched.height = height;
+    stitched.width = stitchBudget ? Math.max(1, Math.floor(width * stitchBudget.ratio)) : width;
+    stitched.height = stitchBudget ? Math.max(1, Math.floor(height * stitchBudget.ratio)) : height;
     const context = stitched.getContext('2d');
     if (!context) throw new Error(`PNG export failed for ${plan.filename}: canvas context unavailable.`);
     context.fillStyle = plan.backgroundColor;
     context.fillRect(0, 0, stitched.width, stitched.height);
     let y = 0;
     for (const canvas of canvases) {
-        context.drawImage(canvas, 0, y);
+        if (stitchBudget) {
+            // Round cumulative boundaries together so adjacent chunks share an exact edge.
+            const top = Math.round(y * stitched.height / height);
+            const bottom = Math.round((y + canvas.height) * stitched.height / height);
+            const scaledWidth = Math.max(1, Math.floor(canvas.width * stitchBudget.ratio));
+            context.drawImage(canvas, 0, top, scaledWidth, bottom - top);
+        } else {
+            context.drawImage(canvas, 0, y);
+        }
         y += canvas.height;
     }
-    return { canvas: stitched, chunkCount: canvases.length };
+    return { canvas: stitched, chunkCount: canvases.length, stitchBudget };
 }
 
 function injectKatexCss(node: HTMLElement, fontEmbed: KatexEmbeddedCssResult): void {
@@ -385,7 +401,7 @@ export async function renderPngBlob(plan: RenderPngPlan): Promise<Blob> {
         await yieldToBrowser(plan.signal);
         const rendered = strategy === 'chunked'
             ? await renderChunkedCanvas(node, plan, effectivePixelRatio, exportHeight)
-            : { canvas: await renderNodeToCanvas(node, plan, effectivePixelRatio), chunkCount: 1 };
+            : { canvas: await renderNodeToCanvas(node, plan, effectivePixelRatio), chunkCount: 1, stitchBudget: undefined };
         throwIfAborted(plan.signal);
         if (strategy === 'single') {
             plan.onProgress?.({ phase: 'rendering', completed: 1, total: 1 });
@@ -394,9 +410,11 @@ export async function renderPngBlob(plan: RenderPngPlan): Promise<Blob> {
             width: exportWidth,
             height: exportHeight,
             requestedPixelRatio: plan.pixelRatio,
-            effectivePixelRatio,
-            pixelArea: Math.round(exportWidth * exportHeight * effectivePixelRatio * effectivePixelRatio),
-            capReason,
+            effectivePixelRatio: effectivePixelRatio * (rendered.stitchBudget?.ratio ?? 1),
+            pixelArea: rendered.stitchBudget
+                ? rendered.canvas.width * rendered.canvas.height
+                : Math.round(exportWidth * exportHeight * effectivePixelRatio * effectivePixelRatio),
+            capReason: rendered.stitchBudget?.reason ?? capReason,
             fontStatus: fontEmbed.mode === 'data-url' ? 'loaded' : 'skipped',
             strategy,
             chunkCount: rendered.chunkCount,

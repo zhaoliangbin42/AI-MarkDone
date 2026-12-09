@@ -11,6 +11,7 @@ import { createRequestId, PROTOCOL_VERSION } from '../../../contracts/protocol';
 import { LEGACY_STORAGE_KEYS } from '../../../contracts/storage';
 import { loadAndNormalize } from '../../../core/settings/migrations';
 import { isRecord } from '../../shared/clients/payloadValidation';
+import { isInputEnhancementUpdate } from '../../../core/settings/inputEnhancement';
 
 export type SettingsSnapshot = {
     settings: AppSettings;
@@ -177,7 +178,9 @@ export class SettingsClient {
     }
 
     async setCategoryResult(category: SettingsCategory, value: unknown): Promise<RuntimeClientResult<unknown>> {
-        const res = await requestRuntimeClient<{ category?: unknown }>({
+        const appliesInputPolicy = category === 'chatgptBehavior' && isInputEnhancementUpdate(value);
+        const writeRevision = this.revision;
+        const res = await requestRuntimeClient<{ category?: unknown; settings?: unknown }>({
             v: PROTOCOL_VERSION,
             id: createRequestId(),
             type: 'settings:setCategory',
@@ -187,8 +190,20 @@ export class SettingsClient {
         if (!isRecord(res.data) || res.data.category !== category) {
             return createInvalidResponseClientFailure('Invalid settings write response');
         }
-        // Refresh is best-effort; storage.onChanged should also cover updates.
-        void this.refresh();
+        if (this.disposed) return res;
+        if (appliesInputPolicy) {
+            const confirmed = normalizeAppSettings(res.data.settings);
+            if (confirmed && writeRevision === this.revision) {
+                this.revision++;
+                this.cache = confirmed;
+                this.emit();
+            } else {
+                // A concurrent snapshot may be newer than the write response.
+                await this.refresh();
+            }
+        } else {
+            void this.refresh();
+        }
         return res;
     }
 

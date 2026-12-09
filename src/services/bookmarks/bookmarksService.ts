@@ -9,7 +9,7 @@ import type {
 import { buildBookmarkDedupeKey, buildBookmarkMessageStorageKey, buildBookmarkStorageKey, buildBookmarkStorageKeyForBookmark, buildPageBookmarkStorageKey, normalizeUrlWithoutProtocol, rememberBookmarkStorageKey } from '../../core/bookmarks/keys';
 import { buildExportPayload, collectImportFolderPaths, parseImportData } from '../../core/bookmarks/importExport';
 import { planImportMerge } from '../../core/bookmarks/merge';
-import { PathUtils, PathValidationError } from '../../core/bookmarks/path';
+import { PathUtils } from '../../core/bookmarks/path';
 import { buildRepairPlan } from '../../core/bookmarks/repair';
 import { canImport as canImportQuota, checkQuota } from '../../core/bookmarks/quota';
 import { createOpId, type FolderRelocateJournalV1 } from '../../core/bookmarks/journal';
@@ -19,9 +19,6 @@ const BOOKMARK_KEY_PREFIX = 'bookmark:';
 const FOLDER_KEY_PREFIX = 'folder:';
 const DEFAULT_FOLDER_PATH = 'Import';
 const DEFAULT_PLATFORM = 'ChatGPT';
-
-export type StorageSetPatch = Record<string, unknown>;
-export type StorageRemoveKeys = string[];
 
 export type SaveBookmarkInput = {
     url: string;
@@ -212,16 +209,6 @@ export function planSavePageBookmark(params: {
         quota,
         warnings,
     };
-}
-
-export function planRemoveBookmark(params: {
-    url: string;
-    position: number;
-    existingIndex: string[];
-}): RemoveBookmarkPlan {
-    const key = buildBookmarkStorageKey(params.url, params.position);
-    const updatedIndex = params.existingIndex.filter((k) => k !== key);
-    return { removeKeys: [key], updatedIndex };
 }
 
 export function planRemovePageBookmark(params: {
@@ -534,14 +521,4 @@ export function planRepair(params: {
         updatedIndex,
         stats: plan.stats,
     };
-}
-
-export function ensurePathOrThrow(path: string): string {
-    try {
-        PathUtils.validatePath(path);
-        return PathUtils.normalize(path);
-    } catch (err) {
-        if (err instanceof PathValidationError) throw err;
-        throw new Error('Invalid path');
-    }
 }

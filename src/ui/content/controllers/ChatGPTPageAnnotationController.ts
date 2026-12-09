@@ -1,3 +1,8 @@
+import { readerAnnotationsClient, subscribeReaderAnnotationChanges } from '../../../drivers/shared/clients/readerAnnotationsClient';
+import { getSelectionToolbarSize } from '../pageAnnotations/annotationActionButtonCss';
+import { copyMarkdownFromElement } from '../../../services/copy/copy-markdown';
+import { ChatGPTSidePanelLayout } from '../../../drivers/content/chatgpt/ChatGPTSidePanelLayout';
+import { AnnotationPanel, type AnnotationPanelItem, type AnnotationPanelRendererLoader } from '../pageAnnotations/AnnotationPanel';
 import { normalizeSelectionToolbarActions, type SelectionToolbarActions } from '../../../core/settings/selectionToolbar';
 import { readMarkDocumentTitle } from '../../../drivers/content/chatgpt/readMarkDocumentTitle';
 import type { SiteAdapter } from '../../../drivers/content/adapters/base';
@@ -63,6 +68,8 @@ import { createSelectionHighlightRecord } from '../../../services/reader/highlig
 const ID_PREFIX = 'comment-';
 
 type ControllerOptions = Readonly<{
+    onPanelChanged?: (open: boolean, count: number) => void;
+    loadAnnotationPanelRenderer?: AnnotationPanelRendererLoader;
     contentSource?: ConversationContentSourceV1 | null;
     materialization?: ConversationMaterializationPortV1 | null;
     surfaceAdapter?: ContentSurfaceAdapter;
@@ -101,7 +108,7 @@ export type ReaderSettingsInput = {
 };
 
 import { HighlightSession, createHighlightRecord, highlightAnchor } from '../highlights/HighlightSession';
-import type { HighlightColor } from '../../../contracts/highlights';
+import type { HighlightColor, HighlightRecord } from '../../../contracts/highlights';
 import type { ShortcutCommandId } from '../../../core/shortcuts';
 
 export class ChatGPTPageAnnotationController {
@@ -145,7 +152,7 @@ export class ChatGPTPageAnnotationController {
     private readonly ownsSelectionCoordinator: boolean;
     private unsubscribeSelection: (() => void) | null = null;
     private readonly navigation: ConversationNavigationPortV1 | null;
-    private readonly store = new PageAnnotationStore();
+    private readonly store = new PageAnnotationStore(readerAnnotationsClient, subscribeReaderAnnotationChanges);
     private overlay: PageAnnotationOverlay | null = null;
     private readonly markers: PageAnnotationMarkers;
     private readonly composerChip: ComposerAnnotationChip;
@@ -153,18 +160,19 @@ export class ChatGPTPageAnnotationController {
     private readonly manager = new PageAnnotationManagerPopover();
 
     private managerSession: OverlaySession | null = null;
+    private sidePanelLayout = new ChatGPTSidePanelLayout();
+    private annotationPanel: AnnotationPanel | null = null;
     private annotationInsertionPending = false;
     private mode: 'closed' | 'actions' | 'editing' = 'closed';
-    private lastSelection: PageMarkdownSelectionSnapshot | null = null;
     private lastFrame: ChatGPTPageSelectionFrame | null = null;
-    private lastKey = '';
     private toolbarKey: string | null = null;
     private activeAnnotationId: string | null = null;
     private activeHighlightId: string | null = null;
     private pointerAnchor: PointerAnchor | null = null;
     private pointerSelectionActive = false;
-    private toolbarActionActive = false;
-    private actionSnapshot: PageMarkdownSelectionSnapshot | null = null;
+    private panelPointerActive = false;
+    private actionPointerTarget: HTMLButtonElement | null = null;
+    private actionFrame: ChatGPTPageSelectionFrame | null = null;
     private turnMeta = new Map<string, TurnMeta>();
     private readonly anchorCache = new Map<string, AnchorCacheEntry>();
     private annotationRootCache = new WeakMap<HTMLElement, HTMLElement>();
@@ -179,7 +187,7 @@ export class ChatGPTPageAnnotationController {
 
     constructor(
         private readonly adapter: SiteAdapter,
-        options: ControllerOptions = {},
+        private readonly options: ControllerOptions = {},
     ) {
         this.contentSource = options.contentSource ?? null;
         this.materialization = options.materialization ?? null;
@@ -212,9 +220,6 @@ export class ChatGPTPageAnnotationController {
         if (enabled) this.init();
         else this.dispose();
     }
-
-    /** @deprecated The annotation entry is always enabled when annotations exist. */
-    setComposerControlVisible(_visible: boolean): void { this.syncChip(); }
 
     setSelectionToolbarEnabled(enabled: boolean): void {
         if (enabled === this.selectionToolbarEnabled) return;
@@ -258,6 +263,7 @@ export class ChatGPTPageAnnotationController {
         if (this.contentSource) this.unsubscribes.push(this.contentSource.subscribe(this.handleSourceChanged));
         if (this.materialization) this.unsubscribes.push(this.materialization.subscribe(this.handleSourceChanged));
         void this.syncDocument();
+        this.ensureAnnotationPanel().init();
     }
 
     dispose(): void {
@@ -277,6 +283,8 @@ export class ChatGPTPageAnnotationController {
         if (this.resizeRafId !== null) { window.cancelAnimationFrame(this.resizeRafId); this.resizeRafId = null; }
         if (this.sourceRafId !== null) { window.cancelAnimationFrame(this.sourceRafId); this.sourceRafId = null; }
         if (this.ownsSelectionCoordinator) this.selectionCoordinator.dispose();
+        this.annotationPanel?.dispose(); this.annotationPanel = null;
+        this.options.onPanelChanged?.(false, 0);
         this.commentPopover.destroy();
         this.manager.close();
         this.managerSession?.unmount();
@@ -288,14 +296,11 @@ export class ChatGPTPageAnnotationController {
         this.overlay?.unmount();
         this.overlay = null;
         this.mode = 'closed';
-        this.lastSelection = null;
         this.lastFrame = null;
-        this.lastKey = '';
         this.toolbarKey = null;
         this.pointerAnchor = null;
         this.pointerSelectionActive = false;
-        this.toolbarActionActive = false;
-        this.actionSnapshot = null;
+        this.clearToolbarAction();
         this.activeAnnotationId = null;
         this.activeHighlightId = null;
         this.anchorCache.clear();
@@ -311,6 +316,7 @@ export class ChatGPTPageAnnotationController {
         this.composerChip.setAppearance(snapshot);
         this.commentPopover.setAppearance(snapshot);
         this.managerSession?.setAppearance(snapshot);
+        this.annotationPanel?.setAppearance(snapshot);
         this.pxVarCache.clear();
     }
 
@@ -364,7 +370,7 @@ export class ChatGPTPageAnnotationController {
         }
         if (this.mode === 'editing') return;
         // A toolbar pointer action owns the selection until its click finishes.
-        if (this.toolbarActionActive) return;
+        if (this.actionPointerTarget) return;
         if (!frame) {
             this.closeToolbar();
             return;
@@ -381,14 +387,21 @@ export class ChatGPTPageAnnotationController {
     };
 
     private readonly handlePointerUp = (event: PointerEvent): void => {
+        const path = event.composedPath();
+        if (this.actionPointerTarget && !path.includes(this.actionPointerTarget)) {
+            this.clearToolbarAction();
+            this.handleSelectionFrame(this.selectionCoordinator.refreshNow());
+            return;
+        }
+        if (this.panelPointerActive || path.some(node => node instanceof HTMLElement && node.dataset.aimdRole === 'annotation-panel')) { this.panelPointerActive = false; this.pointerSelectionActive = false; return; }
         if (event.button !== 0) {
             this.pointerSelectionActive = false;
             return;
         }
         this.pointerSelectionActive = false;
         if (this.mode === 'editing') return;
-        if (event.composedPath().includes(this.ensureOverlay().getHost())) return;
-        if (event.composedPath().some(node => node instanceof HTMLElement && node.dataset.aimdRole === 'chatgpt-page-annotation-markers')) return;
+        if (path.includes(this.ensureOverlay().getHost())) return;
+        if (path.some(node => node instanceof HTMLElement && node.dataset.aimdRole === 'chatgpt-page-annotation-markers')) return;
         this.settleToolbarFromPointer(event);
     };
 
@@ -398,22 +411,23 @@ export class ChatGPTPageAnnotationController {
             this.closeToolbar();
             return;
         }
-        this.lastKey = key;
         this.mode = 'actions';
         this.toolbarKey = key;
     }
 
     private closeToolbar(): void {
         this.mode = 'closed';
-        this.lastSelection = null;
         this.lastFrame = null;
-        this.lastKey = '';
         this.toolbarKey = null;
         this.pointerAnchor = null;
-        this.toolbarActionActive = false;
-        this.actionSnapshot = null;
+        this.clearToolbarAction();
         this.ensureOverlay().renderToolbar(null);
     }
+
+    private readonly clearToolbarAction = (): void => {
+        this.actionPointerTarget = null;
+        this.actionFrame = null;
+    };
 
     private renderToolbar(frame: ChatGPTPageSelectionFrame): boolean {
         const canHighlight = this.selectionToolbarActions.highlight && isHighlightableTextSelection(frame.location.range, frame.location.root, element => this.adapter.isHighlightExcludedElement?.(element) ?? false);
@@ -431,14 +445,13 @@ export class ChatGPTPageAnnotationController {
             top: position.top,
             copyLabel: this.getLabel('btnCopy', 'Copy Markdown'),
             commentLabel: this.getLabel('readerCommentAddTitle', 'Add annotation'),
-            onActionPointerDown: () => {
-                this.toolbarActionActive = true;
-                this.actionSnapshot = this.resolveActionSnapshot();
+            onActionPointerDown: (event) => {
+                const target = event.composedPath().find(node => node instanceof HTMLButtonElement);
+                if (event.button !== 0 || !target) return;
+                this.actionPointerTarget = target;
+                this.actionFrame = this.selectionCoordinator.refreshNow();
             },
-            onActionPointerCancel: () => {
-                this.toolbarActionActive = false;
-                this.actionSnapshot = null;
-            },
+            onActionPointerCancel: this.clearToolbarAction,
             onCopy: () => void this.copyCurrentSelection(),
             onComment: () => this.openCreateCommentFromCurrentSelection(),
             copyEnabled: this.selectionToolbarActions.copy,
@@ -450,18 +463,20 @@ export class ChatGPTPageAnnotationController {
 
     private resolveToolbarPosition(frame: ChatGPTPageSelectionFrame, canHighlight: boolean): { left: number; top: number } | null {
         if (this.pointerAnchor && this.pointerAnchor.key === selectionKey(frame)) {
-            const buttonSize = this.readPxVar('--aimd-size-control-icon-panel', 32);
+            const spacing = this.readPxVar('--aimd-space-1', 4);
+            const buttonSize = Math.max(1, this.readPxVar('--aimd-size-control-compact', 30) - spacing / 2);
             const pointerGap = this.readPxVar('--aimd-space-2', 8);
             const pointerEdge = this.readPxVar('--aimd-space-3', 12);
             const count = Number(this.selectionToolbarActions.copy) + Number(this.annotationsEnabled && this.selectionToolbarActions.annotation) + (canHighlight ? 3 : 0);
-            const actionWidth = buttonSize * count + pointerGap * Math.max(0, count - 1);
+            const size = getSelectionToolbarSize(count, buttonSize, spacing);
+            const actionWidth = size.width;
             let left = this.pointerAnchor.x + pointerGap;
             if (left + actionWidth > window.innerWidth - pointerEdge) {
                 left = Math.max(pointerEdge, this.pointerAnchor.x - actionWidth - pointerGap);
             }
             let top = this.pointerAnchor.y + pointerGap;
-            if (top + buttonSize > window.innerHeight - pointerEdge) {
-                top = Math.max(pointerEdge, this.pointerAnchor.y - buttonSize - pointerGap);
+            if (top + size.height > window.innerHeight - pointerEdge) {
+                top = Math.max(pointerEdge, this.pointerAnchor.y - size.height - pointerGap);
             }
             return { left: Math.max(pointerEdge, left), top: Math.max(pointerEdge, top) };
         }
@@ -478,15 +493,18 @@ export class ChatGPTPageAnnotationController {
             width: layout.unionRect.width,
             height: layout.unionRect.height,
         };
-        const buttonSize = this.readPxVar('--aimd-size-control-icon-panel', 32);
+        const spacing = this.readPxVar('--aimd-space-1', 4);
+        const buttonSize = Math.max(1, this.readPxVar('--aimd-size-control-compact', 30) - spacing / 2);
         const gap = this.readPxVar('--aimd-space-2', 8);
         const edge = this.readPxVar('--aimd-space-3', 12);
-        const actionWidth = buttonSize * (canHighlight ? (this.annotationsEnabled ? 5 : 4) : (this.annotationsEnabled ? 2 : 1)) + gap * (canHighlight ? 3 : 1);
+        const count = Number(this.selectionToolbarActions.copy) + Number(this.annotationsEnabled && this.selectionToolbarActions.annotation) + (canHighlight ? 3 : 0);
+        const size = getSelectionToolbarSize(count, buttonSize, spacing);
+        const actionWidth = size.width;
         const left = Math.max(edge, Math.min(
             viewport.left + viewport.width / 2 - actionWidth / 2,
             window.innerWidth - actionWidth - edge,
         ));
-        const preferredTop = viewport.top - buttonSize - gap;
+        const preferredTop = viewport.top - size.height - gap;
         const fallbackTop = viewport.top + viewport.height + gap;
         const top = preferredTop >= edge ? preferredTop : fallbackTop;
         return { left, top: Math.max(edge, top) };
@@ -509,7 +527,7 @@ export class ChatGPTPageAnnotationController {
 
     private async saveHighlight(color: HighlightColor): Promise<void> {
         if (this.highlightSaving) return;
-        const frame = this.selectionCoordinator.refreshNow() ?? (this.toolbarActionActive ? this.lastFrame : null);
+        const frame = this.resolveActionFrame();
         const context = this.markdownResolver.materialize(frame);
         const target = context ? this.resolveTarget(context.evidence) : null;
         if (!context || !target || !context.root.isConnected
@@ -520,8 +538,9 @@ export class ChatGPTPageAnnotationController {
             const itemId = this.itemIdForEvidence(context.evidence);
             const selection = createSelectionHighlightRecord({ id, itemId, range: context.range, root: context.root,
                 skip: element => this.adapter.isHighlightExcludedElement?.(element) ?? false,
+                renderSelection: root => { const result = copyMarkdownFromElement(this.adapter, root); return result.ok ? result.markdown : null; },
                 legacyRecord: () => {
-                    const snapshot = this.resolveActionSnapshot();
+                    const snapshot = this.markdownResolver.resolve(frame);
                     return snapshot && this.isSnapshotCurrent(snapshot) ? createPageCommentRecord({ id, itemId, comment: '', range: snapshot.range, root: snapshot.root, sourceMarkdown: snapshot.canonicalMarkdown }) : null;
                 } });
             if (!selection) { showToast({ text: this.getLabel('highlightSelectionUnavailable', 'Could not safely save this highlight. Adjust the selection and try again.'), tone: 'error' }); return; }
@@ -532,28 +551,15 @@ export class ChatGPTPageAnnotationController {
     }
 
     private resolveActionSnapshot(): PageMarkdownSelectionSnapshot | null {
-        if (this.toolbarActionActive && this.actionSnapshot && this.isSnapshotCurrent(this.actionSnapshot)) {
-            return this.actionSnapshot;
-        }
-        const frame = this.selectionCoordinator.refreshNow();
-        if (!frame) {
-            if (this.toolbarActionActive && this.lastSelection?.root.isConnected && this.isSnapshotCurrent(this.lastSelection)) {
-                return this.lastSelection;
-            }
-            return null;
-        }
-        this.lastFrame = frame;
-        const key = selectionKey(frame);
-        if (this.lastSelection
-            && this.lastKey === key
-            && this.lastSelection.root.isConnected
-            && this.isSnapshotCurrent(this.lastSelection)) {
-            return this.lastSelection;
-        }
-        const snapshot = this.markdownResolver.resolve(frame);
-        this.lastSelection = snapshot;
-        this.lastKey = key;
-        return snapshot;
+        return this.markdownResolver.resolve(this.resolveActionFrame());
+    }
+
+    private resolveActionFrame(): ChatGPTPageSelectionFrame | null {
+        if (!this.actionPointerTarget) return this.selectionCoordinator.refreshNow();
+        // A toolbar click can collapse or replace the native selection.
+        // Copy, comment and highlight all act on the selection at pointerdown.
+        const frame = this.actionFrame;
+        return frame && this.selectionCoordinator.isFrameContentCurrent(frame) ? frame : null;
     }
 
     private isSnapshotCurrent(snapshot: PageMarkdownSelectionSnapshot): boolean {
@@ -725,6 +731,7 @@ export class ChatGPTPageAnnotationController {
         const records = this.annotationsEnabled ? this.store.listForConversation('position') : [];
         this.syncAnnotations(records);
         this.syncChip(records);
+        this.syncAnnotationPanel();
     }
 
     private syncAnnotations(records = this.store.listForConversation('position')): void {
@@ -747,7 +754,7 @@ export class ChatGPTPageAnnotationController {
         }
         const entriesByAssistant = new Map<string, HTMLElement>();
         for (const entry of this.materialization?.read().entries ?? []) {
-            if (entry.target.assistantMessageId && entry.messageElement) {
+            if (entry.target.documentKey === this.lastDocumentKey && entry.target.assistantMessageId && entry.messageElement) {
                 entriesByAssistant.set(entry.target.assistantMessageId, entry.messageElement);
             }
         }
@@ -770,8 +777,8 @@ export class ChatGPTPageAnnotationController {
                 const messageId = record.target?.assistantMessageId;
                 if (!messageId || !entriesByAssistant.has(messageId)) { this.anchorCache.delete(record.id); continue; }
                 const cached = this.anchorCache.get(record.id);
-                const currentRoot = this.resolveAnnotationRoot(record, entriesByAssistant);
-                if (cached && (cached.root !== currentRoot || !cached.range || !cached.root.contains(cached.range.commonAncestorContainer)
+                const message = entriesByAssistant.get(messageId)!;
+                if (cached && (!message.contains(cached.root) || !cached.range || !cached.root.contains(cached.range.commonAncestorContainer)
                     || cached.ranges?.some(range => !cached.root.contains(range.startContainer) || !cached.root.contains(range.endContainer))
                     || cached.units?.some(unit => !cached.root.contains(unit.element)))) this.anchorCache.delete(record.id);
             }
@@ -902,24 +909,56 @@ export class ChatGPTPageAnnotationController {
                 layout,
             };
         }
-        const root = this.resolveAnnotationRoot(record, entriesByAssistant);
-        if (!root) {
+        let anchored: { root: HTMLElement; layout: ReaderCommentResolvedAnchor } | null = null;
+        if (record.id.startsWith('highlight:')) {
+            anchored = this.resolveMountedHighlight(record, entriesByAssistant.get(record.target?.assistantMessageId ?? ''));
+        } else {
+            const root = this.resolveAnnotationRoot(record, entriesByAssistant);
+            if (root) anchored = {
+                root,
+                layout: resolveReaderCommentAnchor(root, record, element => this.adapter.isHighlightExcludedElement?.(element) ?? false),
+            };
+        }
+        if (!anchored) {
             this.anchorCache.delete(record.id);
             this.markAnchorState(record, 'unanchored');
             return null;
         }
-        const resolved = resolveReaderCommentAnchor(root, record, element => this.adapter.isHighlightExcludedElement?.(element) ?? false);
+        const { root, layout } = anchored;
         this.anchorCache.set(record.id, {
             root,
-            range: resolved.range,
-            ranges: resolved.ranges,
-            units: resolved.units,
-            layout: resolved.unionRect ? resolved : null,
+            range: layout.range,
+            ranges: layout.ranges,
+            units: layout.units,
+            layout: layout.unionRect ? layout : null,
             layoutEpoch: this.markerLayoutEpoch,
             revision: record.revision,
             updatedAt: record.updatedAt,
         });
-        return { root, layout: resolved };
+        return anchored;
+    }
+
+    private resolveMountedHighlight(
+        record: ReaderCommentRecord,
+        message: HTMLElement | null | undefined,
+    ): { root: HTMLElement; layout: ReaderCommentResolvedAnchor } | null {
+        if (!message?.isConnected) return null;
+        const roots = listMessageContentRoots(this.adapter, message);
+        const selector = this.adapter.getMessageContentSelector();
+        const owner = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(selector);
+        let match: { root: HTMLElement; layout: ReaderCommentResolvedAnchor } | null = null;
+        for (const root of roots) {
+            const layout = resolveReaderCommentAnchor(root, record, element => this.adapter.isHighlightExcludedElement?.(element) ?? false);
+            if (!layout.range && !layout.units.length) continue;
+            const ranges = layout.ranges ?? (layout.range ? [layout.range] : []);
+            // Selection capture uses the closest content root. The enclosing
+            // root of a nested match is not a second independent candidate.
+            if (ranges.some(range => owner(range.startContainer) !== root || owner(range.endContainer) !== root)
+                || layout.units.some(unit => owner(unit.element) !== root)) continue;
+            if (match) return null;
+            match = { root, layout };
+        }
+        return match;
     }
 
     private resolveAnnotationRoot(
@@ -940,8 +979,9 @@ export class ChatGPTPageAnnotationController {
     }
 
     private findMessageElement(assistantMessageId: string): HTMLElement | null {
-        const entry = this.materialization!.read().entries.find((candidate) => (
-            candidate.target.assistantMessageId === assistantMessageId
+        const entry = this.materialization?.read().entries.find((candidate) => (
+            candidate.target.documentKey === this.lastDocumentKey
+            && candidate.target.assistantMessageId === assistantMessageId
         ));
         return entry?.messageElement
             ?? (entry?.anchorElement instanceof HTMLElement ? entry.anchorElement.closest<HTMLElement>(this.adapter.getMessageSelector()) : null);
@@ -1066,6 +1106,89 @@ export class ChatGPTPageAnnotationController {
 
     // ---------- manager ----------
 
+    toggleAnnotationPanel(): void {
+        if (!this.initialized) return;
+        this.syncAnnotationPanel(); this.ensureAnnotationPanel().toggle();
+    }
+
+    private openManager(): void {
+        this.openLegacyManager();
+    }
+
+    private async locateHighlight(highlight: HighlightRecord, documentKey: string | null): Promise<void> {
+        if (!this.navigation || !documentKey) throw new Error('Source unavailable');
+        const record = highlightAnchor(highlight);
+        const result = await this.navigation.navigate({
+            documentKey,
+            position: 0,
+            assistantMessageId: highlight.target.assistantMessageId,
+            source: 'highlight',
+        }, {
+            timeoutMs: 15000,
+            resolvePassage: message => {
+                const anchor = this.resolveMountedHighlight(record, message);
+                const first = anchor?.layout.rects.reduce<ReaderCommentRect | null>(
+                    (leading, rect) => !leading || rect.top < leading.top ? rect : leading, null,
+                );
+                if (!anchor || !first) return null;
+                const bounds = anchor.root.getBoundingClientRect();
+                return {
+                    root: anchor.root,
+                    rect: new DOMRect(bounds.left + first.left, bounds.top + first.top, first.width, first.height),
+                };
+            },
+        });
+        if (!result.ok && result.reason !== 'cancelled' && result.reason !== 'stale-target') {
+            throw new Error('Source unavailable');
+        }
+    }
+
+    private ensureAnnotationPanel(): AnnotationPanel {
+        if (this.annotationPanel) return this.annotationPanel;
+        this.annotationPanel = new AnnotationPanel({
+            act: async (action, id, key) => {
+                if (!this.initialized || key !== this.lastDocumentKey) throw new Error('Conversation changed');
+                const highlight = id.startsWith('highlight:') ? this.highlights.list().find(h => `highlight:${h.id}` === id) : null;
+                const note = highlight ? null : this.store.listForConversation().find(r => r.id === id);
+                if (!highlight && !note) throw new Error('Mark unavailable');
+                if (action === 'delete') {
+                    if (highlight) await this.highlights.remove(highlight); else await this.store.remove(note!);
+                } else if (highlight) await this.locateHighlight(highlight, key);
+                else if (action === 'edit' && note) await this.locateAndEdit(note);
+                else {
+                    const record = note!;
+                    if (this.navigation && record.target?.assistantMessageId) {
+                        const result = await this.navigation.navigate({ position: 0, roundId: record.target.roundId ?? null, userMessageId: record.target.userMessageId ?? null, assistantMessageId: record.target.assistantMessageId, source: 'reader' }, { timeoutMs: 15000, align: 'start' });
+                        if (!result.ok) throw new Error('Source unavailable');
+                    }
+                    if (!this.initialized || key !== this.lastDocumentKey) return;
+                    const root = this.resolveAnnotationRoot(record);
+                    const resolved = root ? resolveReaderCommentAnchor(root, record, element => this.adapter.isHighlightExcludedElement?.(element) ?? false) : null;
+                    if (!root || !resolved?.unionRect) throw new Error('Source unavailable');
+                    this.revealSourceRect(root, resolved.unionRect);
+                }
+            },
+            recolor: async (id, color, key) => {
+                if (!this.initialized || key !== this.lastDocumentKey) throw new Error('Conversation changed');
+                const record = this.highlights.list().find(h => `highlight:${h.id}` === id);
+                if (!record) throw new Error('Highlight unavailable');
+                await this.highlights.updateColor(record, color);
+            },
+            retry: async () => { await Promise.all([this.store.reload(), this.highlights.reload()]); this.syncAnnotationPanel(); },
+            dockWidthChanged: width => this.sidePanelLayout.setWidth(width),
+            changed: (open, count) => this.options.onPanelChanged?.(open, count),
+        }, undefined, this.options.loadAnnotationPanelRenderer);
+        this.annotationPanel.setAppearance(this.appearance);
+        return this.annotationPanel;
+    }
+
+    private syncAnnotationPanel(): void {
+        const highlights: AnnotationPanelItem[] = this.highlights.list().map(h => ({ id: `highlight:${h.id}`, kind: h.color, quote: h.quoteText, sourceMarkdown: h.sourceMarkdown, comment: '', position: this.turnMeta.get(h.target.assistantMessageId)?.position ?? 0, updatedAt: h.updatedAt }));
+        const items = highlights.sort((a,b) => a.position - b.position || a.updatedAt - b.updatedAt || a.id.localeCompare(b.id));
+        this.annotationPanel?.update({ documentKey: this.lastDocumentKey, items, loading: this.highlights.isLoading(), failed: this.highlights.hasLoadFailure() });
+        this.options.onPanelChanged?.(this.annotationPanel?.isOpen() ?? false, items.length);
+    }
+
     private ensureManagerSession(): OverlaySession {
         if (this.managerSession) return this.managerSession;
         this.managerSession = new OverlaySession({
@@ -1081,7 +1204,7 @@ export class ChatGPTPageAnnotationController {
         return this.managerSession;
     }
 
-    private openManager(): void {
+    private openLegacyManager(): void {
         const session = this.ensureManagerSession();
         this.manager.open({
             shadow: session.shadow,
@@ -1123,6 +1246,7 @@ export class ChatGPTPageAnnotationController {
     }
 
     private async locateAndEdit(record: ReaderCommentRecord): Promise<void> {
+        const documentKey = this.lastDocumentKey;
         if (this.navigation && record.target?.assistantMessageId) {
             const result = await this.navigation.navigate({
                 // Stored ordinals are display hints; history can prepend.
@@ -1137,6 +1261,7 @@ export class ChatGPTPageAnnotationController {
                 return;
             }
         }
+        if (!this.initialized || documentKey !== this.lastDocumentKey) return;
         const root = this.resolveAnnotationRoot(record);
         const resolved = root ? resolveReaderCommentAnchor(root, record) : null;
         if (!root || !resolved?.unionRect) {
@@ -1174,7 +1299,7 @@ export class ChatGPTPageAnnotationController {
                 this.markerLayoutEpoch += 1;
                 this.syncAnnotationSurface();
             }
-            if (this.mode === 'actions' && this.lastSelection && !this.lastSelection.root.isConnected) {
+            if (this.mode === 'actions' && this.lastFrame && !this.lastFrame.location.root.isConnected) {
                 this.closeToolbar();
             }
         });
@@ -1217,6 +1342,7 @@ export class ChatGPTPageAnnotationController {
         }
         this.highlights.bind(state.document?.conversationId ? annotationDocument ?? null : null);
         await this.store.bindDocument(annotationDocument ?? null);
+        if (this.lastDocumentKey !== nextKey) return;
         this.syncAnnotationSurface();
     }
 
@@ -1239,6 +1365,8 @@ export class ChatGPTPageAnnotationController {
 
     private readonly handlePointerDown = (event: PointerEvent): void => {
         const path = event.composedPath();
+        this.panelPointerActive = path.some(node => node instanceof HTMLElement && node.dataset.aimdRole === 'annotation-panel');
+        if (this.panelPointerActive) return;
         const overlayHost = this.overlay?.getHost();
         if (overlayHost && path.includes(overlayHost)) return;
         if (event.button !== 0) return;
@@ -1249,6 +1377,12 @@ export class ChatGPTPageAnnotationController {
     };
 
     private readonly handlePointerCancel = (event: PointerEvent): void => {
+        if (this.actionPointerTarget) {
+            this.clearToolbarAction();
+            this.handleSelectionFrame(this.selectionCoordinator.refreshNow());
+            return;
+        }
+        if (this.panelPointerActive) { this.panelPointerActive = false; this.pointerSelectionActive = false; return; }
         const wasSelecting = this.pointerSelectionActive;
         this.pointerSelectionActive = false;
         if (!wasSelecting || this.mode === 'editing') return;

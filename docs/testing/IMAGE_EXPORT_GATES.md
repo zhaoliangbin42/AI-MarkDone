@@ -2,9 +2,19 @@
 
 This document is the executable acceptance contract for message PNG and formula asset export. It supplements `CURRENT_TEST_GATES.md`; it does not replace the repository-wide build, smoke, acceptance, or release gates.
 
+## Short-image reference font (2026-12-08)
+
+The checked-in short PNGs use Apple's PingFang SC document face. A newer macOS UI face has the same family name and wider CJK advances. The older renderer and lockfile-pinned Chromium and Firefox reproduced that drift. The harness uses the document face for its CJK fixture characters inside the temporary message renderer, while production rendering keeps its existing fonts and brand colors.
+
+Prepare the offline fixture once with Python `fontTools` and a locally obtained Apple `PingFang.ttc` document collection. Extract `AssetData/PingFang.ttc` from the Apple asset, then run `python3 scripts/prepare-image-export-reference-font.py /path/to/PingFang.ttc`. The helper verifies the source hash and writes an ignored `output/image-export/reference-cjk.otf` with a checksum sidecar. `AIMD_PNG_REFERENCE_CJK_FONT` can point to a different prepared cache with its matching sidecar. Keep the licensed font local. [Apple document-font asset](https://updates.cdn-apple.com/2025/mobileassets/072-04650/9FABB3FE-D4A6-4563-8CCE-20B5E692A0C9/com_apple_MobileAsset_Font8/3e99191bcfad76a1b28ab8410e037db50a26d721.zip)
+
+Run `npm run benchmark:image-export:60k` with that cache. The benchmark does not download fonts and stops with setup guidance if the cache is missing or invalid. The original PNGs, 0.5% pixel threshold and 8-value channel tolerance remain the comparison inputs.
+
+On the 2026-12-08 replay, the original short references differed by 1,385 of 502,560 pixels in Chromium (0.276%) and 1,191 of 522,240 in Firefox (0.228%). Both engines also produced one decodable 1× long image with zero remote requests. Dimensions were 480 × 60,114 and 480 × 64,523 respectively.
+
 ## Current Status (2026-07-19)
 
-The production message path uses the proven content-side `message-card-v1` renderer and restores one-long-PNG output with conservative Canvas scaling. The trusted-TeX formula path still uses the extension renderer. Streaming encoder and built-renderer fixtures remain useful lower-level experiments, but they are not the production message-delivery architecture. This document remains the target gate, not a claim that every row is green.
+Production message PNG uses the content-side `message-card-v1` renderer with conservative Canvas scaling. Authoritative TeX assets use the extension renderer. The image export benchmark builds an isolated temporary renderer with the experimental streaming message PNG capability and worker. Chrome and Firefox extension packages contain the formula capability only.
 
 - **Green evidence:** Chromium/Firefox short fixtures are pixel-identical to their checked-in new-renderer goldens. Three canonical 60k runs produced one decodable 1x PNG per engine with no remote request or final full-height Canvas: Chromium rendered 480×60,114px in 6.27/6.17/6.11s (6.17s median), while Firefox rendered 480×64,523px in 17.59/17.51/17.61s (17.59s median). The validator used at most a 480×256 Canvas. A 67,061px fixture produces the mathematically minimum two 1x parts (65,512 + 1,549px). Real Chromium/Firefox formula PNG jobs covering CJK underbrace, mhchem and NewCM output are decodable, and focused protocol/planner/encoder/host/delivery tests are green.
 - **Non-blocking performance evidence:** three-run short-image medians are 275.1/127.8ms cold/warm on Chromium and 3,025/3,000ms on Firefox. Chromium clears the warm target and the 60k file-time target is green on both engines; Firefox does not clear the former 20% short-warm target. Reported 60k band-raster wall-time peaks are about 615ms on Chromium and 2,090ms on Firefox; this includes asynchronous SVG-image decode and is not a browser Long Task measurement. These timing thresholds are diagnostic targets, not release blockers: correctness, decodability, bounded memory, cancellation, and deterministic hard-limit fallback are the required stability gates. All message jobs use the existing safe 8M-pixel band ceiling directly; a second 2M preference threshold was rejected because a real Firefox 800px/3x fixture repeated the fixed foreignObject setup 14 times and took 29.32s, versus 4 bands and 9.18s at the same output dimensions and pixels. Message output must still never be lowered below 1x merely to force success.
@@ -25,7 +35,7 @@ The production message path uses the proven content-side `message-card-v1` rende
 Run the affected files from this set during development:
 
 - semantic document/profile: `messageExportDocument`, `messageCardProfile`, selection ordering, empty/duplicate indices
-- protocol/client/lifecycle: `exportRenderHostProtocol`, `exportRenderHostClient`, transferable chunk order, FIFO, queued/active cancellation, 120-second teardown, one reconnect retry
+- protocol/client/lifecycle: `exportRenderHostProtocol`, `exportRenderHostClient`, transferable chunk order, FIFO, queued/active cancellation, 120-second teardown, one reconnect retry. An iframe `load` without a ready reply must send no job payload and reconnect after the startup deadline. A cancelled connection must release its iframe so the next job can connect, even for the same formula.
 - output planning: `messagePngOutputPlan`, `messagePngFilenames`, `messageBandPlanner`
 - encoder/ZIP: `streamingPngEncoder`, PNG signature/IHDR/IDAT/CRC/IEND, exact RGBA decode, cancel, gap/overlap rejection, `zipBlobs`
 - host capability: `messagePngCapability`, one-live-canvas behavior, band dimensions, image placeholder and formula/overflow policy
@@ -143,7 +153,10 @@ The canonical 60k command uses `--long-repeat=171`, which keeps the engine-speci
 - The first message PNG action may load its content feature chunk but must not create `export-renderer.html`; the first authoritative formula asset action may create the iframe, whose capability chunks resolve only from extension origin.
 - Message export must not load the formula MathJax capability; formula export must not load Markdown/highlight capability.
 - Copy PNG and Save Messages PNG must share `ExportDocumentV1`, `message-card-v1`, and `renderPngBlob()` across Chrome MV3 and Firefox MV2 (minimum 128).
+- After rasterization, check the widest segment and sum the actual canvas heights before stitching. Oversized results use one scale and shared rounded segment boundaries. Results within the dimension and pixel-area limits keep their original dimensions and draw positions.
 - Formula host jobs remain FIFO and cancellable; connection cache and 120-second idle teardown apply only to the formula renderer path.
+- The production renderer rejects the benchmark-only message PNG job. Entry format checks verify that both release targets omit its capability chunk and static encoder worker.
+- The content host transfers the private port to the extension origin and waits up to three seconds for a versioned ready reply before sending job data. A replaced, stalled, or removed iframe must be eligible for the existing one reconnect retry. A timeout after a render starts cancels that render.
 - Manifests add no `offscreen`, `downloads`, `debugger`, or new host permission.
 
 ## 7. Final Closeout

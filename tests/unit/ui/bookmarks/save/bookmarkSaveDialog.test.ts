@@ -141,7 +141,7 @@ describe('BookmarkSaveDialog', () => {
     it('rejects the current folder, a source subtree and excessive depth through the picker', async () => {
         await setLocale('en');
         const { bookmarksClient } = await import('@/drivers/shared/clients/bookmarksClient');
-        const paths = ['Work', 'Work/Research', 'Work/Research/Deep', 'Other', 'Other/A', 'Other/A/B'];
+        const paths = ['Work', 'Work/Research', 'Work/Research/Deep', 'Other', 'Other/Research', 'Other/A', 'Other/A/B'];
         vi.mocked(bookmarksClient.foldersList).mockResolvedValueOnce({ ok: true, data: {
             folderPaths: paths, folders: paths.map(path => ({ path, name: path.split('/').pop()!, depth: path.split('/').length })),
         } } as any);
@@ -152,8 +152,13 @@ describe('BookmarkSaveDialog', () => {
         const root = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
         const disabled = (path: string) => root.querySelector<HTMLButtonElement>(`.picker-main[data-path="${path}"]`)!.disabled;
         expect(disabled('Work')).toBe(true);
+        expect(root.querySelector('.library-folder-picker__summary')).toBeNull();
+        expect(root.querySelector('.picker-main[data-path="Work"]')?.getAttribute('aria-current')).toBe('location');
+        expect(root.querySelector('[data-action="bookmark-save-submit"]')?.textContent?.trim()).toBe('Move');
         expect(disabled('Work/Research')).toBe(true);
         root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-toggle-folder"][data-path="Other"]')?.click();
+        expect(root.querySelector('.picker-main[data-path="Work/Research"] .folder-context')?.textContent).toBe('Work');
+        expect(root.querySelector('.picker-main[data-path="Other/Research"] .folder-context')?.textContent).toBe('Other');
         root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-toggle-folder"][data-path="Other/A"]')?.click();
         expect(disabled('Other/A/B')).toBe(true);
         root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-select-folder"][data-path="/"]')!.click();

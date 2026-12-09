@@ -35,11 +35,11 @@ Refresh ChatGPT after installation. Chrome and Firefox are supported.
 
 | Feature | What you can do |
 | --- | --- |
-| [Message directory](https://zhaoliangbin42.github.io/ai-markdone/en/manual/message-navigation/) | Find replies by question, preview them on hover and move between messages. |
+| [Message directory](https://zhaoliangbin42.github.io/ai-markdone/en/manual/message-navigation/) | Find replies by question, preview and act on messages, or search questions and replies already obtained in the current conversation. |
 | [Reader](https://zhaoliangbin42.github.io/ai-markdone/en/manual/reader/) | Read long answers, tables, code and formulas, jump by heading, or use a separate tab. |
 | [Markdown copy](https://zhaoliangbin42.github.io/ai-markdone/en/manual/partial-copy/) | Copy a reply or selection with its Markdown structure; partial code selections keep just the selected text. |
 | [Formula tools](https://zhaoliangbin42.github.io/ai-markdone/en/manual/formulas/) | Click to copy LaTeX, preview formulas while typing, save PNG/SVG images or copy MathML. |
-| [Annotations and highlights](https://zhaoliangbin42.github.io/ai-markdone/en/manual/annotations/) | Write beside the original passage, mark important text and turn your notes into a follow-up question. |
+| [Annotations and highlights](https://zhaoliangbin42.github.io/ai-markdone/en/manual/annotations/) | Annotate passages and view or locate current-conversation highlights in the Sticky panel. |
 | [Bookmarks and Library](https://zhaoliangbin42.github.io/ai-markdone/en/manual/bookmarks/) | Keep conversation links or questions and replies; organize them with folders, search and batch actions. |
 | [Message exports](https://zhaoliangbin42.github.io/ai-markdone/en/manual/export/) | Save selected replies as Markdown, PDF, PNG or an offline Markdown ZIP with image attachments. |
 | [Prompts and settings](https://zhaoliangbin42.github.io/ai-markdone/en/manual/settings/) | Reuse prompts and adjust input behavior, controls, fonts, themes and accents; back up Library manually. |
@@ -59,7 +59,7 @@ Feature overview inside the extension lists all entry points and shortcuts. The 
 2. **Mark what matters:** select a passage to annotate or highlight it; click a formula to copy LaTeX. Insert notes into the input box, review them, then send the follow-up yourself.
 3. **Organize and adjust:** open Library and Settings from the lower-right AI-MarkDone icon or the browser extension icon. New installations show the directory by default; existing settings are preserved.
 
-Selected Markdown: use `Cmd/Ctrl + Shift + C` on the ChatGPT page, or `Cmd/Ctrl + C` inside Reader. When Enter-to-newline is enabled in Input enhancement, Enter inserts a new line and `Cmd/Ctrl + Enter` sends.
+To copy a selection as Markdown on ChatGPT or in Reader, use the selection toolbar or press `Cmd/Ctrl + Shift + C` by default. To change the shortcut, open Settings → Buttons & shortcuts → Keyboard shortcuts. When Enter-to-newline is enabled in Input enhancement, Enter inserts a new line and `Cmd/Ctrl + Enter` sends.
 
 ## FAQ
 
@@ -95,14 +95,14 @@ The directory adds replies as the website loads them; unavailable history may no
 
 ## Changelog
 
-### 6.3.0
+### 6.5.0
 
-Version 6.3.0 release notes are being prepared; release downloads and store availability follow separately.
+Version 6.5.0 is being prepared. Store availability may vary.
 
-- Choose from six Reader themes, jump by number and preview all pages.
-- Preview AI replies in the directory and choose link, formula and image export options.
-- Insert and optionally delete annotations from a movable, resizable input-side window.
-- Save new annotations to the local Library in verified conversations, with improvements to timestamps and default settings.
+- Browse the latest 20 turns directly and group older turns by date. Switch to Expanded in Settings to browse each turn.
+- Choose whether to ask ChatGPT to load more history on open and whether to show the manual directory refresh button.
+- Preview and edit PDFs before printing. Adjust the content, formulas, images, theme, paper size and margins.
+- Fix PDF formulas showing up as LaTeX source and improve directory jumps, text selection and large Library searches.
 
 [Release notes](./RELEASE_NOTES.md) · [Full changelog](./CHANGELOG.md)
 
@@ -123,7 +123,7 @@ Build output: `dist-chrome/` and `dist-firefox/`. Read [AGENTS.md](./AGENTS.md) 
 
 Chrome: open `chrome://extensions/`, enable Developer mode, choose Load unpacked and select `dist-chrome/`. You can also extract an available Chrome package from [Releases][releases] and load it manually.
 
-Firefox: open `about:debugging#/runtime/this-firefox` and temporarily load `dist-firefox/manifest.json`. [Temporary add-ons are removed on restart](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/); use the store version for everyday installation.
+Firefox: open `about:debugging#/runtime/this-firefox` and temporarily load `dist-firefox/manifest.json`. The Firefox ZIP is an unsigned development build; [temporary add-ons are removed on restart](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/). Use Firefox Add-ons for regular installation.
 
 </details>
 

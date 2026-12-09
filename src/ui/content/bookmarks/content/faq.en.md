@@ -10,6 +10,8 @@ The full workspace is available on ChatGPT, including the in-page Reader and sep
 - Feature overview: below the Settings categories, find features, instructions, and shortcuts
 - Copy, bookmark, Reader, and export: expand the toolbar below a reply
 - Annotate and highlight: select text, then choose Annotate or a color
+- Sticky highlights: open the page controls at the lower right and choose the highlighter icon
+- Conversation search: open the page controls at the lower right and choose Search
 - Formula copy: click a formula
 - Message navigation: use the previous/next buttons at the lower right of the page
 - Backup: Settings → Data & backup
@@ -40,6 +42,14 @@ Highlights save in the current browser profile. For ChatGPT conversations with a
 
 Browse annotations and highlights by conversation in Library, or open their source pages.
 
+## How is Sticky different from the Reader excerpt tray?
+
+Sticky shows saved highlights from the current conversation. Filter, locate, recolor or delete them in a floating or right-docked panel; narrow windows temporarily use floating mode. The Reader excerpt tray holds temporary passages and clears on refresh.
+
+## What can conversation search find?
+
+Search covers questions and replies already obtained in the current conversation and shows separate results for matches. Open a result to locate its passage when the position can be verified; otherwise, a notice appears instead of guessing. Unavailable history may not appear. The default search shortcut is Cmd/Ctrl + Shift + F; change or disable it under Settings → Buttons & shortcuts. Adjust directory preview text size under Settings → Reading & messages.
+
 ## What happens to unfinished annotations?
 
 Typing does not save automatically. Clicking outside lets you keep reading while the annotation window and its text stay open. Choose Save to submit the annotation. Closing, pressing Escape, discarding edits or refreshing the page discards unsaved changes.
@@ -50,7 +60,7 @@ If saving fails, the window retains your text for retry.
 
 Select text on ChatGPT or in Reader and choose Copy Markdown. Text, formulas, code, and lists keep their Markdown formatting. Selected formulas copy in full; partial code selections copy only the selected text.
 
-ChatGPT’s default shortcut is Cmd/Ctrl + Shift + C; existing custom combinations take priority. Change or disable it under Settings → Buttons & shortcuts → Keyboard shortcuts. Reader also uses the effective combination shown there.
+The default selection shortcut on ChatGPT and in Reader is Cmd/Ctrl + Shift + C. View, change, or disable the configured shortcut under Settings → Buttons & shortcuts → Keyboard shortcuts.
 
 ## Can I customize keyboard shortcuts?
 
@@ -76,13 +86,13 @@ With Save only bookmark excerpts enabled, questions and replies longer than 500 
 
 ## How do I manage many bookmarks?
 
-Choose a folder on the left, or search. Lists show 20 items per page. Use the row buttons to rename, move or delete a bookmark; use the folder menu for folder actions. Filters, sorting, import, export and selection controls sit beside the Library heading.
+Choose a folder on the left, or search. Lists show 20 items per page. Use the row buttons to rename, move or delete a bookmark, and the folder menu for folder actions. Find bookmark import and export under More.
 
 “Select this page” selects the current page. “Select all bookmarks” and “Invert bookmarks” apply across all results matching the current filters. Paging preserves selection; changing the folder, type or search clears it. A single folder must be empty before deletion. Bulk folder deletion includes its bookmarks and subfolders, with counts shown before confirmation.
 
 ## How do I export messages?
 
-Open Export below a reply or in a directory preview, select messages, and choose a format. Markdown remains editable. PDF opens the browser’s print dialog, where you can choose Save as PDF. PNG saves one long image. During image generation, you can view progress or cancel.
+Open Export below a reply or in a directory preview, select messages, and choose a format. For PDF, open the browser print dialog directly or choose Preview & edit to change the content, theme, paper size and margins before printing. Markdown remains editable. PNG saves one long image, with progress and cancellation during generation.
 
 Choose an offline Markdown ZIP to keep supported diagrams or cards with image attachments. PDF and PNG can use static images or text placeholders. Unavailable images retain readable descriptions; offline files do not preserve interactive controls.
 
@@ -104,7 +114,7 @@ Manage cloud files or test the connection under Data & backup. Trashing a Drive 
 
 Use the page’s lower-right previous/next buttons. Left and right arrow keys also navigate when you are not typing, if enabled.
 
-The directory and AI replies in its preview are on by default; explicitly saved preferences are preserved. Under Settings → Reading & messages, turn it on or off, choose compact previews or an expanded list, and adjust summaries, preview length, and right spacing. Regular messages join the directory as they load; unloaded history may be missing. Official navigation visibility is in the same category; navigation shortcuts are under Buttons & shortcuts, and jump distance is under Advanced.
+Choose Grouped or Expanded under Settings → Reading & messages. Grouped keeps the latest 20 turns directly accessible and groups older ones by date. The automatic history-loading setting asks ChatGPT to load more when you open a conversation, which may reload the page once. You can also use Refresh message directory and show or hide it under Buttons & shortcuts. Unloaded history may be missing.
 
 ## What does the character count include?
 

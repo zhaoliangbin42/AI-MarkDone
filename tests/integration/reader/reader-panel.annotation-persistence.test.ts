@@ -19,6 +19,7 @@ vi.mock('@/drivers/shared/clients/readerAnnotationsClient', () => ({
     },
 }));
 
+import { readerAnnotationsClient, subscribeReaderAnnotationChanges } from '@/drivers/shared/clients/readerAnnotationsClient';
 import { PageAnnotationStore } from '@/services/reader/pageAnnotationStore';
 import { ReaderPanel } from '@/ui/content/reader/ReaderPanel';
 
@@ -150,7 +151,7 @@ describe('ReaderPanel persistent ChatGPT annotations', () => {
     it('keeps page and Reader annotations in sync through storage notifications', async () => {
         let entries = [annotationEntry()];
         annotationClientMock.list.mockImplementation(async () => ({ ok: true, data: { entries: [...entries] } }));
-        const store = new PageAnnotationStore();
+        const store = new PageAnnotationStore(readerAnnotationsClient, subscribeReaderAnnotationChanges);
         store.setPersistEnabled(true);
         await store.bindDocument(annotationEntry().document);
         const panel = new ReaderPanel();

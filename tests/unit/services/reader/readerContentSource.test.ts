@@ -8,7 +8,7 @@ import {
     readerItemsToChatTurns,
 } from '@/services/reader/readerContentSource';
 import type { ReaderItem } from '@/services/reader/types';
-import { buildPdfPrintPlan } from '@/services/export/saveMessagesPdf';
+import { buildPdfPrintPlanFromDocument } from '@/services/export/saveMessagesPdf';
 import { buildMessageExportDocument } from '@/services/export/messageExportDocument';
 import { renderMessageCardProfile } from '@/services/export/messageCardProfile';
 import {
@@ -338,12 +338,12 @@ describe('readerContentSource', () => {
             platform: 'ChatGPT',
         };
         const t = (key: string, args?: unknown) => args == null ? key : `${key}:${String(args)}`;
-        const pdfPlan = buildPdfPrintPlan(turns, [0], metadata, t);
         const exportDocument = buildMessageExportDocument(turns, [0], {
             title: metadata.title,
             labels: { user: t('pdfUserLabel'), assistant: t('pdfAssistantLabel') },
             formatHeading: (ordinal) => t('pdfMessagePrefix', `${ordinal}`),
         });
+        const pdfPlan = buildPdfPrintPlanFromDocument(exportDocument!, metadata, t);
         const pngProfile = renderMessageCardProfile(exportDocument!, { widthCssPx: 800 });
 
         expect(pdfPlan?.html).toContain('<ul>');

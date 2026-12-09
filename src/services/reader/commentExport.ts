@@ -48,10 +48,6 @@ export function resolvePromptById(settings: ReaderCommentExportSettings, promptI
         ?? null;
 }
 
-export function resolveActiveReaderCommentPrompt(settings: ReaderCommentExportSettings): ReaderCommentPrompt {
-    return resolvePromptById(settings) ?? createDefaultReaderCommentExportSettings().prompts[0]!;
-}
-
 export function resolveReaderCommentExportPrompts(settings: ReaderCommentExportSettings, promptId?: string | null): ReaderCommentExportPrompts {
     const prompt = resolvePromptById(settings, promptId) ?? createDefaultReaderCommentExportSettings().prompts[0]!;
     return {

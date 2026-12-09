@@ -20,7 +20,3 @@ export function loadLatexSnippetCatalog(): Promise<LatexSnippetCatalog> {
         });
     return catalogPromise;
 }
-
-export function __resetLatexSnippetCatalogForTests(): void {
-    catalogPromise = null;
-}

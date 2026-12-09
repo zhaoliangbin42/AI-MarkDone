@@ -1,3 +1,4 @@
+import { isAnnotationPanelState, type AnnotationPanelState } from './annotationPanel';
 import { isMarkLibraryOperation, type MarkLibraryOperation } from './markLibrary';
 import { isHighlightRecord, type HighlightRecord } from './highlights';
 import { isAnnotationDraftIdentity, type AnnotationDraftPayload } from './annotationDrafts';
@@ -252,7 +253,11 @@ export type ReaderSessionAssetsPayload = {
     sourceUrl?: string;
 };
 export type ReaderSessionReleaseAssetsPayload = { version: 1; sessionId: string; leaseId?: string };
-export type ReaderSessionAssetsResultV1 = { version: 1; leaseId: string | null; refs: readonly RichAssetRelayRef[] };
+export type ReaderSessionAssetsResultV1 = {
+    version: 1;
+    leaseId: string | null;
+    refs: readonly (RichAssetRelayRef & Readonly<{ pngFallback?: RichAssetRelayRef }>)[];
+};
 
 export function isReaderSessionRichContentWithinBudget(snapshot: { items: readonly unknown[] }): boolean {
     let blockCount = 0;
@@ -268,6 +273,27 @@ export function isReaderSessionRichContentWithinBudget(snapshot: { items: readon
     }
     return true;
 }
+
+export function isReaderSessionSnapshot(value: unknown): value is ReaderSessionSnapshot {
+    if (typeof value !== 'object' || value === null) return false;
+    const snapshot = value as Record<string, unknown>;
+    return typeof snapshot.sourceUrl === 'string'
+        && (snapshot.theme === 'light' || snapshot.theme === 'dark')
+        && typeof snapshot.startIndex === 'number' && Number.isFinite(snapshot.startIndex)
+        && typeof snapshot.createdAt === 'number' && Number.isFinite(snapshot.createdAt)
+        && typeof snapshot.updatedAt === 'number' && Number.isFinite(snapshot.updatedAt)
+        && (snapshot.annotationDocument === undefined || isReaderAnnotationDocument(snapshot.annotationDocument))
+        && Array.isArray(snapshot.items)
+        && snapshot.items.every((item: unknown) => {
+            if (typeof item !== 'object' || item === null) return false;
+            const message = item as Record<string, unknown>;
+            return typeof message.id === 'string' && typeof message.userPrompt === 'string'
+                && typeof message.content === 'string'
+                && (message.sourceContent === undefined || typeof message.sourceContent === 'string');
+        })
+        && isReaderSessionRichContentWithinBudget({ items: snapshot.items });
+}
+
 export type ReaderSessionDraftPayload = { sessionId: string; text?: string };
 export type ReaderSessionBeforeSendPayload = { sessionId: string };
 export type ReaderSessionSendPayload = { sessionId: string; text: string };
@@ -313,6 +339,8 @@ export type ExtRequest =
     | { v: ProtocolVersion; id: RequestId; type: 'ping' }
     | { v: ProtocolVersion; id: RequestId; type: 'content:ready'; payload: ContentReadyPayload }
     | { v: ProtocolVersion; id: RequestId; type: 'ui:toggle_toolbar' }
+    | { v: ProtocolVersion; id: RequestId; type: 'annotationPanel:get' }
+    | { v: ProtocolVersion; id: RequestId; type: 'annotationPanel:set'; payload: AnnotationPanelState }
     | { v: ProtocolVersion; id: RequestId; type: 'readerSession:create'; payload: ReaderSessionCreatePayload }
     | { v: ProtocolVersion; id: RequestId; type: 'readerSession:get'; payload: ReaderSessionByIdPayload }
     | { v: ProtocolVersion; id: RequestId; type: 'readerSession:refresh'; payload: ReaderSessionByIdPayload }
@@ -447,6 +475,77 @@ function isOptionalNumber(value: unknown): boolean {
     return value === undefined || (typeof value === 'number' && Number.isFinite(value));
 }
 
+const REQUEST_TYPES: ReadonlySet<string> = new Set<ExtRequest['type']>([
+    'ping',
+    'content:ready',
+    'ui:toggle_toolbar',
+    'annotationPanel:get', 'annotationPanel:set',
+    'readerSession:create',
+    'readerSession:get',
+    'readerSession:refresh',
+    'readerSession:draft',
+    'readerSession:beforeSend',
+    'readerSession:send',
+    'readerSession:locate',
+    'readerSession:close',
+    'readerSession:assets',
+    'readerSession:releaseAssets',
+    'markLibrary:get', 'markLibrary:mutate',
+    'highlights:list', 'highlights:create', 'highlights:update', 'highlights:remove',
+    'annotations:list',
+    'annotations:draftRead',
+    'annotations:draftWrite',
+    'annotations:draftRemove',
+    'annotations:create',
+    'annotations:update',
+    'annotations:remove',
+    'annotations:navigate',
+    'annotations:focus',
+    'prompts:list',
+    'prompts:save',
+    'prompts:delete',
+    'prompts:restoreDefaults',
+    'prompts:reorder',
+    'prompts:recordUse',
+    'settings:getAll',
+    'settings:getCategory',
+    'settings:setCategory',
+    'settings:reset',
+    'settings:export', 'settings:previewImport', 'settings:applyImport', 'settings:getRecovery',
+    'bookmarks:list',
+    'bookmarks:positions',
+    'bookmarks:save',
+    'bookmarks:remove',
+    'bookmarks:page:save',
+    'bookmarks:page:remove',
+    'bookmarks:page:status',
+    'bookmarks:bulkRemove',
+    'bookmarks:bulkMove',
+    'bookmarks:export',
+    'bookmarks:exportSelected',
+    'bookmarks:import',
+    'bookmarks:repair',
+    'bookmarks:folders:list',
+    'bookmarks:folders:create',
+    'bookmarks:folders:delete',
+    'bookmarks:folders:rename',
+    'bookmarks:folders:move',
+    'bookmarks:storageUsage',
+    'bookmarks:uiState:get',
+    'bookmarks:uiState:set',
+    'bookmarks:changelogNotice:get',
+    'bookmarks:changelogNotice:ack',
+    'cloudBackup:status',
+    'cloudBackup:diagnostics',
+    'cloudBackup:connect',
+    'cloudBackup:disconnect',
+    'cloudBackup:backupNow',
+    'cloudBackup:listSnapshots',
+    'cloudBackup:previewRestore',
+    'cloudBackup:applyRestore',
+    'cloudBackup:deleteSnapshot',
+]);
+
 export function isExtRequest(value: unknown): value is ExtRequest {
     if (typeof value !== 'object' || value === null) return false;
     const rec = value as Record<string, unknown>;
@@ -455,77 +554,7 @@ export function isExtRequest(value: unknown): value is ExtRequest {
     const type = rec.type;
     if (typeof type !== 'string') return false;
 
-    const allowedTypes = new Set<string>([
-        'ping',
-        'content:ready',
-        'ui:toggle_toolbar',
-        'readerSession:create',
-        'readerSession:get',
-        'readerSession:refresh',
-        'readerSession:draft',
-        'readerSession:beforeSend',
-        'readerSession:send',
-        'readerSession:locate',
-        'readerSession:close',
-        'readerSession:assets',
-        'readerSession:releaseAssets',
-        'markLibrary:get', 'markLibrary:mutate',
-        'highlights:list', 'highlights:create', 'highlights:update', 'highlights:remove',
-        'annotations:list',
-        'annotations:draftRead',
-        'annotations:draftWrite',
-        'annotations:draftRemove',
-        'annotations:create',
-        'annotations:update',
-        'annotations:remove',
-        'annotations:navigate',
-        'annotations:focus',
-        'prompts:list',
-        'prompts:save',
-        'prompts:delete',
-        'prompts:restoreDefaults',
-        'prompts:reorder',
-        'prompts:recordUse',
-        'settings:getAll',
-        'settings:getCategory',
-        'settings:setCategory',
-        'settings:reset',
-        'settings:export', 'settings:previewImport', 'settings:applyImport', 'settings:getRecovery',
-        'bookmarks:list',
-        'bookmarks:positions',
-        'bookmarks:save',
-        'bookmarks:remove',
-        'bookmarks:page:save',
-        'bookmarks:page:remove',
-        'bookmarks:page:status',
-        'bookmarks:bulkRemove',
-        'bookmarks:bulkMove',
-        'bookmarks:export',
-        'bookmarks:exportSelected',
-        'bookmarks:import',
-        'bookmarks:repair',
-        'bookmarks:folders:list',
-        'bookmarks:folders:create',
-        'bookmarks:folders:delete',
-        'bookmarks:folders:rename',
-        'bookmarks:folders:move',
-        'bookmarks:storageUsage',
-        'bookmarks:uiState:get',
-        'bookmarks:uiState:set',
-        'bookmarks:changelogNotice:get',
-        'bookmarks:changelogNotice:ack',
-        'cloudBackup:status',
-        'cloudBackup:diagnostics',
-        'cloudBackup:connect',
-        'cloudBackup:disconnect',
-        'cloudBackup:backupNow',
-        'cloudBackup:listSnapshots',
-        'cloudBackup:previewRestore',
-        'cloudBackup:applyRestore',
-        'cloudBackup:deleteSnapshot',
-    ]);
-
-    if (!allowedTypes.has(type)) return false;
+    if (!REQUEST_TYPES.has(type)) return false;
     if (type === 'cloudBackup:applyRestore') {
         const payload = rec.payload as Record<string, unknown> | undefined;
         return !!payload && payload.provider === 'googleDrive'
@@ -547,23 +576,15 @@ export function isExtRequest(value: unknown): value is ExtRequest {
             && readyPayload.url.trim().length > 0;
     }
 
+    if (type === 'annotationPanel:get') return rec.payload === undefined;
+    if (type === 'annotationPanel:set') return isAnnotationPanelState(rec.payload);
+
     if (type.startsWith('readerSession:')) {
         const payload = rec.payload;
         if (typeof payload !== 'object' || payload === null) return false;
         const sessionPayload = payload as Record<string, unknown>;
         if (type === 'readerSession:create') {
-            const snapshot = sessionPayload.snapshot as Record<string, unknown> | null;
-            return !!snapshot
-                && Array.isArray(snapshot.items)
-                && snapshot.items.every(item => item && typeof item === 'object'
-                    && (item.richBlocks === undefined || isRichBlocksV1(item.richBlocks)))
-                && isReaderSessionRichContentWithinBudget(snapshot as ReaderSessionSnapshot)
-                && typeof snapshot.startIndex === 'number'
-                && typeof snapshot.sourceUrl === 'string'
-                && (snapshot.theme === 'light' || snapshot.theme === 'dark')
-                && typeof snapshot.createdAt === 'number'
-                && typeof snapshot.updatedAt === 'number'
-                && (snapshot.annotationDocument === undefined || isReaderAnnotationDocument(snapshot.annotationDocument));
+            return isReaderSessionSnapshot(sessionPayload.snapshot);
         }
         if (typeof sessionPayload.sessionId !== 'string' || sessionPayload.sessionId.trim().length === 0) return false;
         if (type === 'readerSession:assets') {

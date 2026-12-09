@@ -21,14 +21,6 @@ export function getBookmarkKind(bookmark: Bookmark): BookmarkKind {
     return bookmark.kind === 'page' ? 'page' : 'message';
 }
 
-export function isPageBookmark(bookmark: Bookmark): boolean {
-    return getBookmarkKind(bookmark) === 'page';
-}
-
-export function isMessageBookmark(bookmark: Bookmark): boolean {
-    return getBookmarkKind(bookmark) === 'message';
-}
-
 export interface Folder {
     path: string;
     name: string;

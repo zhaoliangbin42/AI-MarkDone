@@ -80,16 +80,9 @@
 .panel-window--reader .reader-footer__center { justify-self: center; width: max-content; max-width: 100%; padding: var(--aimd-space-1) var(--aimd-space-2); }
 .panel-window--reader .reader-footer__meta { width: max-content; padding: var(--aimd-space-2); }
 .panel-window--reader .reader-footer__meta .hint:empty { display: none; }
-.panel-window--reader .reader-outline-rail__label,
-.panel-window--reader .reader-outline-rail__index { color: var(--_reader-muted); }
-.panel-window--reader .reader-outline-rail__list { background: transparent; border-color: transparent; }
-.panel-window--reader .reader-outline-rail:hover .reader-outline-rail__list,
-.panel-window--reader .reader-outline-rail:focus-within .reader-outline-rail__list { background: var(--_reader-canvas); border-color: var(--_reader-rule); }
 .panel-window--reader .reader-footer__left:not(:has(button)) { background: transparent; box-shadow: none; padding: 0; }
-.panel-window--reader .reader-outline-rail__item::after { background: var(--_reader-rule); }
-.panel-window--reader .reader-outline-rail__item[data-active="1"]::after { background: var(--_reader-accent); }
 .panel-window--reader[data-reading-style="book"] .reader-message--user { background: var(--_reader-surface); padding: var(--aimd-space-4) var(--aimd-space-5); border: 0; border-radius: var(--aimd-radius-lg); }
-.panel-window--reader[data-reading-style="document"] .reader-message--user { background: var(--_reader-surface); padding: var(--aimd-space-4); border: 1px solid var(--_reader-rule); border-radius: var(--aimd-radius-md); }
+.panel-window--reader[data-reading-style="document"] .reader-message--user { background: var(--_reader-surface); padding: var(--aimd-space-4); border: 0; border-radius: var(--aimd-radius-md); }
 .panel-window--reader .reader-text-highlights { mix-blend-mode: var(--_reader-highlight-blend); }
 .reader-settings-style-select {
   width: 100%;
@@ -106,7 +99,7 @@
 @container reader-frame (max-width: 640px) {
   .panel-window--reader .reader-body { padding-inline: var(--aimd-space-4); }
   .panel-window--reader .reader-body-wrap[data-has-outline="1"] .reader-body { padding-right: var(--aimd-space-4); }
-  .panel-window--reader .reader-outline-rail { display: none; }
+
 }
 @container reader-frame (max-width: 480px) {
   .panel-window--reader > .panel-header { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); padding-inline: var(--aimd-space-2); }

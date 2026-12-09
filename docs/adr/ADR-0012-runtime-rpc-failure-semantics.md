@@ -37,4 +37,4 @@ content surface、detached Reader 与 background 之间原本直接把 `runtime.
 
 ## 2026-11-03: Bounded read recovery
 
-Feature clients may explicitly opt into `recoverReadOnWake` for allowlisted snapshot reads (`settings:getAll/getCategory`, `readerSession:get`, `bookmarks:list/positions`). Only `RECEIVER_UNAVAILABLE` with known not-sent delivery gets one delayed retry, sharing the original timeout deadline. The default remains no retry. Mutation, timeout, invalid response and invalidated context are never retried by this option. Settings wake recovery is event-driven and coalesced, not a periodic keepalive or background poller.
+Feature clients may explicitly opt into `recoverReadOnWake` for allowlisted snapshot reads (`settings:getAll/getCategory`, `readerSession:get`, `bookmarks:list/positions/folders:list`). Only `RECEIVER_UNAVAILABLE` with known not-sent delivery gets one delayed retry, sharing the original timeout deadline. The default remains no retry. Mutation, timeout, invalid response and invalidated context are never retried by this option. Settings wake recovery is event-driven and coalesced, not a periodic keepalive or background poller.

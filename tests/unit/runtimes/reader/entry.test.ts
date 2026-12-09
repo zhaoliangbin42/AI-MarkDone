@@ -15,7 +15,12 @@ const panelGetCommentExportContext = vi.fn(() => null);
 const panelShow = vi.fn(async () => undefined);
 const panelReplaceItems = vi.fn(async () => undefined);
 const showConversationNavigationFailure = vi.fn();
-const bookmarkSaveDialogOpen = vi.fn(async () => ({ ok: true, title: 'Saved title', folderPath: 'Saved/Folder' }));
+let bookmarkSubmitError: string | null | undefined;
+const bookmarkSaveDialogOpen = vi.fn(async (params?: Parameters<import('@/ui/content/bookmarks/save/BookmarkSaveDialog').BookmarkSaveDialog['open']>[0]) => {
+    const draft = { title: 'Saved title', folderPath: 'Saved/Folder' };
+    bookmarkSubmitError = await params?.onSave?.(draft);
+    return bookmarkSubmitError ? { ok: false, reason: 'cancel' } : { ok: true, ...draft };
+});
 const bookmarkSaveDialogSetAppearance = vi.fn();
 let settingsSnapshotListener: ((snapshot: { settings: any }) => void) | null = null;
 const settingsClientInit = vi.fn();
@@ -103,6 +108,16 @@ vi.mock('@/ui/content/reader/ReaderPanel', () => ({
 
 vi.mock('@/ui/content/components/conversationNavigationFeedback', () => ({
     showConversationNavigationFailure,
+}));
+
+// These runtime action tests close their document before animation timers can settle.
+vi.mock('@/ui/content/components/motionLifecycle', async importOriginal => ({
+    ...await importOriginal<typeof import('@/ui/content/components/motionLifecycle')>(),
+    setSurfaceMotionOpening: (elements: Array<HTMLElement | null | undefined>) => {
+        for (const element of elements) {
+            if (element) element.dataset.motionState = 'open';
+        }
+    },
 }));
 
 vi.mock('@/ui/content/bookmarks/save/bookmarkSaveDialogSingleton', () => ({
@@ -1576,6 +1591,6 @@ describe('detached reader runtime entry', () => {
         expect(bookmarkSaveDialogOpen).toHaveBeenCalledTimes(1);
         expect(item.meta.bookmarked).toBe(false);
         expect(rerender).not.toHaveBeenCalled();
-        expect(notify).toHaveBeenCalledWith('Invalid bookmarks:save response payload');
+        expect(bookmarkSubmitError).toBe('Invalid bookmarks:save response payload');
     });
 });

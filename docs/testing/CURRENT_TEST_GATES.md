@@ -1,6 +1,73 @@
 # Current Test Gates
 
+### Runtime and build maintenance (2026-12-08)
+
+- Disable and re-enable the ChatGPT platform setting in the same page. Verify listener teardown, fresh content edited while suspended, Directory and toolbar recovery, and terminal disposal with both normal and wrapped History methods. The existing legacy formula runtime remains independently covered.
+- Send missing, mismatched and malformed responses through the browser action and detached Reader entrypoints. An incomplete ping cannot open the toolbar. A bad refresh cannot replace the last accepted Reader snapshot. Check Chrome callback errors and Firefox Promise-only tab creation separately.
+- Check the actual generated Chrome and Firefox manifests and bridge bytes. Validate both lazy module graphs, callable facade exports, absence of benchmark-only artifacts, and the production layer imports with the TypeScript dependency test.
+
+### Reliability regressions (2026-12-08)
+
+- Click a real Directory entry, let the host move its question and reply above the viewport after the initial scroll, and verify the correction lands on the exact assistant message. Keep stale-route, wrong-identity, and user-cancellation checks.
+- Use forward and backward native selections across nested renderers in one reply. Check pointer actions and keyboard copy, and invalidate selection evidence when the text or source revision changes without moving the range endpoints. Verify that a cross-message or editable selection remains host-owned.
+- Paste several titled links into the themed ChatGPT editor through the normal event path. The extension must leave the links alone and still display tooltips on its own controls.
+- Enter PDF export through both direct Save Messages and the Markdown draft. Verify inline, display, and chemistry math, including host print contexts that deny embedded fonts. Cover tables, emphasis, cancellation before the native dialog, and content on the final page of a long export.
+- Exercise `\[...\]` matrix and boxed formulas plus `\(...\)` in prose and GFM tables through both PDF print triggers. Include original dollar-delimited math, escaped literals, link destinations, inline code, fenced code, and indented code. Use the native Chrome and Firefox PDF engines to check what the final pages display.
+
+[Reliability audit and measured results](reports/2026-12-08-reliability-audit.md)
+
 This document defines the **current executable test and verification gates** for day-to-day development. Use this file for what we must run now, not for future-state testing architecture.
+
+For upper-layer performance changes, measure work through normal user entrypoints. The regression tests cover these behaviors.
+
+- Open Reader from the message toolbar and publish an append-only batch. Check the new count and navigation, and preserve the current body node, scroll position, page input draft, and pending render.
+- Block the lazy feature import and close or supersede its pending presentation. Check that Reader, Bookmarks, and Save Messages respect the latest intent. An import can be shared across later opens. Review runtime disable and the extension-action Bookmarks entry separately.
+- Publish irrelevant settings snapshots and then change a relevant setting. Check preview toolbar and directory update counts and confirm the requested display change takes effect.
+- Send overlapping Prompt queries and manager refreshes, including failure and retry. Check the count of storage requests, newest matching suggestions, and dismissal. For all four message export formats, compare selection order, numbering, raw source indices, and archive asset paths while asserting that preparation skips unchecked turns.
+- Edit a visible formula preview with normal input events. Consecutive edits should render the latest value once per scheduled update. Check cold-open scheduling, IME, caret exit and stale output. Measure input to changed SVG with the bundled renderer in Chromium separately from the controlled-clock test.
+- Replace the formula renderer iframe with an empty `srcdoc` while it is loading. Verify that the connector transfers no port, uses the existing bounded reconnect, and shows a localized connection error. When an unmodified frame becomes available, select Retry and verify the current formula's SVG, source draft, caret and focus. Also cover malformed renderer output and stale retry controls after newer input or dismissal.
+- For an installed Chrome preview failure seen during browser control, run the same conversation and extension with native input in a fresh tab before attaching page control. Record visible preview output, consecutive edits and the renderer package hash. Keep the native result separate from any iframe substitution introduced when control attaches.
+- Use the Directory button to jump to an unmounted target that drifts during host hydration. A delayed check can verify the same aligned anchor after the last correction. Verify that a drifting or replaced anchor, cancellation, stale identity and the shared deadline still prevent success.
+- Select and highlight text from Reader while the page's highlight view is subscribed. Check one list request for a shared storage notification, both visible projections, latest revisions and retry after a failed read.
+- Enter the Library through the page controls and Settings. Check recovery from a known-not-sent folder list request, a cached empty folder index, stand-alone folders with an unreadable legacy index, and the distinct Refresh and Retry actions for invalidated content and malformed responses.
+
+### Runtime performance and toolbar recovery (2026-11-12)
+
+- Toolbar regression coverage enters through Surface/DOM lifecycle and actual
+  buttons: a native action row directly under its verified turn, a connected
+  toolbar moved outside its anchor, and a replaced body with a retained action
+  row. Copy/Reader must use the current body. Multiple rows, separate same-ID
+  owners, mixed native/legacy identities and contradictory scope identities are
+  rejected; a verified research frame inside the same body remains supported.
+- An optional word-count failure must not prevent later toolbars mounting.
+  Locale completion preserves toolbar/button identity, focus and expansion;
+  active tooltip text must not remain in the previous language. Unchanged
+  canonical bodies reuse exact numeric counts, with bounded derived retention.
+- Discovery count regressions cover exact internal digest reuse, parent-child
+  indices, dirty-round slot lookup and batch streaming capture. Preserve mutable
+  input validation, content-token values, order, admission receipts and retained
+  page ownership. A streaming predicate is valid only in its synchronous batch.
+- Page/Reader outline tests cover unchanged frames, changed active headings,
+  disable/re-enable, same-root heading replacement, late geometry changes,
+  source-order precedence, original docking/bottom boundaries and disposal.
+  Directory bookmark updates must not reproject unchanged content, and new
+  content tokens must still update displayed text and ordering.
+- AnnotationPanel's transitive startup graph must exclude the Markdown renderer.
+  Its real open/recolor/filter path preserves complete rich content, node/focus/
+  scroll state, failed-render fallback and latest open/document intent. Search
+  slices retain exact Unicode offsets, order and count caps; input, IME, content,
+  route, close and dispose cancel obsolete work. A per-message parse remains
+  atomic; do not misrepresent the slice budget as its worst-case latency.
+- `npm run perf:chatgpt -- --runs=3` retains the legacy DOM-local fixture for
+  comparable measurements. It does not exercise an obtained content pool or a
+  visible reply outline. Also run
+  `npm run perf:chatgpt -- --obtained=1 --runs=3`; this mode requires the actual
+  Repository to become ready with every expected turn and a visible multi-heading
+  outline before collecting wheel-scroll and settled geometry evidence. Use
+  `--extension=/absolute/path/dist-chrome` to compare saved baseline artifacts.
+  Both modes load the real extension against intercepted synthetic local HTML.
+  Settled geometry is not proof of compositor synchronization or physical-device
+  scrolling. Keep installed Chrome/Firefox acceptance separate.
 
 ### Content discovery and consumer alignment (2026-10-20)
 

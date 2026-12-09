@@ -5,10 +5,10 @@ export function createImageRule(): Rule {
         name: 'image',
         filter: ['img'],
         priority: 11,
-        replacement: (_content, node) => {
+        replacement: (_content, node, { adapter }) => {
             const el = node as HTMLImageElement;
             const alt = (el.getAttribute('alt') || '').replace(/[\[\]\\]/g, '\\$&').replace(/[\r\n]/g, ' ');
-            const src = el.getAttribute('src') || '';
+            const src = adapter.getImageMarkdownSource?.(el) ?? el.getAttribute('src');
             if (!src) return '';
             return `![${alt}](${src})`;
         },

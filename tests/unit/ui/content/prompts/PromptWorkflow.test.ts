@@ -77,16 +77,35 @@ describe('PromptWorkflow', () => {
         expect(await workflow.refreshAutocomplete({ text: 'before rewafter', caret: 10, formulaAuthoringEnabled: false, automaticEnabled: false })).toBe('idle');
     });
 
-    it('cancels an outstanding suggestion read when dismissed or when the composer leaves its trigger', async () => {
+    it.each(['dismiss', 'leave trigger'] as const)('ignores an outstanding suggestion read after %s', async reason => {
         let finish!: (prompts: PromptRecord[]) => void;
         const api = client([]);
         api.listPrompts.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
         const workflow = new PromptWorkflow(api);
-        const opening = workflow.openSuggestions({ text: '', caret: 0, formulaAuthoringEnabled: false });
-        workflow.closeSurface();
+        const opening = workflow.refreshAutocomplete({ text: '\\rew', caret: 4, formulaAuthoringEnabled: false });
+        if (reason === 'dismiss') workflow.dismissAutocomplete();
+        else await workflow.refreshAutocomplete({ text: 'rew', caret: 3, formulaAuthoringEnabled: false });
         finish([prompt()]);
         expect(await opening).toBe('idle');
         expect(workflow.state.mode).toBeNull();
+    });
+
+    it('starts a new cold read after a shared request rejects', async () => {
+        const api = client([prompt()]);
+        let fail!: (error: Error) => void;
+        api.listPrompts.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+        const workflow = new PromptWorkflow(api);
+        const input = { text: '\\rew', caret: 4, formulaAuthoringEnabled: false };
+        const initial = workflow.refreshAutocomplete({ ...input, text: '\\re', caret: 3 });
+        const latest = workflow.refreshAutocomplete(input);
+        expect(api.listPrompts).toHaveBeenCalledTimes(1);
+        fail(new Error('Extension context invalidated.'));
+        expect(await Promise.all([initial, latest])).toEqual(['idle', 'idle']);
+        expect(workflow.state.dataState).toBe('error');
+
+        expect(await workflow.refreshAutocomplete(input)).toBe('open');
+        expect(workflow.state.dataState).toBe('ready');
+        expect(api.listPrompts).toHaveBeenCalledTimes(2);
     });
 
     it('keeps a manager load failure distinct from an empty prompt library', async () => {
@@ -140,6 +159,46 @@ describe('PromptWorkflow', () => {
 
         await workflow.toggleEnabled('two', true, 'Save failed');
         expect(api.savePrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'two', enabled: true }));
+    });
+
+    it('keeps the full manager results after a late cold autocomplete read and a toggle', async () => {
+        const rewrite = prompt();
+        const summary = prompt({ id: 'summary', title: 'Summary', enabled: false });
+        const updated = { ...summary, enabled: true };
+        const api = client([]);
+        let finishSuggestions!: (prompts: PromptRecord[]) => void;
+        api.listPrompts
+            .mockImplementationOnce(() => new Promise(resolve => { finishSuggestions = resolve; }))
+            .mockResolvedValueOnce([rewrite, summary])
+            .mockResolvedValueOnce([rewrite, updated]);
+        const workflow = new PromptWorkflow(api);
+        const opening = workflow.refreshAutocomplete({ text: '\\rew', caret: 4, formulaAuthoringEnabled: false });
+        await workflow.openManager();
+        workflow.setManagerQuery('summary');
+        expect(await workflow.toggleEnabled('summary', true, 'Save failed')).toBe(true);
+        finishSuggestions([rewrite]);
+
+        expect(await opening).toBe('idle');
+        expect(workflow.state.mode).toBe('manager');
+        expect(workflow.state.dataState).toBe('ready');
+        expect(workflow.managerPrompts).toEqual([updated]);
+        expect(api.listPrompts).toHaveBeenNthCalledWith(2, { context: 'all', includeDisabled: true });
+        expect(api.listPrompts).toHaveBeenNthCalledWith(3, { context: 'all', includeDisabled: true });
+    });
+
+    it('keeps the latest manager retry result when the older read fails', async () => {
+        const api = client([prompt()]);
+        let failFirst!: (error: Error) => void;
+        api.listPrompts.mockImplementationOnce(() => new Promise((_, reject) => { failFirst = reject; }));
+        const workflow = new PromptWorkflow(api);
+        const opening = workflow.openManager();
+        await workflow.retryManagerLoad();
+        failFirst(new Error('Old read failed'));
+        await opening;
+
+        expect(workflow.state.dataState).toBe('ready');
+        expect(workflow.state.statusMessage).toBe('');
+        expect(api.listPrompts).toHaveBeenCalledTimes(2);
     });
 
     it('owns editor validation and save failure status without leaking client errors to rendering', async () => {

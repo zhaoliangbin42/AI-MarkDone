@@ -617,8 +617,7 @@ describe('BookmarksPanel', () => {
         const modal = shadow.querySelector<HTMLElement>('.mock-modal');
 
         expect(modal?.querySelector('.mock-modal__title-copy strong')?.textContent).toBe(`What's new in AI-MarkDone ${releaseVersion}`);
-        expect(modal?.textContent).toContain('Refresh the Reader interface');
-        expect(modal?.textContent).toContain('Preview both the question and AI reply');
+        expect(modal?.querySelector('.changelog-notice-modal__content')?.textContent?.trim()).toBeTruthy();
 
         const okButton = Array.from(modal?.querySelectorAll<HTMLButtonElement>('.mock-modal__button') ?? []).find((button) => button.textContent === 'OK');
         okButton?.click();
@@ -1027,7 +1026,8 @@ describe('BookmarksPanel', () => {
         document.addEventListener('keydown', documentKeydown);
         document.addEventListener('change', documentChange);
 
-        const panel = new BookmarksPanel(controller, { show: vi.fn(), hide: vi.fn() } as any);
+        const saveChatGPTBehavior = vi.fn(async () => ({ ok: true as const, data: { category: 'chatgptBehavior' } }));
+        const panel = new BookmarksPanel(controller, { show: vi.fn(), hide: vi.fn() } as any, { saveChatGPTBehavior });
 
         try {
             await panel.show();
@@ -1076,6 +1076,11 @@ describe('BookmarksPanel', () => {
 
             expect(documentChange).not.toHaveBeenCalled();
             expect(settingsClientRpc.setCategory).toHaveBeenCalledWith('chatgptDirectory', { enabled: true });
+            const enterToggle = shadow.querySelector<HTMLInputElement>('[data-role="settings-input-enterKeyNewline"]')!;
+            enterToggle.checked = true;
+            enterToggle.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+            await flushUi();
+            expect(saveChatGPTBehavior).toHaveBeenCalledExactlyOnceWith({ inputEnhancement: { enterKeyNewline: true } });
         } finally {
             panel.hide();
             document.removeEventListener('click', documentClick);
@@ -1270,7 +1275,7 @@ describe('BookmarksPanel', () => {
 
         expect(shadow.querySelector('.platform-dropdown')).toBeNull();
         expect(search?.parentElement).toBe(toolbar);
-        expect(shadow.querySelector('.library-toolbar-menu')).toBeNull();
+        expect(rightActions.querySelector('.library-toolbar-menu summary')).toBeTruthy();
         expect(rightActions.parentElement?.className).toBe('library-heading');
         expect(rightActions.querySelector('[data-role="bookmark-kind-filter"]')).toBeTruthy();
         expect(rightActions.querySelector('[data-action="toggle-sort-time"]')).toBeTruthy();

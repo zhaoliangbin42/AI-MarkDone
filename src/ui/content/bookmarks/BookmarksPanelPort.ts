@@ -1,5 +1,6 @@
 import type { FormulaRenderOptions, FormulaSvgAsset } from '../../../services/math/formulaAssetRenderer';
 import type { ReaderCommentRecord } from '../../../services/reader/commentSession';
+import type { RuntimeClientResult } from '../../../drivers/shared/clients/clientResult';
 
 export type LibraryAnnotationPort = {
     listLive(): ReaderCommentRecord[];
@@ -14,6 +15,7 @@ export type LibraryAnnotationPort = {
 export type BookmarksPanelOptions = {
     renderFormulaPreview?:(options:FormulaRenderOptions)=>Promise<FormulaSvgAsset>;
     onOpenPromptManager?: (anchor: HTMLElement) => Promise<void> | void;
+    saveChatGPTBehavior?: (patch: unknown) => Promise<RuntimeClientResult<unknown>>;
     annotations?: LibraryAnnotationPort;
 };
 

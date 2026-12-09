@@ -277,7 +277,6 @@
   pointer-events: auto;
   transform: translateY(0);
 }
-.aimd-panel-footer,
 .panel-footer {
   display: flex;
   align-items: center;
@@ -304,19 +303,11 @@
   padding: 0;
   overflow: hidden;
 }
-.settings-panel-scroll,
-.changelog-panel-scroll,
-.about-panel-scroll,
-.mappamory-panel-scroll,
-.faq-panel-scroll,
-.sponsor-panel-scroll,
-.feedback-panel-scroll {
+.settings-panel-scroll {
   width: 100%;
   max-width: 100%;
   min-height: 0;
   height: 100%;
-}
-.settings-panel-scroll {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -334,13 +325,6 @@
   border: 1px solid color-mix(in srgb, var(--aimd-border-default) 58%, transparent);
   border-radius: var(--aimd-radius-lg);
   background: color-mix(in srgb, var(--aimd-bg-primary) 82%, var(--aimd-bg-surface));
-}
-.settings-data-card__title {
-  margin: 0;
-  color: var(--aimd-text-primary);
-  font-size: var(--aimd-text-sm);
-  line-height: 1.45;
-  font-weight: var(--aimd-font-medium);
 }
 .toggle-row,
 .settings-row {
@@ -808,30 +792,6 @@
   display: inline-flex;
   align-items: center;
   color: var(--aimd-interactive-primary);
-}
-.formula-asset-settings {
-  width: min(520px, calc(100% - var(--aimd-space-6)));
-}
-.formula-asset-settings__list {
-  display: grid;
-  gap: var(--aimd-space-2);
-}
-.formula-asset-settings__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--aimd-space-3);
-  min-height: var(--aimd-size-control-action-panel);
-  padding: var(--aimd-space-2) var(--aimd-space-3);
-  border-radius: var(--aimd-radius-xl);
-  border: 1px solid color-mix(in srgb, var(--aimd-border-default) 72%, transparent);
-  background: color-mix(in srgb, var(--aimd-bg-primary) 94%, transparent);
-}
-.formula-asset-settings__label {
-  min-width: 0;
-  color: var(--aimd-text-primary);
-  font-size: var(--aimd-text-sm);
-  font-weight: var(--aimd-font-medium);
 }
 
 .settings-storage-info {
@@ -2198,7 +2158,6 @@
   gap: var(--aimd-space-4);
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
-.qr-card,
 .sponsor-qr-card {
   display: grid;
   gap: var(--aimd-space-3);
@@ -2308,7 +2267,6 @@
     width: min(100%, calc(var(--aimd-space-6) * 10));
   }
 }
-.qr-image,
 .sponsor-qr-image {
   width: 100%;
   height: 100%;

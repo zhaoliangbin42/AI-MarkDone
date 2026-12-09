@@ -6,11 +6,15 @@ describe('export renderer entry', () => {
         vi.restoreAllMocks();
     });
 
-    it('returns INVALID_REQUEST for a versioned start envelope instead of timing out silently', async () => {
+    it('rejects malformed requests and benchmark-only PNG jobs in the installed renderer', async () => {
         await import('@/runtimes/export-renderer/entry');
         const channel = new MessageChannel();
-        const response = new Promise<any>((resolve) => {
-            channel.port1.addEventListener('message', (event) => resolve(event.data), { once: true });
+        const messages: unknown[] = [];
+        const response = new Promise<unknown[]>((resolve) => {
+            channel.port1.addEventListener('message', (event) => {
+                messages.push(event.data);
+                if (messages.length === 3) resolve(messages);
+            });
             channel.port1.start();
         });
 
@@ -25,12 +29,32 @@ describe('export renderer entry', () => {
             jobId: 'invalid-job',
             job: { kind: 'message-png', document: null, options: null },
         });
+        channel.port1.postMessage({
+            v: 1,
+            type: 'start',
+            jobId: 'benchmark-job',
+            job: {
+                kind: 'message-png',
+                document: {
+                    schemaVersion: 1,
+                    profile: 'message-card-v1',
+                    title: 'Conversation',
+                    labels: { user: 'You', assistant: 'Assistant' },
+                    sections: [{ sourceIndex: 1, heading: 'Message 1', userText: 'Question', assistantMarkdown: 'Answer' }],
+                },
+                options: { widthCssPx: 480, requestedPixelRatio: 1 },
+            },
+        });
 
-        await expect(response).resolves.toMatchObject({
+        await expect(response).resolves.toMatchObject([{ v: 1, type: 'aimd:export-render-host:ready' }, {
             type: 'failed',
             jobId: 'invalid-job',
             code: 'INVALID_REQUEST',
-        });
+        }, {
+            type: 'failed',
+            jobId: 'benchmark-job',
+            code: 'INVALID_REQUEST',
+        }]);
         channel.port1.close();
     });
 });

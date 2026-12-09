@@ -151,10 +151,6 @@
 .library-folder-picker__selected { display: inline-flex; flex: none; width: var(--aimd-size-control-glyph-panel); height: var(--aimd-size-control-glyph-panel); align-items: center; justify-content: center; border-radius: var(--aimd-radius-full); color: var(--aimd-interactive-primary); opacity: 0; }
 .library-folder-picker__selected[data-active] { opacity: 1; }
 .library-folder-picker__selected svg { width: 100%; height: 100%; }
-.library-folder-picker__summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--aimd-space-3); }
-.library-folder-picker__summary>span { display: grid; gap: var(--aimd-space-1); min-width: 0; padding: var(--aimd-space-3); border: 1px solid var(--aimd-workspace-border); border-radius: var(--aimd-radius-lg); background: var(--aimd-workspace-surface); }
-.library-folder-picker__summary small { color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); }
-.library-folder-picker__summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--aimd-text-sm); font-weight: var(--aimd-font-medium); }
 .library-folder-picker__root { display: flex; align-items: center; gap: var(--aimd-space-2); width: 100%; min-height: var(--aimd-size-control-action-panel); padding-inline: var(--aimd-space-3); border: 1px solid var(--aimd-workspace-border); border-radius: var(--aimd-radius-lg); background: var(--aimd-workspace-card); color: var(--aimd-text-primary); text-align: left; }
 .library-folder-picker__root[disabled] { opacity: var(--aimd-opacity-disabled); }
 .library-folder-picker__root[data-selected="true"] { color: var(--aimd-interactive-primary); box-shadow: var(--aimd-workspace-inset); }
@@ -175,7 +171,6 @@
   .library-conversation-header { flex-wrap: wrap; }
   .library-conversation-actions { flex-basis: 100%; justify-content: flex-end; }
 }
-@media(max-width:560px) { .library-folder-picker__summary { grid-template-columns: minmax(0, 1fr); } }
 
 .settings-subgroup { margin-bottom: var(--aimd-space-5); }
 .settings-subgroup h4 { margin: 0 0 var(--aimd-space-2); font-size: var(--aimd-text-sm); font-weight: var(--aimd-font-medium); color: var(--aimd-text-secondary); }

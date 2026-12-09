@@ -68,13 +68,6 @@ ${getFlatWorkflowCss()}
   overflow: hidden;
 }
 
-.reader-comment-list__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--aimd-space-3);
-}
-
 .reader-comment-list__sort {
   gap: var(--aimd-space-4);
   min-width: 0;
@@ -200,11 +193,6 @@ ${getFlatWorkflowCss()}
   -webkit-box-orient: vertical;
 }
 
-.reader-comment-list__text--source {
-  color: var(--aimd-text-secondary);
-  padding-left: var(--aimd-space-3);
-  border-left: 2px solid var(--aimd-border-default);
-}
 @media (max-width: 560px) { .reader-comment-list__sort { width: 100%; } .reader-comment-list__sort-button { flex: 1 1 0; } }
 `;
 }

@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ChatTurn, ConversationMetadata } from '../../../../src/services/export/saveMessagesTypes';
-import { buildPdfPrintPlan } from '../../../../src/services/export/saveMessagesPdf';
+import { buildVisualMessageDocument } from '../../../../src/services/export/messageExportDocument';
+import { buildPdfPrintPlanFromDocument } from '../../../../src/services/export/saveMessagesPdf';
+import * as markdownRenderer from '../../../../src/services/renderer/renderMarkdown';
 
 function t(key: string, args?: any): string {
     if (args === undefined) return key;
@@ -8,7 +10,7 @@ function t(key: string, args?: any): string {
     return `${key}:${String(args)}`;
 }
 
-describe('buildPdfPrintPlan (sanitization)', () => {
+describe('PDF print plan sanitization', () => {
     it('escapes metadata and user prompt before HTML interpolation, and sanitizes assistant HTML', () => {
         const turns: ChatTurn[] = [
             {
@@ -25,9 +27,8 @@ describe('buildPdfPrintPlan (sanitization)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [0], meta, t);
-        expect(plan).not.toBeNull();
-        const html = plan!.html;
+        const document = buildVisualMessageDocument(turns, [0], meta.title, t)!;
+        const { html } = buildPdfPrintPlanFromDocument(document, meta, t);
 
         expect(html).toContain('&lt;img');
         expect(html).toContain('&lt;script');
@@ -47,8 +48,16 @@ describe('buildPdfPrintPlan (sanitization)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [0], meta, t, { renderMarkdown: () => { throw new Error('render-fail'); } });
-        expect(plan).not.toBeNull();
-        expect(plan!.html).toContain('raw **md** text');
+        const document = buildVisualMessageDocument(turns, [0], meta.title, t)!;
+        const render = vi.spyOn(markdownRenderer, 'renderMarkdownToSanitizedHtml').mockImplementationOnce(() => {
+            throw new Error('render-fail');
+        });
+        try {
+            const plan = buildPdfPrintPlanFromDocument(document, meta, t);
+            expect(render).toHaveBeenCalledOnce();
+            expect(plan.html).toContain('<pre class="markdown-fallback">raw **md** text</pre>');
+        } finally {
+            render.mockRestore();
+        }
     });
 });

@@ -29,7 +29,8 @@ Mounted formula DOM + parser Adapter -> Formula Copy / PNG / SVG / MathML
 - Ordinary consumer actions read the current published cache through that projection. `refresh()` is a local DOM flush compatibility seam; it cannot issue a request or discover unloaded history. The Runtime may perform the single 5.3-compatible bridge-memory `readBaseline()` for the current epoch; it observes only a website-owned GET and publishes `get`, never an extension conversation request. `pageshow`, `resume`, and visible restoration may request one coalesced current-DOM rescan. There is no Settings Retry or polling loop.
 - The former `ChatGPTConversationDiscoveryCoordinator`, `ChatGPTConversationIndex`, and standalone `ChatGPTConversationMaterialization` modules are retired and deleted. Runtime owns lifecycle ordering, Repository owns obtained content/order, PageIndex owns host facts, and Conversation Surface owns the sole Content↔DOM join. A compatibility `ConversationMaterializationPortV1` may only be projected from that same Frame; no consumer may recreate one of the deleted layers.
 - `RenderedContentCompilerV2` is used only behind `ChatGPTConversationHostMonitor`. It performs one clone-normalize-convert pass per eligible root and retains basic size/time budgets; it must not pre-scan formula/code trees or run a second whole-body semantic comparison.
-- ChatGPT discovery must not read Cookie/Storage/Token/Authorization data, construct conversation requests, use React internals, or poll content. The document-start bridge may inspect only bounded successful same-origin JSON GET clones matching the active conversation and may not inspect POST/SSE. The legacy `?message=` route remains an explicit manual refresh control; current hosts need not expose its former navigation skeleton. Page entry must not run a whole-history slot sweep. User-facing `locate()` may use bounded single-target seek. Neither path creates a second observer, source, or permanent auto-scroll.
+- `src/runtimes/content/ChatGPTConversationHostMonitor.ts` composes the driver-owned PageIndex facts with the compiler and Repository. DOM drivers remain independent of both service implementations. The dependency test parses multiline imports, re-exports, and literal lazy import paths using the TypeScript syntax tree.
+- ChatGPT discovery must not read Cookie/Storage/Token/Authorization data, construct conversation requests, use React internals, or poll content. The document-start bridge may inspect only bounded successful same-origin JSON GET clones matching the active conversation and may not inspect POST/SSE. The directory may use the legacy empty `?message=` route from its manual refresh control or once on eligible conversation entry. This is a page navigation action outside discovery, and current hosts need not expose its former navigation skeleton. Page entry must not run a whole-history slot sweep. User-facing `locate()` may use bounded single-target seek. Neither path creates a second observer, source, or permanent auto-scroll.
 
 Consumer-path performance rules:
 
@@ -58,6 +59,7 @@ Consumer-path performance rules:
   - `src/style/*`
 - 禁止直接依赖 background-only storage implementation
 - manifest 启动入口 `entry.ts` / `formulaOnlyRuntime.ts` 只能依赖重型 surface 的 port、controller 与 lazy factory；不得静态导入 `ReaderPanel`、`BookmarksPanel`、Save/Bookmark dialogs 或 Copy PNG 实现
+- classic `content.js` 只加载固定扩展地址的 `content-runtime.js`。共享构建图允许内容启动、功能入口和 detached Reader 复用依赖。启动的静态闭包必须保持重型界面模块在外，构建按实际模块归属验证。
 - `contentFeatures.ts` 是唯一重型 content feature module facade；它的公开方法必须按功能分别动态导入实现，不得重新变成一次触发即加载全部 surface 的静态聚合入口
 - lazy loader 只能通过 `browser.runtime.getURL()` + `config/extension/assets.ts` 中的固定 entry 名称加载扩展自身模块；不得拼接宿主 URL、读取页面提供的模块地址或执行任意脚本文本
 
@@ -71,6 +73,7 @@ Consumer-path performance rules:
   - `src/contracts/*`
   - `src/core/*`
 - 禁止依赖 `src/ui/*`
+- Background 使用 `src/drivers/background/browserOperations.ts` 执行浏览器 action 和 tab 调用，包括校验 tab 的 RPC 回执。分发和各功能的失败语义留在 runtime；浏览器调用方式留在 driver。
 
 ### Image export boundaries
 

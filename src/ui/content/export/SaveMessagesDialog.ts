@@ -24,7 +24,9 @@ import {
     exportTurnsMarkdownZip,
     exportTurnsPdf,
     exportTurnsPng,
+    preparePdfExportDraft,
     type ExportOptions,
+    type PdfExportDraft,
 } from '../../../services/export/saveMessagesFacade';
 import { showToast } from '../../../utils/toast';
 import {
@@ -33,6 +35,8 @@ import {
 } from '../../../services/reader/readerContentSource';
 import type { ReaderItem } from '../../../services/reader/types';
 import { getSaveMessagesDialogCss } from './saveMessagesDialogCss';
+import type { PdfExportEditor } from './PdfExportEditor';
+import pdfExportEditorCss from './pdfExportEditor.css?raw';
 import { chevronDownIcon, xIcon } from '../../../assets/icons';
 import { createBookmarksInlineSelectControl, type BookmarksInlineSelectRef } from '../bookmarks/ui/components/BookmarksInlineSelect';
 import { OverlaySession } from '../overlay/OverlaySession';
@@ -102,6 +106,9 @@ export class SaveMessagesDialog {
     private readonly focusLifecycle = new SurfaceFocusLifecycle();
     private exportAbort: AbortController | null = null;
     private operationGeneration = 0;
+    private pdfDraft: PdfExportDraft | null = null;
+    private pdfEditor: PdfExportEditor | null = null;
+    private pdfEditorLeaving: PdfExportEditor | null = null;
 
     isOpen(): boolean {
         return Boolean(this.overlaySession);
@@ -172,6 +179,7 @@ export class SaveMessagesDialog {
         }
         const turns = await readerItemsToChatTurns(items);
         if (generation !== this.operationGeneration) return false;
+        this.disposePdfEditor();
         const metadata = buildConversationMetadata(adapter, turns.length);
         this.turns = turns.map(turn => Object.freeze({
             ...turn,
@@ -222,6 +230,7 @@ export class SaveMessagesDialog {
     }
 
     private finishClose(): void {
+        this.disposePdfEditor();
         this.exportSelects = [];
         this.tooltipDelegate?.disconnect();
         this.tooltipDelegate = null;
@@ -258,11 +267,11 @@ export class SaveMessagesDialog {
             if (this.overlaySession) this.render();
         });
 
-        session.syncBackdropDismiss(() => this.close());
+        session.syncBackdropDismiss(() => this.requestClose());
         session.surfaceRoot.addEventListener('click', (event) => void this.handleClick(event));
         session.syncKeyboardScope({
             root: session.host,
-            onEscape: () => this.close(),
+            onEscape: () => this.requestClose(),
             stopPropagationAll: true,
             ignoreEscapeWhileComposing: true,
             trapTabWithin: session.surfaceRoot.querySelector<HTMLElement>('.panel-window') ?? session.host,
@@ -270,7 +279,7 @@ export class SaveMessagesDialog {
     }
 
     private render(resetAdvanced = false): void {
-        if (!this.overlaySession || this.closing) return;
+        if (!this.overlaySession || this.closing || this.pdfEditor) return;
 
         const advancedOpen = !resetAdvanced && Boolean(this.overlaySession.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="export-advanced-options"]')?.open);
         const focusedSummary = this.overlaySession.shadow.activeElement?.matches('.export-advanced-summary');
@@ -294,7 +303,7 @@ export class SaveMessagesDialog {
         this.overlaySession.syncSurfaceMotion({ surface: panel, backdrop });
         this.overlaySession.syncKeyboardScope({
             root: this.overlaySession.host,
-            onEscape: () => this.close(),
+            onEscape: () => this.requestClose(),
             stopPropagationAll: true,
             ignoreEscapeWhileComposing: true,
             trapTabWithin: panel ?? this.overlaySession.host,
@@ -428,6 +437,9 @@ export class SaveMessagesDialog {
             case 'save-turns':
                 await this.save();
                 return;
+            case 'edit-pdf-draft':
+                await this.openPdfEditor();
+                return;
             case 'cancel-png-export':
             case 'cancel-export':
                 this.cancelExport();
@@ -475,6 +487,122 @@ export class SaveMessagesDialog {
             this.state.renderProgressText = '';
             this.state.renderProgressValue = null;
             this.render();
+        }
+    }
+
+    private requestClose(): void {
+        if (this.pdfEditor) void this.leavePdfEditor('close');
+        else this.close();
+    }
+
+    private disposePdfEditor(): void {
+        this.pdfEditor?.element.remove();
+        this.pdfEditor?.dispose();
+        this.pdfDraft?.dispose();
+        this.pdfEditor = null;
+        this.pdfDraft = null;
+    }
+
+    private async leavePdfEditor(destination: 'back' | 'close', advancedOpen = false): Promise<void> {
+        const editor = this.pdfEditor;
+        const session = this.overlaySession;
+        if (!editor || !session || this.pdfEditorLeaving === editor) return;
+        if (editor.isDirty) {
+            this.pdfEditorLeaving = editor;
+            try {
+                const confirmed = await session.modalHost.confirm({
+                    title: this.getLabel('pdfEditorDiscardTitle', 'Discard PDF edits?'),
+                    message: this.getLabel('pdfEditorDiscardMessage', 'Your PDF draft edits will be discarded.'),
+                    confirmText: this.getLabel('pdfEditorDiscard', 'Discard edits'),
+                    cancelText: this.getLabel('pdfEditorContinue', 'Keep editing'),
+                    kind: 'warning',
+                    danger: true,
+                });
+                if (!confirmed) return;
+            } finally {
+                if (this.pdfEditorLeaving === editor) this.pdfEditorLeaving = null;
+            }
+        }
+        if (this.pdfEditor !== editor || this.overlaySession !== session || this.closing) return;
+        if (destination === 'close') {
+            this.close();
+            return;
+        }
+        this.disposePdfEditor();
+        session.replaceSurface(null);
+        this.render();
+        const advanced = session.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="export-advanced-options"]');
+        if (advanced) advanced.open = advancedOpen;
+        session.surfaceRoot.querySelector<HTMLButtonElement>('[data-action="edit-pdf-draft"]')?.focus();
+    }
+
+    private async openPdfEditor(): Promise<void> {
+        const session = this.overlaySession;
+        const metadata = this.metadata;
+        if (!session || !metadata || this.state.format !== 'pdf' || !this.state.selected.size || this.state.saving) return;
+        const selected = [...this.state.selected].sort((a, b) => a - b);
+        const advancedOpen = Boolean(session.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="export-advanced-options"]')?.open);
+        const generation = this.operationGeneration;
+        const abort = new AbortController();
+        const current = () => generation === this.operationGeneration && !abort.signal.aborted;
+        const turns = this.turns;
+        this.exportAbort = abort;
+        this.state.saving = true;
+        this.state.resultText = '';
+        this.state.progressText = this.getLabel('pdfEditorPreparingDraft', 'Preparing your PDF draft…');
+        this.state.progressValue = null;
+        this.state.renderProgressText = '';
+        this.state.renderProgressValue = null;
+        this.render();
+
+        let prepared: PdfExportDraft | null = null;
+        try {
+            const { PdfExportEditor } = await import('./PdfExportEditor');
+            if (!current()) return;
+            prepared = await preparePdfExportDraft(turns, selected, metadata, {
+                t: this.exportT,
+                contentCleanup: { ...this.exportContentCleanup },
+                visuals: this.state.visuals,
+                signal: abort.signal,
+                onProgress: event => {
+                    if (!current()) return;
+                    this.applyExportProgress(event);
+                    this.render();
+                },
+            });
+            if (!current()) return;
+            if (!prepared) throw new Error('PDF draft is empty');
+            const draft = prepared;
+            const editor = new PdfExportEditor({
+                draft,
+                onBack: () => void this.leavePdfEditor('back', advancedOpen),
+                onClose: () => this.requestClose(),
+            });
+            this.pdfEditor = editor;
+            this.pdfDraft = draft;
+            this.exportSelects.forEach(control => control.close());
+            this.exportSelects = [];
+            session.replaceSurface(editor.element);
+            session.syncKeyboardScope({
+                root: session.host,
+                keydownTarget: editor.element,
+                onEscape: () => this.requestClose(),
+                stopPropagationAll: true,
+                ignoreEscapeWhileComposing: true,
+                trapTabWithin: editor.element,
+            });
+            editor.element.querySelector<HTMLButtonElement>('[data-action="pdf-editor-back"]')?.focus();
+        } catch {
+            if (current()) this.state.resultText = this.getLabel('messageExportFailed', 'Export failed. Please try again.');
+        } finally {
+            if (prepared && this.pdfDraft !== prepared) prepared.dispose();
+            if (generation === this.operationGeneration) {
+                if (this.exportAbort === abort) this.exportAbort = null;
+                this.state.saving = false;
+                this.state.progressText = '';
+                this.state.progressValue = null;
+                this.render();
+            }
         }
     }
 
@@ -662,6 +790,7 @@ export class SaveMessagesDialog {
   <div class="panel-footer panel-footer--between">
     <div class="footer-cluster workflow-dialog__actions">
       ${showCancel ? `<button class="secondary-btn secondary-btn--compact secondary-btn--ghost" data-action="${this.state.format === 'png' ? 'cancel-png-export' : 'cancel-export'}">${escapeHtml(cancelLabel)}</button>` : ''}
+      ${this.state.format === 'pdf' && !this.state.saving ? `<button class="secondary-btn secondary-btn--compact secondary-btn--ghost" data-action="edit-pdf-draft" ${this.state.selected.size === 0 ? 'disabled' : ''}>${escapeHtml(this.getLabel('pdfEditorOpen', 'Preview & edit'))}</button>` : ''}
       <button class="secondary-btn secondary-btn--compact secondary-btn--primary" data-action="save-turns" ${this.state.selected.size === 0 || this.state.saving ? 'disabled' : ''}>${escapeHtml(saveLabel)}</button>
     </div>
   </div>
@@ -670,7 +799,7 @@ export class SaveMessagesDialog {
     }
 
     private getCss(): string {
-        return getSaveMessagesDialogCss();
+        return getSaveMessagesDialogCss() + pdfExportEditorCss;
     }
 
     private getLabel(key: string, fallback: string, substitutions?: string[]): string {

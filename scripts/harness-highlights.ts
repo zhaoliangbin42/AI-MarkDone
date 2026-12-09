@@ -1,4 +1,4 @@
-import { chromium, firefox, expect } from '@playwright/test';
+import { chromium, firefox, expect, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -6,8 +6,14 @@ import { resolve } from 'node:path';
 // Only generated localhost fixtures and their isolated storage are mutated.
 const output = resolve('output/highlights', new Date().toISOString().replace(/[:.]/g, '-'));
 mkdirSync(output, {recursive:true});
-const server = await createServer({root:process.cwd(),configFile:resolve('vite.config.ts'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
+const server = await createServer({root:process.cwd(),configFile:resolve('vite.config.ts'),cacheDir:resolve(output,'.vite-cache'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
 const results: Array<{browser:string;theme:string;status:string}> = [];
+
+async function openReader(page: Page, url: string): Promise<void> {
+    await page.goto(url);
+    await expect(page.locator('#aimd-reader-panel-host .panel-window--reader button:focus')).toHaveCount(1);
+}
+
 await server.listen();
 try {
     const address = server.httpServer!.address();
@@ -16,20 +22,23 @@ try {
     for (const [name, engine] of [['chromium',chromium],['firefox',firefox]] as const) {
         const browser = await engine.launch({headless:true});
         try {
-            for (const theme of ['light','dark']) {
-                const context = await browser.newContext({viewport:{width:1280,height:800},locale:'en-US'});
+            for (const theme of ['light', 'dark'] as const) {
+                const context = await browser.newContext({viewport:{width:1280,height:800},locale:'en-US',colorScheme:theme});
                 try {
                     const reader = await context.newPage();
-                    const readerUrl = `${origin}/mocks/components/reader-panel/index.html?theme=${theme}`;
-                    await reader.goto(readerUrl);
+                    // The Reader canvas follows its selected reading style independently of the site theme.
+                    const readingStyle = theme === 'dark' ? 'document' : 'modern';
+                    const readerUrl = `${origin}/mocks/components/reader-panel/index.html?theme=${theme}&style=${readingStyle}`;
+                    await openReader(reader, readerUrl);
                     await reader.locator('.reader-markdown strong').first().dblclick();
                     await reader.locator('.reader-comment-action [data-color="blue"]').click();
                     await expect(reader.locator('.reader-text-highlights [data-color="blue"]')).toHaveCount(1);
                     await reader.goto(readerUrl);
                     await expect(reader.locator('.reader-text-highlights [data-color="blue"]')).toHaveCount(1);
+                    await expect(reader.locator('.panel-window--reader')).toHaveAttribute('data-reading-style', readingStyle);
                     expect(await reader.locator('.reader-text-highlights').evaluate(el=>getComputedStyle(el).mixBlendMode)).toBe(theme==='dark'?'screen':'multiply');
                     const second = await context.newPage();
-                    await second.goto(`${readerUrl}&conversation=visual-second`);
+                    await openReader(second, `${readerUrl}&conversation=visual-second`);
                     await second.locator('.reader-markdown strong').first().dblclick();
                     await second.locator('.reader-comment-action [data-color="blue"]').click();
                     const library = await context.newPage();
@@ -60,7 +69,7 @@ try {
                     await expect(library.locator('.mock-modal')).toHaveCount(0);
                     await expect(currentGroup.locator('.library-conversation-toggle')).toContainText('Study notes');
                     const folders=library.locator('.library-mark-folders');
-                    await folders.getByRole('button',{name:'Create new folder',exact:true}).click();
+                    await folders.getByRole('button',{name:'Create folder',exact:true}).click();
                     await library.locator('.mock-modal__input').fill('Research');
                     await library.locator('[data-action="modal-confirm"]').click();
                     await expect(library.locator('.mock-modal')).toHaveCount(0);
@@ -68,7 +77,7 @@ try {
                     await currentGroup.locator('.library-conversation-toggle').click();
                     await currentGroup.getByRole('button',{name:'Move conversations',exact:true}).click();
                     await library.getByRole('option',{name:'Research',exact:true}).click();
-                    await library.getByRole('button',{name:'Confirm',exact:true}).click();
+                    await library.getByRole('button',{name:'Move',exact:true}).click();
                     await expect(library.locator('.mock-modal')).toHaveCount(0);
                     await folders.getByRole('button',{name:'Research',exact:true}).click();
                     await expect(library.locator('.library-conversation-header')).toHaveCount(1);

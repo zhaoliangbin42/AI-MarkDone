@@ -1,30 +1,17 @@
 import { createKatexMarkdownParserAdapter } from './katex';
 import type { MarkdownParserAdapter } from './MarkdownParserAdapter';
+import { readChatGPTRichMarkerSource } from '../../chatgpt/chatgptRichContent';
 import {
-    extractAuthoritativeLatexSource,
-    normalizeExtractedLatexSource,
-} from '../../../../core/latex/extractLatexSource';
+    isChatGPTDisplayMath,
+    isChatGPTMathNode,
+    readChatGPTMathSource,
+} from '../../chatgpt/chatgptMathSource';
 
 type ChatGPTMarkdownParserAdapter = MarkdownParserAdapter & {
     extractCodeBlockText?: (blockElem: HTMLElement) => string | null;
 };
 
 const baseAdapter = createKatexMarkdownParserAdapter('ChatGPT', 'ChatGPTParserAdapter');
-
-function extractChatGPTFormulaSource(mathNode: HTMLElement): { latex: string; isBlock: boolean } | null {
-    const sourceCarrier = mathNode.closest<HTMLElement>('[data-math-source]');
-    const raw = sourceCarrier?.getAttribute('data-math-source')?.trim()
-        || extractAuthoritativeLatexSource(mathNode)?.trim()
-        || '';
-    if (!raw) return null;
-    const latex = normalizeExtractedLatexSource(raw);
-    if (!latex || latex.length > 10_000 || latex.includes('<script>')) return null;
-    return {
-        latex,
-        isBlock: baseAdapter.isBlockMath(mathNode)
-            || sourceCarrier?.classList.contains('katex-display') === true,
-    };
-}
 
 function serializeCodeViewerNode(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -82,13 +69,31 @@ function extractHeaderLanguage(blockElem: HTMLElement): string {
     return '';
 }
 
+function firstContentElement(parent: Element): Element | null {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
+        if (node.nodeType === Node.ELEMENT_NODE) return node as Element;
+        if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) return null;
+    }
+    return null;
+}
+
 export const chatgptMarkdownParserAdapter: ChatGPTMarkdownParserAdapter = {
     ...baseAdapter,
+    getImageMarkdownSource: readChatGPTRichMarkerSource,
+    getTaskListItemChecked(item) {
+        // GFM browsers place the marker first in the item or its first paragraph.
+        if (item.closest('pre, code, form, [role="form"]')) return undefined;
+        const first = firstContentElement(item);
+        const marker = first?.tagName === 'P' ? firstContentElement(first) : first;
+        if (!marker?.matches('input[type="checkbox" i]:not([name], [form], [aria-checked="mixed"])')) return undefined;
+        const checkbox = marker as HTMLInputElement;
+        return checkbox.indeterminate ? undefined : checkbox.checked;
+    },
+    isMathNode: isChatGPTMathNode,
+    isBlockMath: isChatGPTDisplayMath,
     extractLatex(mathNode: HTMLElement) {
-        // Current ChatGPT exposes authoritative TeX on a stable semantic
-        // wrapper rather than on KaTeX's generated descendants. This is a
-        // host adaptation detail and must not leak into the shared extractor.
-        return extractChatGPTFormulaSource(mathNode);
+        const latex = readChatGPTMathSource(mathNode);
+        return latex ? { latex, isBlock: isChatGPTDisplayMath(mathNode) } : null;
     },
     isCodeBlockNode(node: Element): boolean {
         const element = node as HTMLElement;

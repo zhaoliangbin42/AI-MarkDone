@@ -1,15 +1,14 @@
 import type { Theme } from '../../../core/types/theme';
 import type { SiteAdapter } from '../../../drivers/content/adapters/base';
 import type { ChatGPTConversationRound } from '../../../drivers/content/chatgpt/types';
+import type { ChatGPTMessageMetadataReader } from '../../../drivers/content/chatgpt/ChatGPTMessageMetadataReader';
 import type { ChatGPTDirectoryMode, ChatGPTDirectoryPromptLabelMode } from '../../../core/settings/types';
-import { DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX, DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS } from '../../../core/settings/types';
+import { DEFAULT_SETTINGS, DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX, DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS } from '../../../core/settings/types';
 import {
     ChatGPTDirectoryRail,
-    type ChatGPTDirectoryPreviewActionsFactory,
+    type ChatGPTDirectoryPreviewToolbarFactory, type ChatGPTDirectoryPreviewActionsFactory,
 } from '../chatgptDirectory/ChatGPTDirectoryRail';
-import {
-    type ChatGPTRoundPosition,
-} from '../chatgptDirectory/navigation';
+import { DIRECTORY_RECENT_ROUND_COUNT } from '../chatgptDirectory/directoryRoundGroups';
 import {
     areAppearanceSnapshotsEqual,
     createAppearanceSnapshot,
@@ -40,6 +39,7 @@ type ChatGPTDirectoryContentOptions = {
     surface: ConversationSurfacePortV1;
     navigation?: ConversationNavigationPortV1 | null;
     activePositionTracker?: ChatGPTActivePositionTracker;
+    messageMetadata?: Pick<ChatGPTMessageMetadataReader, 'readDirectoryTimes' | 'subscribe'> | null;
 };
 
 function writeDebugState(patch: Record<string, string | boolean | number | null | undefined>): void {
@@ -58,16 +58,19 @@ export class ChatGPTDirectoryController {
     private rail: ChatGPTDirectoryRail | null = null;
     private appearance: AppearanceSnapshot = createAppearanceSnapshot('light');
     private enabled = true;
-    private displayMode: ChatGPTDirectoryMode = 'preview';
+    private displayMode: ChatGPTDirectoryMode = DEFAULT_SETTINGS.chatgptDirectory.mode;
     private promptLabelMode: ChatGPTDirectoryPromptLabelMode = 'head';
     private previewAssistant = false;
     private scale = 100;
     private previewFontSizePx = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX;
     private previewMaxChars = DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS;
+    private previewToolbarFactory: ChatGPTDirectoryPreviewToolbarFactory | null = null;
     private previewActionsFactory: ChatGPTDirectoryPreviewActionsFactory | null = null;
-    private navigationControls: { previous: HTMLButtonElement; next: HTMLButtonElement } | null = null;
-    private roundPositions: ChatGPTRoundPosition[] = [];
+    private navigationControls: { previous: HTMLButtonElement; next: HTMLButtonElement; refresh?: HTMLButtonElement } | null = null;
+    private firstRenderedPosition = 0;
     private renderedContentToken: string | null = null;
+    private directoryRoundsToken: string | null = null;
+    private directoryRounds: ChatGPTConversationRound[] = [];
     private activePosition = 0;
     private rebuildTimer: number | null = null;
     private rebuildTimerKind: 'idle' | 'timeout' | null = null;
@@ -75,6 +78,10 @@ export class ChatGPTDirectoryController {
     private unsubscribeBookmarks: (() => void) | null = null;
     private unsubscribeSurface: (() => void) | null = null;
     private unsubscribeLocale: (() => void) | null = null;
+    private unsubscribeTimeline: (() => void) | null = null;
+    private timelineSignature: string | null = null;
+    private timelineRounds: readonly ChatGPTConversationRound[] | null = null;
+    private timelineConversationId: string | null = null;
     private initialized = false;
     private viewportResizeSuspendBound = false;
     private activeLocateAbortController: AbortController | null = null;
@@ -90,12 +97,14 @@ export class ChatGPTDirectoryController {
         this.bookmarksState = bookmarksState;
         this.surface = contentOptions.surface;
         this.navigation = contentOptions.navigation ?? null;
+        this.messageMetadata = contentOptions.messageMetadata ?? null;
         this.activePositionTracker = contentOptions.activePositionTracker
             ?? new ChatGPTActivePositionTracker(this.surface);
     }
 
     private readonly surface: ConversationSurfacePortV1;
     private readonly navigation: ConversationNavigationPortV1 | null;
+    private readonly messageMetadata: ChatGPTDirectoryContentOptions['messageMetadata'];
 
     init(theme: Theme): void {
         if (this.adapter.getPlatformId() !== 'chatgpt') return;
@@ -119,6 +128,11 @@ export class ChatGPTDirectoryController {
             this.reconcile();
         }) ?? null;
         this.unsubscribeLocale = subscribeLocaleChange(() => this.reconcile());
+        this.unsubscribeTimeline = this.messageMetadata?.subscribe(() => {
+            if (this.displayMode !== 'grouped' || !this.enabled) return;
+            this.timelineSignature = null;
+            this.scheduleFrameReconcile('message-times');
+        }) ?? null;
         void this.refresh();
     }
 
@@ -143,10 +157,17 @@ export class ChatGPTDirectoryController {
         this.unbindGlobalScrollFallbacks();
         this.unsubscribeLocale?.();
         this.unsubscribeLocale = null;
+        this.unsubscribeTimeline?.();
+        this.unsubscribeTimeline = null;
+        this.timelineSignature = null;
+        this.timelineRounds = null;
+        this.timelineConversationId = null;
         this.unbindViewportResizeSuspend();
         this.rail?.dispose();
         this.rail = null;
         this.renderedContentToken = null;
+        this.directoryRoundsToken = null;
+        this.directoryRounds = [];
         this.initialized = false;
     }
 
@@ -157,6 +178,7 @@ export class ChatGPTDirectoryController {
     }
 
     setEnabled(enabled: boolean): void {
+        if (this.enabled === enabled) return;
         this.enabled = enabled;
         if (!this.initialized) return;
         if (enabled) {
@@ -170,8 +192,14 @@ export class ChatGPTDirectoryController {
     }
 
     setDisplayMode(mode: ChatGPTDirectoryMode): void {
-        this.displayMode = mode === 'expanded' ? 'expanded' : 'preview';
-        this.rail?.setDisplayMode(this.displayMode);
+        if (this.displayMode === mode) return;
+        this.displayMode = mode;
+        this.timelineSignature = null;
+        if (mode === 'grouped' && this.initialized && this.enabled) {
+            const frame = this.surface.readFrame();
+            this.syncDirectoryTimes(frame, this.readDirectoryRounds(frame));
+        }
+        this.rail?.setDisplayMode(mode);
     }
 
     setPromptLabelMode(mode: ChatGPTDirectoryPromptLabelMode): void {
@@ -191,7 +219,7 @@ export class ChatGPTDirectoryController {
     setScale(value: number): void { this.scale = value; this.rail?.setScale(value); }
     showSearchPreview(assistantMessageId: string, anchor: DOMRect): void {
         this.ensureRail();
-        const round = this.buildDirectoryRoundsFromFrame(this.surface.readFrame()).find(r => r.assistantMessageId === assistantMessageId);
+        const round = this.readDirectoryRounds(this.surface.readFrame()).find(r => r.assistantMessageId === assistantMessageId);
         if (round) this.rail?.showExternalPreview(round, anchor);
         else this.rail?.hideExternalPreview();
     }
@@ -205,6 +233,11 @@ export class ChatGPTDirectoryController {
     setPreviewMaxChars(value: number): void {
         this.previewMaxChars = value;
         this.rail?.setPreviewMaxChars(value);
+    }
+
+    setPreviewToolbarFactory(factory: ChatGPTDirectoryPreviewToolbarFactory | null): void {
+        this.previewToolbarFactory = factory;
+        this.rail?.setPreviewToolbarFactory(factory);
     }
 
     setPreviewActionsFactory(factory: ChatGPTDirectoryPreviewActionsFactory | null): void {
@@ -236,20 +269,25 @@ export class ChatGPTDirectoryController {
         }, this.appearance.overrides);
         this.renderedContentToken = null;
         this.rail.setDisplayMode(this.displayMode);
+        this.timelineSignature = null;
         this.rail.setPromptLabelMode(this.promptLabelMode);
         this.rail.setScale(this.scale);
         this.rail.setPreviewFontSizePx(this.previewFontSizePx);
         this.rail.setPreviewMaxChars(this.previewMaxChars);
         this.rail.setPreviewAssistant(this.previewAssistant);
         this.rail.setPreviewActionsFactory(this.previewActionsFactory);
-        if (this.navigationControls) this.rail.setNavigationControls(this.navigationControls.previous, this.navigationControls.next);
+        this.rail.setPreviewToolbarFactory(this.previewToolbarFactory);
+        if (this.navigationControls) {
+            const { previous, next, refresh } = this.navigationControls;
+            this.rail.setNavigationControls(previous, next, refresh);
+        }
         this.rail.ensureAttached();
         writeDebugState({ DirectoryHost: 'created' });
     }
 
-    setNavigationControls(previous: HTMLButtonElement, next: HTMLButtonElement): void {
-        this.navigationControls = { previous, next };
-        this.rail?.setNavigationControls(previous, next);
+    setNavigationControls(previous: HTMLButtonElement, next: HTMLButtonElement, refresh?: HTMLButtonElement): void {
+        this.navigationControls = { previous, next, refresh };
+        this.rail?.setNavigationControls(previous, next, refresh);
     }
 
     private async refresh(): Promise<void> {
@@ -278,29 +316,48 @@ export class ChatGPTDirectoryController {
         this.rail.setHistoryStatus(frame.snapshot?.historyStatus ?? 'unknown');
         const hasObtainedContent = frame.obtainedTurns.length > 0;
         if (!this.enabled || !hasObtainedContent) {
-            this.roundPositions = [];
+            this.firstRenderedPosition = 0;
             this.renderedContentToken = null;
+            this.directoryRoundsToken = null;
+            this.directoryRounds = [];
             this.rail.setRounds([]);
+            this.syncDirectoryTimes(frame, []);
             writeDebugState({ DirectoryVisible: false, DirectoryReason: 'no-content' });
             return false;
         }
 
-        this.refreshRoundPositionsFromFrame(frame);
-        const rounds = this.buildDirectoryRoundsFromFrame(frame);
+        this.firstRenderedPosition = frame.obtainedTurns[0]?.turn.ordinal ?? 0;
+        const rounds = this.readDirectoryRounds(frame);
         const listToken = `${frame.projectionId}:${frame.contentToken ?? 'none'}`;
         if (listToken !== this.renderedContentToken) {
             this.rail.setRounds(rounds, listToken);
             this.renderedContentToken = listToken;
         }
+        this.syncDirectoryTimes(frame, rounds);
         this.syncBookmarkedPositions(rounds);
         this.updateActivePosition();
         writeDebugState({
             DirectoryVisible: true,
-            DirectoryReason: this.roundPositions.length > 0 ? 'snapshot' : 'placeholder',
-            DirectoryRounds: this.roundPositions.length,
-            DirectoryAnchors: this.roundPositions.filter((round) => round.jumpAnchor instanceof HTMLElement).length,
+            DirectoryReason: 'snapshot',
+            DirectoryRounds: frame.obtainedTurns.length,
+            DirectoryAnchors: frame.obtainedTurns.filter(entry => entry.materialization?.jumpAnchorElement instanceof HTMLElement).length,
         });
         return true;
+    }
+
+    private syncDirectoryTimes(frame: ConversationSurfaceFrameV1, rounds: readonly ChatGPTConversationRound[]): void {
+        if (this.displayMode !== 'grouped' || !this.messageMetadata || !this.rail) return;
+        const id = frame.document?.conversationId ?? null;
+        if (this.timelineSignature !== null && this.timelineRounds === rounds && this.timelineConversationId === id) return;
+        this.timelineRounds = rounds;
+        this.timelineConversationId = id;
+        const older = rounds.slice(0, Math.max(0, rounds.length - DIRECTORY_RECENT_ROUND_COUNT));
+        const messageIds = older.flatMap(round => round.assistantMessageId ? [round.assistantMessageId] : []);
+        const signature = JSON.stringify([id, messageIds]);
+        if (signature === this.timelineSignature) return;
+        this.timelineSignature = signature;
+        const times = id && messageIds.length ? this.messageMetadata.readDirectoryTimes(id, messageIds) : new Map();
+        this.rail.setRoundTimelineTimes(times);
     }
 
     /** @internal Synchronous test/debug entry; production is Surface-driven. */
@@ -401,27 +458,6 @@ export class ChatGPTDirectoryController {
         return document.documentElement.dataset.aimdViewportResizing === '1';
     }
 
-    private refreshRoundPositionsFromFrame(frame: ConversationSurfaceFrameV1): void {
-        this.roundPositions = frame.obtainedTurns.map((entry) => {
-            const turn = entry.turn;
-            const mounted = entry.materialization;
-            return {
-                position: turn.ordinal,
-                id: turn.identity.turnId,
-                messageId: turn.identity.assistantMessageId,
-                roundId: turn.identity.turnId,
-                userMessageId: turn.identity.userMessageId,
-                assistantMessageId: turn.identity.assistantMessageId,
-                userPromptText: turn.userText,
-                userPromptQuality: 'real' as const,
-                jumpAnchor: mounted?.jumpAnchorElement ?? null,
-                userAnchor: mounted?.userElement ?? null,
-                assistantRoot: mounted?.assistantElement ?? null,
-                groupEls: mounted ? Array.from(mounted.groupElements) : [],
-            };
-        });
-    }
-
     private buildDirectoryRoundsFromFrame(frame: ConversationSurfaceFrameV1): ChatGPTConversationRound[] {
         return frame.obtainedTurns.map(({ turn }) => {
             let assistantContent = turn.assistantMarkdown;
@@ -443,16 +479,25 @@ export class ChatGPTDirectoryController {
         });
     }
 
+    private readDirectoryRounds(frame: ConversationSurfaceFrameV1): ChatGPTConversationRound[] {
+        const token = JSON.stringify([frame.document?.key ?? null, frame.projectionId, frame.contentToken]);
+        if (token !== this.directoryRoundsToken) {
+            this.directoryRounds = this.buildDirectoryRoundsFromFrame(frame);
+            this.directoryRoundsToken = token;
+        }
+        return this.directoryRounds;
+    }
+
     private updateActivePosition(options?: { followRail?: boolean }): void {
         if (!this.rail) return;
         if (this.isViewportResizeSuspended()) return;
-        if (this.roundPositions.length === 0) {
+        if (this.firstRenderedPosition === 0) {
             this.rail.setActivePosition(0, { follow: options?.followRail });
             return;
         }
 
         const tracked = this.activePositionTracker.refreshNow();
-        const active = tracked.activePosition || this.roundPositions[0]?.position || 0;
+        const active = tracked.activePosition || this.firstRenderedPosition;
         if (active === this.activePosition && options?.followRail === undefined) return;
         this.activePosition = active;
         this.rail.setActivePosition(active, { follow: options?.followRail });

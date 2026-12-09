@@ -10,6 +10,7 @@ import { backgroundStorageQueue } from '../../../drivers/background/storage/asyn
 import { syncStoragePort } from '../../../drivers/background/storage/syncStoragePort';
 import { loadAndNormalize, planGetAll, planGetCategory, planReset, planSetCategory } from '../../../services/settings/settingsService';
 import { DEFAULT_SETTINGS } from '../../../core/settings/types';
+import { isInputEnhancementUpdate } from '../../../core/settings/inputEnhancement';
 
 type HandlerResult = { response: ExtResponse };
 
@@ -152,7 +153,10 @@ export async function handleSettingsRequest(request: ExtRequest): Promise<Handle
                     const category = request.payload.category as SettingsCategory;
                     const plan = planSetCategory(normalized, category, request.payload.value);
                     await persistSettings(plan.next);
-                    return { response: ok(request.id, request.type, { category }) };
+                    const settings = category === 'chatgptBehavior' && isInputEnhancementUpdate(request.payload.value)
+                        ? plan.next
+                        : undefined;
+                    return { response: ok(request.id, request.type, settings ? { category, settings } : { category }) };
                 } catch (e) {
                     const mapped = toErrorCode(e);
                     return { response: err(request.id, request.type, mapped.code, mapped.message) };

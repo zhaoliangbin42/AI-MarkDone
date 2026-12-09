@@ -22,10 +22,11 @@ import { normalizeShortcutSettings, type ShortcutSettings } from '../shortcuts';
 
 export type SettingsVersion = 6;
 
-export type ChatGPTDirectoryMode = 'preview' | 'expanded';
+export const CHATGPT_DIRECTORY_MODES = ['grouped', 'expanded'] as const;
+export type ChatGPTDirectoryMode = typeof CHATGPT_DIRECTORY_MODES[number];
 export type ChatGPTDirectoryPromptLabelMode = 'head' | 'headTail';
 export type ChatGPTAtomicMarkdownCopyShortcut = 'none' | 'mod-c' | 'mod-shift-c';
-export const PAGE_CONTROL_ACTIONS = ['toggle-page-bookmark', 'open-detached-reader', 'open-prompts', 'open-input-enhancement', 'chatgpt-refresh-message-navigation'] as const;
+export const PAGE_CONTROL_ACTIONS = ['annotation-panel', 'toggle-page-bookmark', 'open-detached-reader', 'open-prompts', 'open-input-enhancement', 'chatgpt-refresh-message-navigation'] as const;
 export type PageControlAction = typeof PAGE_CONTROL_ACTIONS[number];
 export const MESSAGE_CONTROL_ACTIONS = ['bookmark_toggle', 'copy_markdown', 'copy_prompt_reply', 'reader', 'export'] as const;
 export type MessageControlAction = typeof MESSAGE_CONTROL_ACTIONS[number];
@@ -87,11 +88,13 @@ export type ChatGPTBehaviorSettings = {
     atomicMarkdownCopyShortcut: ChatGPTAtomicMarkdownCopyShortcut;
     inputEnhancement: ChatGPTInputEnhancementSettings;
     showMessageStepper: boolean;
+    showAnnotationPanelControl: boolean;
     showPageBookmarkControl: boolean;
     showDetachedReaderControl: boolean;
     showPromptControl: boolean;
     showInputEnhancementControl: boolean;
     showRefreshNavigationControl: boolean;
+    autoLoadDirectoryOnOpen: boolean;
     showComposerInputEnhancementControl: boolean;
     showComposerAnnotationControl: boolean;
     pinnedPageControls: PageControlAction[];
@@ -241,7 +244,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     export: DEFAULT_EXPORT_SETTINGS,
     chatgptDirectory: {
         enabled: true,
-        mode: 'preview',
+        mode: 'grouped',
         promptLabelMode: 'head',
         hideOfficialNavigation: true,
         rightInsetPx: DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX,
@@ -260,11 +263,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
             lists: { ...DEFAULT_CHATGPT_INPUT_ENHANCEMENT_SETTINGS.lists },
         },
         showMessageStepper: true,
+        showAnnotationPanelControl: true,
         showPageBookmarkControl: true,
         showDetachedReaderControl: true,
         showPromptControl: true,
         showInputEnhancementControl: true,
         showRefreshNavigationControl: true,
+        autoLoadDirectoryOnOpen: true,
         showComposerInputEnhancementControl: true,
         showComposerAnnotationControl: true,
         pinnedPageControls: [],

@@ -72,10 +72,6 @@ export function createDefaultReaderCommentPrompts(): ReaderCommentPrompt[] {
     return DEFAULT_READER_COMMENT_PROMPTS.map((prompt) => ({ ...prompt }));
 }
 
-export function createDefaultReaderCommentPrompt(): ReaderCommentPrompt {
-    return createDefaultReaderCommentPrompts()[0]!;
-}
-
 export function createDefaultReaderCommentExportSettings(): ReaderCommentExportSettings {
     return {
         prompts: createDefaultReaderCommentPrompts(),

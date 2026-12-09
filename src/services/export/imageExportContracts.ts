@@ -51,24 +51,8 @@ export type PngArtifactMetadata = {
     partCount: number;
 };
 
-export type ImageExportArtifact = {
-    kind: 'png' | 'svg' | 'mathml' | 'zip';
-    mimeType: string;
-    filename: string;
-    blob: Blob;
-};
-
 export type ImageExportProgressEvent = {
     phase: ImageRenderPhase;
     completed?: number;
     total?: number;
 };
-
-export type ImageExportFailure = {
-    code: ImageExportErrorCode;
-    message: string;
-};
-
-export type ImageExportResult =
-    | { ok: true; artifacts: ImageExportArtifact[]; fallback?: 'download' }
-    | { ok: false; error: ImageExportFailure };

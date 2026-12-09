@@ -1,4 +1,8 @@
 {
+    "conversationSearchLocating": {"message": "正在定位匹配位置…"},
+    "conversationSearchQuestion": {"message": "提问"},
+    "conversationSearchLimit": {"message": "请缩小搜索范围以查看其他结果"},
+    "conversationSearchOccurrenceUnavailable": {"message": "无法安全定位这一处内容，请刷新对话后重试。"},
     "conversationSearchSummary": {"message": "已获取的消息 · $1 条结果"},
     "conversationSearchMore": {"message": "显示更多结果"},
     "replyOutlineLabel": {"message": "回复大纲"},
@@ -1465,6 +1469,7 @@
         "message": "输入反斜杠和提示词触发词（如 \\translate），查看匹配的提示词；公式内的反斜杠用于 LaTeX 联想。",
         "description": "Prompt 联想触发行为"
     },
+    "promptBasicAutocompleteHint": { "message": "↑↓ 选择 · Enter/Tab 插入 · Esc 关闭" },
     "promptAutocompleteKeyboardHint": {
         "message": "↑/↓ 选择 · Enter/Tab 插入 · → 连同注释插入 · Esc 关闭",
         "description": "Prompt 联想下方显示的触发方式和键盘提示"
@@ -1486,8 +1491,20 @@
         "description": "Formula preview loading state"
     },
     "chatgptFormulaPreviewError": {
-        "message": "当前公式暂时无法预览",
+        "message": "无法生成公式预览。",
         "description": "Formula preview error state"
+    },
+    "chatgptFormulaPreviewRendererUnavailable": {
+        "message": "无法连接公式渲染器。重试可再次预览当前公式。",
+        "description": "Formula preview renderer is unavailable and can be retried"
+    },
+    "chatgptFormulaPreviewInvalidResult": {
+        "message": "公式渲染器未返回可用的预览。",
+        "description": "Formula preview renderer returned an invalid result"
+    },
+    "chatgptFormulaPreviewTooLong": {
+        "message": "公式太长，无法预览。请缩短公式或拆成多个公式。",
+        "description": "Formula exceeds the preview length limit"
     },
     "chatgptPromptAutocompleteLabel": {
         "message": "输入时提示已保存的提示词",
@@ -1556,9 +1573,17 @@
         "description": "Message for chatgptPageWidthScaleNormal"
     },
     "chatgptRefreshMessageNavigation": {
-        "message": "刷新消息导航",
+        "message": "刷新消息目录",
         "description": "Message for chatgptRefreshMessageNavigation"
     },
+    "chatgptDirectoryUnknownDate": {"message": "日期未知"},
+    "chatgptDirectoryGroupCount": {"message": "$1 轮"},
+    "chatgptDirectoryGroupSingleCount": {"message": "1 轮"},
+    "chatgptDirectoryGroupRoundRange": {"message": "第 $1–$2 轮"},
+    "chatgptDirectoryGroupSingleRound": {"message": "第 $1 轮"},
+    "chatgptDirectoryGroupPreview": {"message": "预览消息"},
+    "chatgptDirectoryGroupBack": {"message": "返回消息列表"},
+    "chatgptDirectoryGroupPromptTime": {"message": "提问时间"},
     "chatgptNavigationSeekStepLabel": {
         "message": "查找未加载消息时的滚动步长",
         "description": "Message for chatgptNavigationSeekStepLabel"
@@ -1579,21 +1604,27 @@
         "message": "在对话右侧查看消息列表，并点击跳转。",
         "description": "Message for chatgptDirectoryEnabledDesc"
     },
+    "chatgptDirectoryAutoLoadLabel": {
+        "message": "自动触发目录全量加载"
+    },
+    "chatgptDirectoryAutoLoadDesc": {
+        "message": "ChatGPT 默认可能只加载部分消息，目录初次显示的条目较少。开启后，插件会尝试让 ChatGPT 加载全部消息。打开对话时，页面可能刷新一次，耗时稍长。"
+    },
     "chatgptDirectoryModeLabel": {
         "message": "目录条显示方式",
         "description": "Message for chatgptDirectoryModeLabel"
     },
     "chatgptDirectoryModeDesc": {
-        "message": "手风琴：保持紧凑条目，悬停时突出附近条目。展开：鼠标移入时展开消息标题。",
+        "message": "聚合保留最近 20 轮，并按日期整理更早的消息。展开会显示完整消息列表。",
         "description": "Message for chatgptDirectoryModeDesc"
-    },
-    "chatgptDirectoryModePreview": {
-        "message": "手风琴",
-        "description": "Message for chatgptDirectoryModePreview"
     },
     "chatgptDirectoryModeExpanded": {
         "message": "展开",
         "description": "Message for chatgptDirectoryModeExpanded"
+    },
+    "chatgptDirectoryModeGrouped": {
+        "message": "聚合",
+        "description": "Message for chatgptDirectoryModeGrouped"
     },
     "chatgptDirectoryPromptLabelModeLabel": {
         "message": "长消息标题同时显示开头和结尾",
@@ -3258,18 +3289,6 @@
         "message": "正在生成…",
         "description": "Message for streamingStatus"
     },
-    "enableFormulaOnlyOnGemini": {
-        "message": "在 Gemini 启用公式复制。",
-        "description": "Message for enableFormulaOnlyOnGemini"
-    },
-    "enableFormulaOnlyOnClaude": {
-        "message": "在 Claude 启用公式复制。",
-        "description": "Message for enableFormulaOnlyOnClaude"
-    },
-    "enableFormulaOnlyOnDeepSeek": {
-        "message": "在 DeepSeek 启用公式复制。",
-        "description": "Message for enableFormulaOnlyOnDeepSeek"
-    },
     "detachedReaderOpened": {
         "message": "已打开独立阅读器",
         "description": "Message for detachedReaderOpened"
@@ -3703,6 +3722,7 @@
         "message": "已保存。请恢复原值后重试，或关闭再重新编辑。",
         "description": "The saved mutation cannot be replayed with a different value after refresh failure."
     },
+    "bookmarkMoveAction": { "message": "移动" },
     "libraryMoveTo": {
         "message": "移动到",
         "description": "Library operation label."
@@ -4411,10 +4431,6 @@
         "message": "阅读器标题大纲",
         "description": "Settings UI: settingsPreferenceReaderShowOutlineInReader"
     },
-    "settingsPreferenceReaderPersistAnnotations": {
-        "message": "保存新建的注释",
-        "description": "Settings UI: settingsPreferenceReaderPersistAnnotations"
-    },
     "settingsPreferenceReaderDefaultOpenMode": {
         "message": "阅读器打开方式",
         "description": "Settings UI: settingsPreferenceReaderDefaultOpenMode"
@@ -4532,7 +4548,7 @@
         "description": "Settings UI: settingsPreferenceChatgptBehaviorShowInputEnhancementControl"
     },
     "settingsPreferenceChatgptBehaviorShowRefreshNavigationControl": {
-        "message": "刷新导航按钮",
+        "message": "刷新目录按钮",
         "description": "Settings UI: settingsPreferenceChatgptBehaviorShowRefreshNavigationControl"
     },
     "settingsPreferenceChatgptBehaviorShowComposerInputEnhancementControl": {
@@ -4704,8 +4720,8 @@
         "description": "Settings selection preview hint"
     },
     "settingsButtonsDirectoryHint": {
-        "message": "消息目录开启时，箭头固定在页面右下角、品牌按钮上方。此开关只控制显示，不改变方向键导航。",
-        "description": "Settings Directory arrow preview hint"
+        "message": "刷新和翻页按钮显示在右下角，翻页快捷键可单独设置。",
+        "description": "Settings Directory controls hint"
     },
     "settingsReloadForUpdate": {
         "message": "请重新加载扩展并刷新页面，以使用这些设置。",
@@ -5008,7 +5024,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewNavigationPreviewDescription": {
-        "message": "不离开当前阅读位置就能预览其他回复，也能从预览打开阅读器或导出。",
+        "message": "预览其他回复时可留在当前阅读位置，也能直接复制、打开阅读器、添加书签或导出。",
         "description": "Feature overview description"
     },
     "featureOverviewNavigationPreviewEntry": {
@@ -5092,11 +5108,11 @@
         "description": "Feature overview description"
     },
     "featureOverviewCopySelectionEntry": {
-        "message": "回复或阅读器选区 → 复制",
+        "message": "回复或阅读器选区 → 复制 Markdown",
         "description": "Feature overview entry"
     },
     "featureOverviewCopySelectionNote": {
-        "message": "官网快捷键可改为 Cmd/Ctrl＋C 或关闭；阅读器中使用 Cmd/Ctrl＋C。",
+        "message": "可在设置 → 按钮与快捷键 → 快捷键中修改或停用该组合。",
         "description": "Feature overview usage note"
     },
     "featureOverviewExportFormatsTitle": {
@@ -5104,7 +5120,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewExportFormatsDescription": {
-        "message": "把一条或多条回复保存为 Markdown、PDF 或 PNG；多张图片可打包为 ZIP，生成时可查看进度或取消。",
+        "message": "可将所选消息导出为 Markdown、PDF、一张 PNG 长图，或带图片附件的离线 Markdown ZIP。准备文件时可查看进度或取消。",
         "description": "Feature overview description"
     },
     "featureOverviewExportFormatsEntry": {
@@ -5288,11 +5304,11 @@
         "description": "Feature overview description"
     },
     "featureOverviewFormulaAssetsEntry": {
-        "message": "回复公式或输入公式预览 → 导出操作；设置 → 按钮 → 公式",
+        "message": "回复公式或输入公式预览 → 导出操作。可在设置 → 按钮与快捷键 → 按钮 → 公式中配置。",
         "description": "Feature overview entry"
     },
     "featureOverviewFormulaAssetsNote": {
-        "message": "回复中的图片按钮需先开启；SVG 和 MathML 需要可用的公式源码。",
+        "message": "在设置中启用所需操作。SVG 和 MathML 需要可用的公式源码。",
         "description": "Feature overview usage note"
     },
     "featureOverviewSectionLibraryTitle": {
@@ -5512,7 +5528,7 @@
         "description": "Feature overview description"
     },
     "featureOverviewSettingsButtonsEntry": {
-        "message": "设置 → 按钮",
+        "message": "设置 → 按钮与快捷键 → 按钮",
         "description": "Feature overview entry"
     },
     "featureOverviewSettingsContentRulesTitle": {
@@ -5587,6 +5603,52 @@
         "message": "说明",
         "description": "Feature overview table column header"
     },
+    "pdfEditorOpen": {"message": "预览与编辑"},
+    "pdfEditorPreparingDraft": {"message": "正在准备 PDF 草稿…"},
+    "pdfEditorDiscardTitle": {"message": "放弃 PDF 草稿的修改？"},
+    "pdfEditorDiscardMessage": {"message": "这些修改仅应用于此 PDF 草稿。"},
+    "pdfEditorDiscard": {"message": "放弃修改"},
+    "pdfEditorContinue": {"message": "继续编辑"},
+    "pdfEditorTitle": {"message": "PDF 草稿"},
+    "pdfEditorSavePdf": {"message": "保存 PDF"},
+    "pdfEditorInsertImage": {"message": "插入图片"},
+    "pdfEditorImageLoading": {"message": "正在加载图片…"},
+    "pdfEditorImageInvalid": {"message": "请选择小于 8 MB 的 PNG、JPEG、WebP 或 GIF 图片。"},
+    "pdfEditorPreparingPrint": {"message": "正在准备打印预览…"},
+    "pdfEditorImageBudget": {"message": "此草稿已达到图片容量上限。"},
+    "pdfEditorMarkdown": {"message": "Markdown"},
+    "pdfEditorPreview": {"message": "PDF 版式"},
+    "pdfEditorPaginationNote": {"message": "最终分页见打印预览"},
+    "pdfEditorPageSettings": {"message": "页面设置"},
+    "pdfEditorTheme": {"message": "主题"},
+    "pdfEditorThemeFormal": {"message": "正式"},
+    "pdfEditorThemeClean": {"message": "简洁"},
+    "pdfEditorThemeNotes": {"message": "讲义"},
+    "pdfEditorPaperSize": {"message": "纸张"},
+    "pdfEditorMarginsMm": {"message": "页边距（毫米）"},
+    "pdfEditorInlineMath": {"message": "插入行内公式"},
+    "pdfEditorBlockMath": {"message": "插入行间公式"},
+    "pdfEditorPreviewFailed": {"message": "无法更新预览。"},
+    "pdfEditorFormattingTools": {"message": "格式工具"},
+    "pdfEditorHeadingLevel": {"message": "标题级别"},
+    "pdfEditorParagraph": {"message": "正文"},
+    "pdfEditorHeadingOption": {"message": "$1 级标题"},
+    "pdfEditorUndo": {"message": "撤销"},
+    "pdfEditorRedo": {"message": "重做"},
+    "pdfEditorBold": {"message": "粗体"},
+    "pdfEditorItalic": {"message": "斜体"},
+    "pdfEditorStrike": {"message": "删除线"},
+    "pdfEditorInsertLink": {"message": "插入链接"},
+    "pdfEditorLinkText": {"message": "链接文字"},
+    "pdfEditorBulletList": {"message": "无序列表"},
+    "pdfEditorNumberedList": {"message": "有序列表"},
+    "pdfEditorTaskList": {"message": "任务列表"},
+    "pdfEditorQuote": {"message": "引用"},
+    "pdfEditorInlineCode": {"message": "行内代码"},
+    "pdfEditorCodeBlock": {"message": "代码块"},
+    "pdfEditorTable": {"message": "插入表格"},
+    "pdfEditorTableColumn": {"message": "第 $1 列"},
+    "pdfEditorRule": {"message": "分隔线"},
     "pdfImageUnavailable": {
         "message": "图片未能加载",
         "description": "Label for PDF images that could not load"
@@ -5909,5 +5971,65 @@
     },
     "detachedReaderBookmarksFailed": {
         "message": "书签状态读取失败，不影响阅读正文；请刷新阅读器重试书签。"
+    },
+    "annotationPanelAutoFloat": {"message": "窗口较窄，已自动悬浮；点击保持悬浮"},
+    "annotationPanelDockNarrow": {"message": "加宽窗口后可停靠到右侧"},
+    "annotationPanelDock": { "message": "停靠到右侧" },
+    "annotationPanelFloat": { "message": "切换为悬浮" },
+    "annotationPanelResizeLeft": { "message": "从左下角调整大小" },
+    "annotationPanelResizeWidth": { "message": "调整侧栏宽度" },
+    "annotationPanelTitle": {
+        "message": "高亮栏"
+    },
+    "annotationPanelMove": {
+        "message": "移动高亮栏（支持方向键）"
+    },
+    "annotationPanelLock": {
+        "message": "锁定位置和大小"
+    },
+    "annotationPanelManage": {
+        "message": "管理与插入注释"
+    },
+    "annotationPanelAll": {
+        "message": "全部"
+    },
+    "annotationPanelNotes": {
+        "message": "文字注释"
+    },
+    "annotationPanelMessage": {
+        "message": "消息"
+    },
+    "annotationPanelExpand": {
+        "message": "展开"
+    },
+    "annotationPanelCollapse": {
+        "message": "收起"
+    },
+    "annotationPanelLocate": {
+        "message": "定位原文"
+    },
+    "annotationPanelLoadFailed": {
+        "message": "部分高亮读取失败，已读取的内容仍可查看。请重试。"
+    },
+    "annotationPanelFilteredEmpty": {
+        "message": "没有符合筛选条件的高亮。"
+    },
+    "annotationPanelEmpty": {
+        "message": "当前对话还没有高亮。"
+    },
+    "annotationPanelFiltered": {
+        "message": "当前仅显示所选颜色，其他已保存高亮可在“全部”中查看。"
+    },
+    "annotationPanelLocateFailed": {
+        "message": "无法定位这段高亮原文。回复可能尚未加载、已更改，或有多处相同文字。"
+    },
+    "annotationPanelActionFailed": {
+        "message": "操作未完成。请重试；若插件已更新，请刷新对话页面。"
+    },
+    "annotationPanelStateFailed": {
+        "message": "窗口偏好读取或保存失败，不影响已保存的高亮内容。"
+    },
+    "annotationPanelMoreActions": {
+        "message": "更多高亮操作"
     }
 }

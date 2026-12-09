@@ -3,11 +3,11 @@
 ## Status
 
 Superseded as a standalone production module by ADR-0018. Its bounded
-`RenderedContentCompilerV2`, slot-topology, and surface-fencing techniques are
-used behind PageIndex/Host Monitor. The standalone discovery module, virtual
-host adapter, and stable-capture classes and tests have been deleted; they are
-not compatibility production paths. Installed Chrome MV3 and Firefox MV2
-acceptance remains separate.
+`RenderedContentCompilerV2` remains in use behind the runtime Host Monitor.
+PageIndex and the Repository own the current slot evidence and ordering. The
+standalone discovery module, experimental topology decoder, virtual host
+adapter, and stable-capture classes and tests have been removed. Installed
+Chrome MV3 and Firefox MV2 acceptance remains separate.
 
 ## Context
 

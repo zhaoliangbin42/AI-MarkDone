@@ -12,6 +12,7 @@ import { setLocale } from '@/ui/content/components/i18n';
 import { ChatGPTConversationSurface } from '@/drivers/content/chatgpt/ChatGPTConversationSurface';
 import type { ConversationSurfacePortV1 } from '@/contracts/conversationSurface';
 import { richSvgBlock } from '../../../../helpers/richContentFixtures';
+import * as richContentProjection from '@/services/content/richContentProjection';
 import {
     createConversationContentSource,
     readyConversationState,
@@ -334,6 +335,8 @@ describe('ChatGPTDirectoryController', () => {
         const engine = { subscribe: vi.fn(() => () => undefined) } as any;
         const controller = createDirectoryController(adapter, engine);
         const anchor = document.getElementById('user-1') as HTMLElement;
+        setRect(anchor, 0, 40);
+        setRect(document.querySelector<HTMLElement>('[data-message-id="a1"]')!, 40, 180);
         anchor.scrollIntoView = vi.fn();
 
         (controller as any).ensureRail();
@@ -350,6 +353,73 @@ describe('ChatGPTDirectoryController', () => {
         expect(anchor.scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
         expect(navigationMocks.highlightNavigationTarget).toHaveBeenCalledWith(anchor);
         expect(navigationMocks.scrollToBookmarkTargetWithRetry).not.toHaveBeenCalled();
+    });
+
+    it.each(['aligned', 'drifted'] as const)('verifies the %s exact target after a delayed final alignment check', async (landing) => {
+        const adapter = new ChatGPTTestAdapter();
+        const root = document.createElement('main');
+        root.append(...Array.from(document.body.children));
+        document.body.append(root);
+        setRect(root, 0, 600);
+        adapter.getConversationScrollRoot = () => root;
+        const anchor = document.getElementById('user-1')!;
+        const reply = document.getElementById('assistant-1')!;
+        const userContent = anchor.firstElementChild!;
+        const assistantContent = reply.querySelector<HTMLElement>('[data-message-author-role="assistant"]')!;
+        userContent.remove();
+        assistantContent.remove();
+        anchor.setAttribute('data-turn-key', 'u1');
+
+        const scroll = vi.fn()
+            .mockImplementationOnce(() => {
+                anchor.append(userContent);
+                reply.append(assistantContent);
+            })
+            .mockImplementationOnce(() => {
+                setRect(anchor, 0, 40);
+                setRect(assistantContent, 40, 180);
+                window.setTimeout(() => {
+                    setRect(anchor, -28_854, -28_814);
+                    setRect(assistantContent, -28_814, -28_674);
+                }, 20);
+            })
+            .mockImplementationOnce(() => {
+                setRect(anchor, 0, 40);
+                setRect(assistantContent, 40, 180);
+            });
+        anchor.scrollIntoView = scroll;
+        navigationMocks.showToast.mockClear();
+        const controller = createDirectoryController(adapter, {
+            getState: () => buildState(buildSnapshot()),
+            subscribe: () => () => undefined,
+        });
+        controller.init('light');
+        const button = document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!
+            .querySelector<HTMLButtonElement>('.rail__item[data-position="1"]')!;
+
+        button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        button.click();
+        await vi.advanceTimersByTimeAsync(80);
+
+        expect(scroll).toHaveBeenCalledTimes(3);
+        expect(anchor.getBoundingClientRect().top).toBe(0);
+        expect(navigationMocks.highlightNavigationTarget).not.toHaveBeenCalled();
+        if (landing === 'drifted') {
+            setRect(anchor, -240, -200);
+            setRect(assistantContent, -200, -60);
+        }
+        // Host work delays the next alignment callback past the local wait.
+        vi.setSystemTime(Date.now() + 900);
+        await vi.advanceTimersByTimeAsync(120);
+
+        expect(scroll).toHaveBeenCalledTimes(3);
+        if (landing === 'aligned') {
+            expect(navigationMocks.showToast).not.toHaveBeenCalled();
+            expect(navigationMocks.highlightNavigationTarget).toHaveBeenCalledWith(anchor);
+        } else {
+            expect(navigationMocks.showToast).toHaveBeenCalledOnce();
+            expect(navigationMocks.highlightNavigationTarget).not.toHaveBeenCalled();
+        }
     });
 
     it('uses the current assistant identity when a visible rail button has an old turn ID', async () => {
@@ -433,6 +503,8 @@ describe('ChatGPTDirectoryController', () => {
                 <div data-message-author-role="assistant" data-message-id="a2"></div>
               </section>
             `;
+            setRect(document.getElementById('user-2')!, 0, 40);
+            setRect(assistantSlot.querySelector<HTMLElement>('[data-message-id="a2"]')!, 40, 180);
             (document.getElementById('user-2') as HTMLElement).scrollIntoView = targetAnchorScroll;
         });
 
@@ -460,6 +532,10 @@ describe('ChatGPTDirectoryController', () => {
         const navigate = vi.spyOn((controller as any).navigation as ConversationNavigationCoordinator, 'navigate');
         const firstAnchor = document.getElementById('user-1')!;
         const secondAnchor = document.getElementById('user-2')!;
+        setRect(firstAnchor, 0, 40);
+        setRect(secondAnchor, 0, 40);
+        setRect(document.querySelector<HTMLElement>('[data-message-id="a1"]')!, 40, 180);
+        setRect(document.querySelector<HTMLElement>('[data-message-id="a2"]')!, 40, 180);
         firstAnchor.scrollIntoView = vi.fn();
         secondAnchor.scrollIntoView = vi.fn();
 
@@ -1018,6 +1094,50 @@ describe('ChatGPTDirectoryController', () => {
         expect(source.read().snapshot?.turns[0]?.assistantMarkdown).toBe('![Diagram](aimd-rich:block-1)');
     });
 
+    it('reuses rich display projection on bookmark notifications while still refreshing bookmark identities', async () => {
+        const adapter = new ChatGPTTestAdapter();
+        const state = readyConversationState(buildSnapshot());
+        const first = state.snapshot.turns[0]!;
+        const source = createConversationContentSource({ ...state, snapshot: { ...state.snapshot, turns: [
+            { ...first, assistantMarkdown: '![Diagram](aimd-rich:block-1)', assistantRichBlocks: [richSvgBlock()] },
+            state.snapshot.turns[1]!,
+        ] } });
+        const surface = new ChatGPTConversationSurface({ adapter, content: source });
+        directorySurfaces.add(surface);
+        let bookmarkChanged: (() => void) | undefined;
+        const resolvePositions = vi.fn(() => new Set<number>());
+        const controller = new ChatGPTDirectoryController(adapter, {
+            subscribe: listener => { bookmarkChanged = listener; return () => { bookmarkChanged = undefined; }; },
+            resolveConversationBookmarkPositions: resolvePositions,
+        }, { surface });
+        directoryControllers.add(controller);
+        const project = vi.spyOn(richContentProjection, 'projectRichContentMarkdown');
+        controller.init('light');
+        await vi.advanceTimersByTimeAsync(600);
+        expect(project).toHaveBeenCalled();
+        project.mockClear();
+        resolvePositions.mockClear();
+        resolvePositions.mockReturnValue(new Set([2]));
+
+        bookmarkChanged?.();
+
+        expect(project).not.toHaveBeenCalled();
+        expect(resolvePositions).toHaveBeenCalledWith(expect.any(String), [
+            { position: 1, assistantMessageId: 'a1' }, { position: 2, assistantMessageId: 'a2' },
+        ]);
+        const root = document.getElementById('aimd-chatgpt-directory-rail')!.shadowRoot!;
+        expect(root.querySelector('[data-position="2"]')?.getAttribute('data-bookmarked')).toBe('1');
+
+        const current = source.read();
+        source.publish({ ...current, snapshot: { ...current.snapshot!, contentToken: 'updated-content', turns: [
+            { ...current.snapshot!.turns[0]!, userText: 'Updated question', assistantRichBlocks: [richSvgBlock({ fallbackMarkdown: 'Updated diagram' })] },
+            current.snapshot!.turns[1]!,
+        ] } });
+        await vi.advanceTimersByTimeAsync(600);
+        expect(project).toHaveBeenCalledOnce();
+        expect(root.querySelector('[data-position="1"]')?.getAttribute('aria-label')).toContain('Updated question');
+    });
+
     it('shows the same bounded preview in expanded mode and preserves Unicode characters', () => {
         const rail = new ChatGPTDirectoryRail('light', () => undefined);
         const longText = `${'中'.repeat(210)}🧭`;
@@ -1166,7 +1286,7 @@ describe('ChatGPTDirectoryController', () => {
         expect(previewCss).toContain('display: none;');
         expect(railCss).toContain('@media (max-width: 720px)');
         expect(railCss).toContain('@media (max-width: 560px)');
-        expect(railCss).toContain(':host { display: none; }');
+        expect(railCss).toContain(':host(:not([data-grouped="1"])) { display: none; }');
 
         rail.dispose();
     });
@@ -2099,6 +2219,33 @@ describe('ChatGPTDirectoryRail active following', () => {
         expect(list.scrollTop).toBe(135);
         expect(scrollIntoView).not.toHaveBeenCalled();
         rail.dispose();
+    });
+
+    it('changes only the previous and next active rows without disturbing focus or scroll', () => {
+        const rail = new ChatGPTDirectoryRail('light', vi.fn());
+        document.body.append(rail.getElement());
+        rail.setRounds(Array.from({ length: 20 }, (_, index) => ({
+            ...buildSnapshot().rounds[0]!, id: `round-${index + 1}`, position: index + 1, messageId: `a${index + 1}`,
+        })));
+        rail.setActivePosition(1, { follow: false });
+        const root = rail.getElement().shadowRoot!;
+        const list = root.querySelector<HTMLElement>('.rail__list')!;
+        const focused = root.querySelector<HTMLButtonElement>('[data-position="3"]')!;
+        focused.focus();
+        list.scrollTop = 77;
+        const observer = new MutationObserver(() => undefined);
+        observer.observe(list, { subtree: true, attributes: true, childList: true });
+        try {
+            rail.setActivePosition(2, { follow: false });
+            const changes = observer.takeRecords();
+            expect(changes).toHaveLength(2);
+            expect(changes.map(change => (change.target as HTMLElement).dataset.position)).toEqual(['1', '2']);
+            expect(root.activeElement).toBe(focused);
+            expect(list.scrollTop).toBe(77);
+        } finally {
+            observer.disconnect();
+            rail.dispose();
+        }
     });
 
     it('follows the current position after late history supplies its previously missing row', () => {

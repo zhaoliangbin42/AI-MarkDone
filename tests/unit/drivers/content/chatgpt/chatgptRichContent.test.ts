@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ChatGPTAdapter } from '@/drivers/content/adapters/sites/chatgpt';
 import { copyMarkdownFromMessage } from '@/services/copy/copy-markdown';
 import {
@@ -113,23 +113,47 @@ describe('ChatGPT rich content capture boundary', () => {
             .toEqual(surfaces.map(({ block }) => block));
     });
 
+    it('keeps rich-content classification local in a long reply with nested and disjoint visuals', () => {
+        const root = document.createElement('div');
+        root.innerHTML = `${'<p><strong>Long reply body</strong><span>more text</span></p>'.repeat(500)}
+          <div data-testid="chatgpt-chart-content-reference"><svg><title>Nested chart</title></svg></div>
+          <svg><title>Standalone diagram</title></svg>`;
+        const closest = vi.spyOn(Element.prototype, 'closest');
+        try {
+            const surfaces = collectChatGPTRichBlockSurfaces(root);
+            expect(surfaces.map(({ block }) => block.kind)).toEqual(['html', 'svg']);
+            expect(surfaces[1]!.block.label).toBe('Standalone diagram');
+            expect(closest.mock.calls.length).toBeLessThan(30);
+        } finally {
+            closest.mockRestore();
+        }
+    });
+
     it('normalizes visual-only content into a canonical internal image plus a sidecar', () => {
         const root = document.createElement('div');
         root.innerHTML = '<svg viewBox="0 0 120 80"><path d="M0 0L20 20"/></svg>';
         const blocks = normalizeChatGPTRichBlocks(root);
         expect(blocks).toHaveLength(1);
-        expect(root.querySelector('img')?.getAttribute('src')).toBe(`aimd-rich:${blocks[0].id}`);
+        const marker = root.querySelector('img');
+        expect(marker).not.toBeNull();
+        expect(marker?.hasAttribute('src')).toBe(false);
         expect(root.querySelector('svg')).toBeNull();
     });
 
-    it('preserves rich refs and sidecars through the actual current-message copy seam', () => {
+    it('preserves rich refs and sidecars through current-message copy without assigning an image resource URL', () => {
         const root = document.createElement('div');
         root.innerHTML = '<div data-message-author-role="assistant" data-message-id="a"><div class="markdown prose"><p>Before.</p><svg viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg><p>After.</p></div></div>';
-        const result = copyMarkdownFromMessage(new ChatGPTAdapter(), root.firstElementChild as HTMLElement);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-        expect(result.richBlocks).toHaveLength(1);
-        expect(result.markdown).toMatch(/^Before\.\n\n!\[.*\]\(aimd-rich:[^)]+\)\n\nAfter\.$/);
+        const setAttribute = vi.spyOn(HTMLImageElement.prototype, 'setAttribute');
+        try {
+            const result = copyMarkdownFromMessage(new ChatGPTAdapter(), root.firstElementChild as HTMLElement);
+            expect(setAttribute.mock.calls.filter(([name]) => name === 'src')).toEqual([]);
+            expect(result.ok).toBe(true);
+            if (!result.ok) return;
+            expect(result.richBlocks).toHaveLength(1);
+            expect(result.markdown).toMatch(/^Before\.\n\n!\[.*\]\(aimd-rich:[^)]+\)\n\nAfter\.$/);
+        } finally {
+            setAttribute.mockRestore();
+        }
     });
 
     it('gives different geometry different identities even when captions match', () => {

@@ -128,6 +128,11 @@ export abstract class SiteAdapter {
      */
     abstract isStreamingMessage(messageElement: HTMLElement): boolean;
 
+    /** Capture only for one synchronous read batch; never retain across events or awaits. */
+    captureStreamingState(): (messageElement: HTMLElement) => boolean {
+        return messageElement => this.isStreamingMessage(messageElement);
+    }
+
     /**
      * A stable-ish identifier for a message element.
      *

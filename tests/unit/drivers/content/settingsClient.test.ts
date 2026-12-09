@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/core/settings/types';
 import { getEffectiveBinding, withShortcutBinding } from '@/core/shortcuts';
+import { InputEnhancementPopover } from '@/ui/content/components/InputEnhancementPopover';
+import { ChatGPTComposerEditingController } from '@/ui/content/controllers/ChatGPTComposerEditingController';
 
 let storageListener: ((changes: any, areaName: string) => void) | null = null;
 const sendExtRequest = vi.fn(async (request: any) => ({
@@ -21,6 +23,9 @@ vi.mock('@/drivers/shared/browser', () => ({
                 addListener: (listener: (changes: any, areaName: string) => void) => {
                     storageListener = listener;
                 },
+                removeListener: (listener: typeof storageListener) => {
+                    if (storageListener === listener) storageListener = null;
+                },
             },
         },
     },
@@ -34,6 +39,70 @@ describe('SettingsClient', () => {
     beforeEach(() => {
         storageListener = null;
         sendExtRequest.mockClear();
+    });
+
+    it('applies a confirmed Enter policy to the open composer before storage or a second read arrives', async () => {
+        const initial = structuredClone(DEFAULT_SETTINGS);
+        initial.chatgptBehavior.inputEnhancement.enterKeyNewline = false;
+        const updated = structuredClone(initial);
+        updated.chatgptBehavior.inputEnhancement.enterKeyNewline = true;
+        const originalRequest = sendExtRequest.getMockImplementation()!;
+        sendExtRequest.mockImplementation(() => new Promise(() => {})).mockImplementationOnce(async request => ({
+            kind: 'response',
+            response: { v: 1, id: request.id, type: request.type, ok: true, data: { settings: initial } },
+        })).mockImplementationOnce(async request => ({
+            kind: 'response',
+            response: {
+                v: 1, id: request.id, type: request.type, ok: true,
+                data: { category: 'chatgptBehavior', settings: updated },
+            },
+        }));
+        const { SettingsClient } = await import('@/drivers/content/settings/settingsClient');
+        const client = new SettingsClient();
+        const composer = document.createElement('textarea');
+        const trigger = document.createElement('button');
+        document.body.append(composer, trigger);
+        const editing = new ChatGPTComposerEditingController({ getComposerInputElement: () => composer } as any);
+        let save: Promise<boolean> | undefined;
+        const popup = new InputEnhancementPopover(patch => {
+            save = client.setCategory('chatgptBehavior', { inputEnhancement: patch });
+            return save;
+        });
+        client.subscribe(({ settings }) => {
+            editing.setInputEnhancementSettings(settings.chatgptBehavior.inputEnhancement);
+            popup.updateSettings(settings.chatgptBehavior.inputEnhancement);
+        });
+        trigger.addEventListener('click', () => popup.toggle(trigger));
+        editing.init();
+        const enter = (modifiers: KeyboardEventInit = {}) => composer.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...modifiers }),
+        );
+        try {
+            await client.init();
+            composer.value = 'Draft';
+            composer.focus();
+            composer.setSelectionRange(5, 5);
+            expect(enter()).toBe(true);
+
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            trigger.click();
+            const toggle = popup.host.shadowRoot!.querySelector<HTMLInputElement>('[data-role="chatgptInputEnhancementEnterLabel"]')!;
+            toggle.click();
+            expect(save).toBeDefined();
+            await expect(save).resolves.toBe(true);
+            expect(enter({ shiftKey: true })).toBe(true);
+            expect(enter({ isComposing: true })).toBe(true);
+            expect(enter()).toBe(false);
+            expect(composer.value).toBe('Draft\n');
+            expect(sendExtRequest).toHaveBeenCalledTimes(2);
+        } finally {
+            popup.dispose();
+            editing.dispose();
+            client.dispose();
+            composer.remove();
+            trigger.remove();
+            sendExtRequest.mockImplementation(originalRequest);
+        }
     });
 
     it('hydrates v6 shortcut preferences and applies live sync changes without resetting overrides', async () => {

@@ -60,7 +60,9 @@ describe('background entry changelog notice wiring', () => {
             },
             tabs: {
                 get: vi.fn(async (tabId: number) => ({ id: tabId, url: 'https://chatgpt.com/c/mock' })),
-                sendMessage: vi.fn(async () => ({ ok: true })),
+                sendMessage: vi.fn(async (_tabId: number, request: { v: number; id: string; type: string }) => ({
+                    v: request.v, id: request.id, type: request.type, ok: true, data: { pong: true },
+                })),
                 onUpdated: {
                     addListener: vi.fn((listener: typeof tabUpdatedListener) => {
                         tabUpdatedListener = listener;
@@ -233,6 +235,16 @@ describe('background entry changelog notice wiring', () => {
         expect(tabs.sendMessage).toHaveBeenCalledWith(42, expect.objectContaining({ type: 'ping' }), expect.any(Function));
     });
 
+    it('ignores browser action clicks with a stale or incomplete ping reply', async () => {
+        await import('@/runtimes/background/entry');
+        const tabs = (globalThis as any).browser.tabs;
+        for (const response of [undefined, { v: 1, id: 'earlier_request', type: 'ping', ok: true, data: { pong: true } }]) {
+            tabs.sendMessage.mockClear().mockResolvedValueOnce(response);
+            await actionClickedListener?.({ id: 42, url: 'https://chatgpt.com/c/mock' });
+            expect(tabs.sendMessage).toHaveBeenCalledTimes(1);
+        }
+    });
+
     it('updates action state from content ready when sender tab is available', async () => {
         await import('@/runtimes/background/entry');
         const sendResponse = vi.fn();
@@ -262,5 +274,20 @@ describe('background entry changelog notice wiring', () => {
         await Promise.resolve();
 
         expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true, data: { ready: false } }));
+    });
+
+    it('dispatches the request only to the handler for its family', async () => {
+        await import('@/runtimes/background/entry');
+        const { handleSettingsRequest } = await import('@/runtimes/background/handlers/settings');
+        const { handleBookmarksRequest } = await import('@/runtimes/background/handlers/bookmarks');
+        const request = { v: 1, id: 'bookmarks_1', type: 'bookmarks:list' } as const;
+        const response = { ...request, ok: true, data: { bookmarks: [] } } as const;
+        vi.mocked(handleBookmarksRequest).mockResolvedValueOnce({ response });
+        const sendResponse = vi.fn();
+
+        expect(runtimeMessageListener?.(request, {}, sendResponse)).toBe(true);
+        await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledExactlyOnceWith(response));
+        expect(handleBookmarksRequest).toHaveBeenCalledExactlyOnceWith(request);
+        expect(handleSettingsRequest).not.toHaveBeenCalled();
     });
 });

@@ -1,6 +1,5 @@
 
 @media (max-width: 980px) {
-.aimd-panel-header,
 .panel-header {
     min-height: var(--aimd-panel-header-height-compact);
     padding: var(--aimd-panel-header-padding-block-compact) var(--aimd-panel-header-padding-inline-compact);

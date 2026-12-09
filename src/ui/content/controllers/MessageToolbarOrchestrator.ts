@@ -40,7 +40,7 @@ import {
     type FreshReaderItemResult,
     type ReaderContentSourceRevision,
 } from '../../../services/reader/readerContentSource';
-import type { ReaderItem } from '../../../services/reader/types';
+import { resolveContent, type ReaderItem } from '../../../services/reader/types';
 import type { ReaderAnnotationDocument } from '../../../contracts/readerAnnotations';
 import { resolveReaderReplacementIndex } from '../../../services/reader/readerItemIdentity';
 import { copyReaderItemMarkdownToClipboard, copyReaderPromptReplyToClipboard, resolveReaderItemMarkdown } from '../../../services/reader/readerMarkdownCopy';
@@ -52,7 +52,7 @@ import type { ReaderPanelPort } from '../reader/ReaderPanelPort';
 import { createConversationReaderActions } from '../reader/conversationReaderActions';
 import type { SendController } from '../sending/SendController';
 import { subscribeLocaleChange, t } from '../components/i18n';
-import { WordCounter } from '../../../core/text/wordCounter';
+import { WordCounter, type WordCountResult } from '../../../core/text/wordCounter';
 import { bookmarkIcon, copyIcon, promptReplyIcon, downloadIcon, bookOpenIcon, imageIcon } from '../../../assets/workspaceIcons';
 import type { BookmarkSaveDialogPort, SaveMessagesDialogPort } from '../ContentDialogPorts';
 import { resolveMessageKey, stripHash } from './messageToolbarKeys';
@@ -165,7 +165,9 @@ export class MessageToolbarOrchestrator {
     private turnRefs: ConversationTurnRef[] = [];
     private turnRefBySegment = new WeakMap<HTMLElement, ConversationTurnRef>();
     private readonly chatGptFrameIndex = new ChatGptToolbarFrameIndex();
-    private wordStatsByTurnKey = new Map<string, string[]>();
+    private wordStatsByTurnKey = new Map<string, WordCountResult>();
+    private wordStatsCharacters = 0;
+    private wordStatsByToolbar = new WeakMap<MessageToolbar, WordCountResult>();
     private frameBookmarkPositions: ReadonlySet<number> | null = null;
     private frameBookmarkUrl: string | null = null;
     private frameBookmarkToken: string | null = null;
@@ -270,7 +272,6 @@ export class MessageToolbarOrchestrator {
             this.lastConversationHadSnapshot = Boolean(frame.snapshot);
             this.conversationSnapshotRevision += 1;
             this.clearReaderItemCache();
-            this.wordStatsByTurnKey.clear();
             if (shouldCloseDialog) this.saveMessagesDialog?.close();
         }
 
@@ -326,6 +327,7 @@ export class MessageToolbarOrchestrator {
 
         this.messageOrder = this.sortMessagesByDocumentOrder(mountedMessages);
         this.reconcileScanSnapshot(items, 'full');
+        this.refreshMessageMetadata();
 
         if (this.bookmarksController && canonicalUrl && canonicalUrl !== this.lastChatGptMaterializationUrl) {
             this.lastChatGptMaterializationUrl = canonicalUrl;
@@ -449,20 +451,6 @@ export class MessageToolbarOrchestrator {
         };
     }
 
-    private async getReaderTurnForElement(messageElement: HTMLElement): Promise<ChatTurn | null> {
-        const item = await this.prepareCurrentReaderItemForElement(messageElement);
-        if (!item || item.meta?.sourceQuality === 'reconstructed') return null;
-        return {
-            user: item.userPrompt,
-            assistant: await resolveReaderItemMarkdown(item),
-            ...(item.richBlocks !== undefined ? { richBlocks: item.richBlocks } : {}),
-            ...((item.meta?.assistantMessageId || item.meta?.messageId)
-                ? { messageId: item.meta!.assistantMessageId || item.meta!.messageId! } : {}),
-            ...(item.meta?.url ? { documentUrl: item.meta.url } : {}),
-            index: 0,
-        };
-    }
-
     private getBookmarkPlatformLabel(): string {
         const platformId = this.adapter.getPlatformId();
         if (platformId === 'chatgpt') return 'ChatGPT';
@@ -531,26 +519,22 @@ export class MessageToolbarOrchestrator {
                 existingTitle: userPrompt,
                 currentFolderPath,
                 mode: 'create',
+                onSave: async ({ title, folderPath }) => {
+                    if (!revalidateInput() || this.getBookmarkPageUrl() !== params.url) return t('bookmarkUnavailable');
+                    const result = await this.bookmarksController!.setPositionBookmarkSaved({
+                        url: params.url,
+                        position: params.position,
+                        messageId: params.messageId ?? null,
+                        folderPath,
+                        userMessage: userPrompt,
+                        aiResponse: params.markdown,
+                        platform: this.getBookmarkPlatformLabel(),
+                        title,
+                    }, true);
+                    return result.ok ? null : result.message;
+                },
             });
             if (!dialogRes.ok) return { ok: false, cancelled: true };
-            if (!revalidateInput()) {
-                return { ok: false, message: t('bookmarkUnavailable') };
-            }
-            if (this.getBookmarkPageUrl() !== params.url) {
-                return { ok: false, message: t('bookmarkUnavailable') };
-            }
-
-            const saveRes = await this.bookmarksController.setPositionBookmarkSaved({
-                url: params.url,
-                position: params.position,
-                messageId: params.messageId ?? null,
-                folderPath: dialogRes.folderPath,
-                userMessage: userPrompt,
-                aiResponse: params.markdown,
-                platform: this.getBookmarkPlatformLabel(),
-                title: dialogRes.title,
-            }, true);
-            if (!saveRes.ok) return { ok: false, message: saveRes.message };
 
             return {
                 ok: true,
@@ -656,8 +640,16 @@ export class MessageToolbarOrchestrator {
         const state = source?.read();
         const snapshot = state?.snapshot;
         const document = state?.document;
+        if (!document?.conversationId || !snapshot) return null;
+        const frame = this.conversationSurface?.readFrame();
+        const indexed = this.chatGptFrameIndex.read(messageElement);
+        if (indexed && frame?.frameToken === this.chatGptFrameIndex.getFrameToken() && frame.snapshot === snapshot) {
+            const turn = indexed.turn;
+            return turn && indexed.target.documentKey === snapshot.document.key
+                && turn.ordinal > 0 && turn.userText.trim() && turn.assistantMarkdown.trim() ? turn : null;
+        }
         const target = this.conversationMaterialization?.resolveElement(messageElement) ?? null;
-        if (!document?.conversationId || !snapshot || !target || target.documentKey !== snapshot.document.key) return null;
+        if (!target || target.documentKey !== snapshot.document.key) return null;
         return snapshot.turns.find((turn) => (
             turn.identity.turnId === target.turnId
             && turn.identity.assistantMessageId === target.assistantMessageId
@@ -937,9 +929,7 @@ export class MessageToolbarOrchestrator {
 
         if (this.messageMetadata && !this.unsubscribeMessageMetadata) {
             try {
-                this.unsubscribeMessageMetadata = this.messageMetadata.subscribe(() => {
-                    for (const record of this.recordsByMessageKey.values()) this.syncMessageMetadata(record);
-                });
+                this.unsubscribeMessageMetadata = this.messageMetadata.subscribe(() => this.refreshMessageMetadata());
             } catch { /* Time is optional; keep the toolbar lifecycle running. */ }
         }
         this.unsubscribeLocale = subscribeLocaleChange(() => {
@@ -973,6 +963,8 @@ export class MessageToolbarOrchestrator {
         this.lastChatGptMaterializationUrl = null;
         this.chatGptFrameIndex.clear();
         this.wordStatsByTurnKey.clear();
+        this.wordStatsCharacters = 0;
+        this.wordStatsByToolbar = new WeakMap();
         this.frameBookmarkPositions = null;
         this.frameBookmarkUrl = null;
         this.frameBookmarkToken = null;
@@ -1027,8 +1019,33 @@ export class MessageToolbarOrchestrator {
             messageElement: entry.materialization?.messageElement ?? null,
             conversationTarget: entry.target,
         };
-        const exportAction = this.createExportAction(target);
-        return exportAction ? [exportAction] : [];
+        return this.behavior.showMessageToolbar ? this.getActionsForTarget(target, () => null) : [];
+    }
+
+    createDirectoryPreviewToolbar(round: ChatGPTConversationRound): MessageToolbar | null {
+        const actions = this.getDirectoryPreviewActions(round);
+        if (!actions.length && !this.behavior.showWordCount && !this.behavior.showMessageTimestamp) return null;
+        if (!this.behavior.showMessageToolbar) return null;
+        const frame = this.conversationSurface?.readFrame();
+        const entry = frame?.obtainedTurns.find(candidate => candidate.turn.identity.turnId === round.id
+            && candidate.turn.identity.assistantMessageId === (round.assistantMessageId ?? round.messageId));
+        if (!entry) return null;
+        let unsubscribe: (() => void) | undefined;
+        const toolbar = new MessageToolbar(this.appearance.theme, actions, {
+            variant: 'bare', showStats: this.behavior.showWordCount,
+            showTimestamp: this.behavior.showMessageTimestamp, themeOverrides: this.appearance.overrides,
+            onDispose: () => unsubscribe?.(),
+        });
+        if (this.behavior.showWordCount) this.applyWordCount(toolbar, entry.turn.assistantMarkdown);
+        const syncMetadata = () => {
+            try {
+                toolbar.setMessageMetadata(frame?.document?.conversationId
+                    ? this.messageMetadata?.read(frame.document.conversationId, entry.turn.identity.assistantMessageId) ?? null : null);
+            } catch { toolbar.setMessageMetadata(null); }
+        };
+        syncMetadata();
+        try { unsubscribe = this.messageMetadata?.subscribe(syncMetadata); } catch { /* Optional host metadata. */ }
+        return toolbar;
     }
 
     private getPositionForMessage(messageElement: HTMLElement): number {
@@ -1042,6 +1059,8 @@ export class MessageToolbarOrchestrator {
     private resolveCanonicalPosition(messageElement: HTMLElement): number | null {
         if (this.adapter.getPlatformId() !== 'chatgpt') return null;
         if (this.conversationSurface) {
+            const indexed = this.chatGptFrameIndex.read(messageElement);
+            if (indexed) return indexed.turn?.ordinal ?? null;
             const target = this.conversationSurface.materialization.resolveElement(messageElement);
             if (!target) return null;
             return this.conversationSurface.readFrame().obtainedTurns.find((entry) => (
@@ -1140,6 +1159,17 @@ export class MessageToolbarOrchestrator {
     }
 
     private getActionsForMessage(messageElement: HTMLElement, getToolbar: () => MessageToolbar | null): MessageToolbarAction[] {
+        const conversationTarget = this.chatGptFrameIndex.read(messageElement)?.target
+            ?? this.conversationMaterialization?.resolveElement(messageElement) ?? null;
+        return this.getActionsForTarget({ messageElement, conversationTarget }, getToolbar);
+    }
+
+    private getActionsForTarget(target: ConversationMessageActionTarget, getToolbar: () => MessageToolbar | null): MessageToolbarAction[] {
+        const messageElement = target.messageElement;
+        const guardTarget = () => messageElement ? this.guardMessageReady(messageElement) : null;
+        const resolveItem = async () => messageElement
+            ? this.prepareCurrentReaderItemForElement(messageElement)
+            : this.resolveReaderItemForTarget(target.conversationTarget);
         const actions: MessageToolbarAction[] = [];
 
         if (this.bookmarksController && this.bookmarkSaveDialog) {
@@ -1151,14 +1181,10 @@ export class MessageToolbarOrchestrator {
                 kind: 'secondary',
                 disabledWhenPending: true,
                 onClick: async () => {
-                    const guard = this.guardMessageReady(messageElement);
+                    const guard = guardTarget();
                     if (guard) return guard;
                     const toolbar = getToolbar();
                     const url = this.getBookmarkPageUrl();
-                    const target: ConversationMessageActionTarget = {
-                        messageElement,
-                        conversationTarget: this.conversationMaterialization?.resolveElement(messageElement) ?? null,
-                    };
                     let item: ReaderItem | null = null;
                     let sourceRevision: ReaderContentSourceRevision | undefined;
                     if (this.adapter.getPlatformId() === 'chatgpt') {
@@ -1166,7 +1192,7 @@ export class MessageToolbarOrchestrator {
                         item = content?.items[content.startIndex] ?? null;
                         sourceRevision = content?.sourceRevision;
                     } else {
-                        const selection = await this.prepareCurrentReaderSelectionForElement(messageElement);
+                        const selection = await this.prepareCurrentReaderSelectionForElement(messageElement!);
                         item = selection?.item ?? null;
                         sourceRevision = selection?.sourceRevision;
                     }
@@ -1188,7 +1214,7 @@ export class MessageToolbarOrchestrator {
                     }
                     const position = this.adapter.getPlatformId() === 'chatgpt'
                         ? Number(item.meta?.position ?? 0)
-                        : this.getPositionForMessage(messageElement);
+                        : this.getPositionForMessage(messageElement!);
                     if (!Number.isInteger(position) || position <= 0) {
                         return {
                             ok: false,
@@ -1199,7 +1225,7 @@ export class MessageToolbarOrchestrator {
                     }
                     const messageId = String(item.meta?.messageId ?? '').trim()
                         || String(item.meta?.assistantMessageId ?? '').trim()
-                        || String(this.adapter.getMessageId(messageElement) ?? '').trim()
+                        || String((messageElement && this.adapter.getMessageId(messageElement)) ?? '').trim()
                         || null;
                     const markdown = await resolveReaderItemMarkdown(item);
                     const result = await this.runBookmarkToggle({
@@ -1240,9 +1266,9 @@ export class MessageToolbarOrchestrator {
             kind: 'secondary',
             disabledWhenPending: true,
             onClick: async () => {
-                const guard = this.guardMessageReady(messageElement);
+                const guard = guardTarget();
                 if (guard) return guard;
-                const item = await this.prepareCurrentReaderItemForElement(messageElement);
+                const item = await resolveItem();
                 if (!item) return { ok: false, message: t('contentNotFound') };
                 const ok = await copyReaderItemMarkdownToClipboard(item, this.contentCleanup);
                 return ok ? { ok: true, message: t('btnCopied') } : { ok: false, message: t('clipboardWriteFailed') };
@@ -1278,13 +1304,23 @@ export class MessageToolbarOrchestrator {
                         }
                     };
 
-                    const guard = this.guardMessageReady(messageElement);
+                    const guard = guardTarget();
                     if (guard) {
                         finishDebug('guard_blocked');
                         return guard;
                     }
                     const collectStartedAt = nowMs();
-                    const currentTurn = await this.getReaderTurnForElement(messageElement);
+                    const contentCleanup = this.contentCleanup;
+                    const item = await resolveItem();
+                    const currentTurn: ChatTurn | null = item && item.meta?.sourceQuality !== 'reconstructed' ? {
+                        user: item.userPrompt, assistant: await resolveReaderItemMarkdown(item), index: 0,
+                        ...(contentCleanup.preserveLinks && item.sourceContent !== undefined
+                            ? { assistantSource: await resolveContent(item.sourceContent) }
+                            : {}),
+                        ...(item.richBlocks ? { richBlocks: item.richBlocks } : {}),
+                        ...(item.meta?.assistantMessageId ? { messageId: item.meta.assistantMessageId } : {}),
+                        ...(item.meta?.url ? { documentUrl: item.meta.url } : {}),
+                    } : null;
                     if (!currentTurn) {
                         finishDebug('NO_MESSAGE');
                         return { ok: false, message: t('contentNotFound') };
@@ -1303,6 +1339,7 @@ export class MessageToolbarOrchestrator {
                             return t(key);
                         },
                         png: { width: this.resolvedPngWidth, pixelRatio: this.resolvedPngPixelRatio },
+                        contentCleanup,
                         onDebug: emitDebug,
                         signal: ctx?.signal,
                         onProgress: (event) => {
@@ -1338,19 +1375,26 @@ export class MessageToolbarOrchestrator {
         if (this.adapter.getPlatformId() === 'chatgpt' && this.behavior.messageControls.copy_prompt_reply) {
             copyMarkdownAction.hoverActions = [
                 ...(copyMarkdownAction.hoverAction ? [copyMarkdownAction.hoverAction] : []),
-                { id: 'copy_prompt_reply', label: t('btnCopyPromptReply'), icon: promptReplyIcon, placement: 'bottom', progress: false, onClick: () => this.copyPromptReplyForMessage(messageElement) },
+                { id: 'copy_prompt_reply', label: t('btnCopyPromptReply'), icon: promptReplyIcon, placement: 'bottom', progress: false, onClick: () => this.copyPromptReplyForTarget(target) },
             ];
         }
 
-        const target: ConversationMessageActionTarget = {
-            messageElement,
-            conversationTarget: this.conversationMaterialization?.resolveElement(messageElement) ?? null,
-        };
         actions.push(this.createReaderAction(target));
         const exportAction = this.createExportAction(target);
         if (exportAction) actions.push(exportAction);
 
         return actions.filter(action => this.behavior.messageControls[action.id as MessageControlAction] !== false);
+    }
+
+    private async copyPromptReplyForTarget(target: ConversationMessageActionTarget) {
+        if (target.messageElement) return this.copyPromptReplyForMessage(target.messageElement);
+        if (!target.conversationTarget) return target.messageElement ? this.copyPromptReplyForMessage(target.messageElement) : { ok: false as const, message: t('promptReplyUnavailable') };
+        const content = await this.resolveReaderActionContent(target);
+        const item = content?.items[content.startIndex];
+        const isCurrent = () => Boolean(content && this.isSourceRevisionCurrent(content.sourceRevision));
+        if (!item?.userPrompt.trim() || !isCurrent()) return { ok: false as const, message: t('promptReplyUnavailable') };
+        const ok = await copyReaderPromptReplyToClipboard(item, this.contentCleanup, isCurrent);
+        return ok && isCurrent() ? { ok: true as const, message: t('btnCopied') } : { ok: false as const, message: t('clipboardWriteFailed') };
     }
 
     private async copyPromptReplyForMessage(message: HTMLElement) {
@@ -1449,21 +1493,37 @@ export class MessageToolbarOrchestrator {
             boundAtUrl: this.getBookmarkPageUrl(),
         };
         recordRef = record;
-        this.syncMessageMetadata(record);
-
-        this.refreshBookmarkStateForToolbar(toolbar, params.message, params.position);
-        this.refreshWordCountForToolbar(toolbar, params.message, params.pending);
+        this.refreshDerivedStateForToolbar(record, params.message, params.position, params.pending);
         return record;
     }
 
-    private syncMessageMetadata(record: ToolbarRecord): void {
-        if (!this.messageMetadata) return;
-        try {
-            const document = this.conversationSurface?.readFrame().document ?? this.conversationContentSource?.read().document;
-            const messageId = this.chatGptFrameIndex.read(record.message)?.turn.identity.assistantMessageId
-                || this.adapter.getMessageId?.(record.message);
-            record.toolbar.setMessageMetadata(document?.conversationId && messageId ? this.messageMetadata.read(document.conversationId, messageId) : null);
-        } catch { record.toolbar.setMessageMetadata(null); }
+    private refreshMessageMetadata(): void {
+        const source = this.messageMetadata;
+        if (!source || !this.behavior.showMessageTimestamp || this.recordsByMessageKey.size === 0) return;
+        const document = this.conversationSurface?.readFrame().document ?? this.conversationContentSource?.read().document;
+        const conversationId = document?.conversationId;
+        const bindings = Array.from(this.recordsByMessageKey.values(), (record) => {
+            let id: string | null = null;
+            if (conversationId) {
+                try {
+                    id = this.chatGptFrameIndex.read(record.message)?.turn?.identity.assistantMessageId
+                        || this.adapter.getMessageId(record.message);
+                } catch { /* Optional host metadata. */ }
+            }
+            return { toolbar: record.toolbar, id };
+        });
+
+        if (conversationId && source.readMany) {
+            try {
+                const times = source.readMany(conversationId, bindings.flatMap(({ id }) => id ? [id] : []));
+                for (const { toolbar, id } of bindings) toolbar.setMessageMetadata(id ? times.get(id) ?? null : null);
+                return;
+            } catch { /* Keep the existing per-message fallback. */ }
+        }
+        for (const { toolbar, id } of bindings) {
+            try { toolbar.setMessageMetadata(conversationId && id ? source.read(conversationId, id) : null); }
+            catch { toolbar.setMessageMetadata(null); }
+        }
     }
 
     private rebuildToolbarRecord(record: ToolbarRecord): ToolbarRecord | null {
@@ -1484,12 +1544,9 @@ export class MessageToolbarOrchestrator {
                 this.removeRecord(messageKey);
                 continue;
             }
-            const refreshed = this.rebuildToolbarRecord(record);
-            if (!refreshed) {
-                this.removeRecord(messageKey);
-                continue;
-            }
-            this.recordsByMessageKey.set(messageKey, refreshed);
+            record.toolbar.refreshLabels(this.getActionsForMessage(record.message, () => record.toolbar));
+            const count = this.wordStatsByToolbar.get(record.toolbar);
+            if (count && !record.pending) this.applyWordCountResult(record.toolbar, count);
         }
     }
 
@@ -1623,11 +1680,12 @@ export class MessageToolbarOrchestrator {
                 continue;
             }
 
+            const messageChanged = existing.message !== item.message;
             existing.message = item.message;
             existing.position = item.position;
             existing.boundAtUrl = this.getBookmarkPageUrl();
 
-            if (existing.anchor !== anchor || !existing.toolbar.getElement().isConnected) {
+            if (messageChanged || existing.anchor !== anchor || !anchor.contains(existing.toolbar.getElement())) {
                 existing.anchor = anchor;
                 const refreshed = this.rebuildToolbarRecord({
                     ...existing,
@@ -1744,7 +1802,6 @@ export class MessageToolbarOrchestrator {
             this.frameBookmarkUrl ?? '',
             this.frameBookmarkToken ?? '',
         ].join('|');
-        this.syncMessageMetadata(record);
         if (record.lastDerivedStateKey === key) return;
         record.lastDerivedStateKey = key;
         this.refreshBookmarkStateForToolbar(record.toolbar, messageElement, position);
@@ -1759,11 +1816,24 @@ export class MessageToolbarOrchestrator {
     }
 
     private refreshWordCountForToolbar(toolbar: MessageToolbar, messageElement: HTMLElement, pending: boolean): void {
+        try {
+            this.updateWordCountForToolbar(toolbar, messageElement, pending);
+        } catch {
+            // Optional presentation must not interrupt mounting the next reply's actions.
+            this.wordStatsByToolbar.delete(toolbar);
+            toolbar.setStats(['—']);
+            logger.warn('[AI-MarkDone][MessageToolbarOrchestrator] Optional word count unavailable');
+        }
+    }
+
+    private updateWordCountForToolbar(toolbar: MessageToolbar, messageElement: HTMLElement, pending: boolean): void {
+        this.wordStatsByToolbar.delete(toolbar);
         if (!this.behavior.showWordCount) return;
         if (pending) {
             // Avoid duplicating the streaming note ("Streaming…") in both the stats area and the note field.
             // During pending/streaming, keep the stats area quiet and recompute once stable.
             toolbar.setStats([]);
+            this.wordStatsByToolbar.delete(toolbar);
             return;
         }
 
@@ -1805,20 +1875,36 @@ export class MessageToolbarOrchestrator {
     private applyWordCount(toolbar: MessageToolbar, text: string): void {
         const normalized = text.trim();
         if (!normalized) {
+            this.wordStatsByToolbar.delete(toolbar);
             toolbar.setStats(['—']);
             return;
         }
         const key = normalized;
-        let stats = this.wordStatsByTurnKey.get(key);
-        if (!stats) {
-            const res = this.wordCounter.count(normalized);
-            const formatted = this.wordCounter.format(res);
-            const parts = formatted.split(' / ');
-            stats = this.usesChatGptToolbarLifecycle() ? [t('messageCharacterCount', String(res.chars))] : parts.length >= 2
-                ? [parts[0]!, parts.slice(1).join(' ')]
-                : [formatted];
-            this.wordStatsByTurnKey.set(key, stats);
+        let res = this.wordStatsByTurnKey.get(key);
+        if (!res) {
+            res = this.wordCounter.count(normalized);
+            // This is disposable derived data, not the retained content pool.
+            // Bound exact-text keys while preserving counts across unrelated publications.
+            if (key.length <= 2_000_000) {
+                this.wordStatsByTurnKey.set(key, res);
+                this.wordStatsCharacters += key.length;
+                while (this.wordStatsByTurnKey.size > 256 || this.wordStatsCharacters > 2_000_000) {
+                    const oldest = this.wordStatsByTurnKey.keys().next().value!;
+                    this.wordStatsByTurnKey.delete(oldest);
+                    this.wordStatsCharacters -= oldest.length;
+                }
+            }
         }
+        this.applyWordCountResult(toolbar, res);
+    }
+
+    private applyWordCountResult(toolbar: MessageToolbar, res: WordCountResult): void {
+        this.wordStatsByToolbar.set(toolbar, res);
+        const formatted = this.wordCounter.format(res);
+        const parts = formatted.split(' / ');
+        const stats = this.usesChatGptToolbarLifecycle() ? [t('messageCharacterCount', String(res.chars))] : parts.length >= 2
+            ? [parts[0]!, parts.slice(1).join(' ')]
+            : [formatted];
         toolbar.setStats(stats);
     }
 

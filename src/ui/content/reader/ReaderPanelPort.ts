@@ -28,6 +28,8 @@ export interface ReaderPanelPort {
     getItemsSnapshot(): ReaderItem[];
     focusAnnotation(annotationId: string, assistantMessageId?: string | null): Promise<boolean>;
     appendItem(item: ReaderItem): Promise<void>;
+    /** Append a canonical suffix synchronously while keeping the current page mounted. */
+    appendItems(items: readonly ReaderItem[]): void;
     replaceItems(items: ReaderItem[], options?: ReaderPanelReplaceItemsOptions): Promise<void>;
     getCommentExportContext(): ReaderCommentExportContext | null;
 }

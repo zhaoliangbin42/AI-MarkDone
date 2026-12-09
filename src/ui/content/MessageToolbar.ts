@@ -73,6 +73,7 @@ export class MessageToolbar {
     private activeTaskAbort: AbortController | null = null;
     private lastStatsKey: string | null = null;
     private lastTimestamp: string | undefined;
+    private messageMetadata: MessageMetadata | null = null;
     private readonly collapsible: boolean;
     private expanded = false;
     private toolbarHovered = false;
@@ -84,6 +85,10 @@ export class MessageToolbar {
     private readonly pinnedActionIds: ReadonlySet<string>;
     private readonly showTimestamp: boolean;
     private readonly preview: boolean;
+    private onDispose?: () => void;
+    private hoverActionOpen = false;
+    private hoverActionId: string | null = null;
+    private disposed = false;
     private readonly collapseOutside = (event: Event) => {
         if (event.composedPath().includes(this.host) || this.hoverActionPortal?.containsEvent(event)) return;
         this.setExpanded(false);
@@ -106,7 +111,9 @@ export class MessageToolbar {
         pinnedActions?: readonly string[];
         showTimestamp?: boolean;
         preview?: boolean;
+        onDispose?: () => void;
     }) {
+        this.onDispose = opts?.onDispose;
         this.appearance = createAppearanceSnapshot(theme, opts?.themeOverrides ?? {});
         this.actions = actions;
         this.collapsible = opts?.collapsible === true;
@@ -131,7 +138,67 @@ export class MessageToolbar {
         return this.host;
     }
 
+    /** Refresh presentation without cancelling actions or replacing focused controls. */
+    refreshLabels(nextActions: readonly MessageToolbarAction[]): void {
+        this.tooltipDelegate.hide();
+        for (const action of this.actions) {
+            const next = nextActions.find(candidate => candidate.id === action.id);
+            if (!next) continue;
+            action.label = next.label;
+            action.tooltip = next.tooltip;
+            const button = this.actionButtons.get(action.id);
+            if (button) {
+                button.dataset.tooltip = action.tooltip || action.label;
+                button.setAttribute('aria-label', action.tooltip || action.label);
+            }
+            for (const item of action.menu ?? []) {
+                const nextItem = next.menu?.find(candidate => candidate.id === item.id);
+                if (nextItem) item.label = nextItem.label;
+            }
+            for (const hover of this.getHoverActions(action)) {
+                const nextHover = this.getHoverActions(next).find(candidate => candidate.id === hover.id);
+                if (nextHover) { hover.label = nextHover.label; hover.tooltip = nextHover.tooltip; }
+            }
+            if (this.openMenuFor === action.id) {
+                for (const itemButton of this.shadow.querySelectorAll<HTMLButtonElement>('[data-menu-item]')) {
+                    const item = action.menu?.find(candidate => candidate.id === itemButton.dataset.menuItem);
+                    if (item) { itemButton.textContent = item.label; itemButton.setAttribute('aria-label', item.label); }
+                }
+            }
+            if (this.hoverActionId === action.id) this.hoverActionPortal?.refreshActionLabels(this.getHoverActions(action));
+        }
+        this.capsuleToggle?.setAttribute('aria-label', t('messageActions'));
+        this.shadow.querySelector('[data-role="stats"]')?.setAttribute('aria-label', t('wordCountLabel'));
+        const note = this.shadow.querySelector<HTMLElement>('[data-field="note"]');
+        if (note && this.pending) note.textContent = t('streamingStatus');
+        this.lastTimestamp = undefined;
+        this.setMessageMetadata(this.messageMetadata);
+    }
+
+    ownsEvent(event: Event): boolean {
+        return event.composedPath().includes(this.host) || Boolean(this.hoverActionPortal?.containsEvent(event));
+    }
+
+    hasActiveInteraction(): boolean {
+        return this.hoverActionOpen || this.openMenuFor !== null || this.activeTaskAbort !== null;
+    }
+
+    dismissTransient(): boolean {
+        const open = this.hoverActionOpen || this.openMenuFor !== null;
+        const trigger = this.actionButtons.get(this.openMenuFor ?? this.hoverActionId ?? '');
+        this.closeHoverAction(); this.closeMenu();
+        if (open) trigger?.focus({preventScroll:true});
+        return open;
+    }
+
+    private notifyInteractionChanged(): void {
+        if (this.disposed) return;
+        this.host.dispatchEvent(new CustomEvent('aimd-toolbar-interaction', { bubbles: true, composed: true }));
+    }
+
     dispose(): void {
+        this.disposed = true;
+        this.onDispose?.(); this.onDispose = undefined;
         this.clearCapsuleCloseTimer();
         this.setExpanded(false);
         this.activeTaskAbort?.abort();
@@ -197,6 +264,7 @@ export class MessageToolbar {
     }
 
     setMessageMetadata(metadata: MessageMetadata | null): void {
+        this.messageMetadata = metadata;
         const time = this.shadow.querySelector<HTMLTimeElement>('[data-role="message-time"]');
         if (!time) return;
         const value = metadata?.updatedAt ?? metadata?.createdAt ?? metadata?.promptCreatedAt;
@@ -386,9 +454,9 @@ export class MessageToolbar {
             (this.collapsible ? metadataBox : bar).appendChild(stats);
         }
 
-        if (this.collapsible && this.showTimestamp) {
+        if (this.showTimestamp && (this.collapsible || this.host.dataset.aimdVariant === 'bare')) {
             const time = document.createElement('time'); time.dataset.role = 'message-time'; time.hidden = true;
-            metadataBox.append(time);
+            (this.collapsible ? metadataBox : bar).append(time);
         }
         if (this.collapsible) bar.append(metadataBox);
         const note = document.createElement('span');
@@ -432,6 +500,7 @@ export class MessageToolbar {
             menu.replaceChildren();
         }
         this.openMenuFor = null;
+        this.notifyInteractionChanged();
         if (this.onDocPointerDown) {
             document.removeEventListener('pointerdown', this.onDocPointerDown, true);
             this.onDocPointerDown = null;
@@ -452,6 +521,7 @@ export class MessageToolbar {
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'menu-item';
+            b.dataset.menuItem = item.id;
             b.textContent = item.label;
             b.setAttribute('aria-label', item.label);
             b.addEventListener('click', async (e) => {
@@ -613,6 +683,9 @@ export class MessageToolbar {
         this.hoverActionTriggerInside = false;
         this.hoverActionPortalInside = false;
         this.hoverActionPortal?.close();
+        this.hoverActionOpen = false;
+        this.hoverActionId = null;
+        this.notifyInteractionChanged();
     }
 
     private getHoverActionPortal(): ToolbarHoverActionPortal {
@@ -631,6 +704,8 @@ export class MessageToolbar {
         if (!hoverActions.length || anchor.disabled) return;
         this.clearHoverActionOpenTimer();
         this.clearHoverActionCloseTimer();
+        this.hoverActionOpen = true;
+        this.hoverActionId = action.id;
         this.getHoverActionPortal().open({
             anchorEl: anchor,
             actions: hoverActions.map(hoverAction => ({
@@ -685,7 +760,7 @@ export class MessageToolbar {
         } catch {
             this.finishTaskProgress(abort.signal.aborted ? this.getTaskCancelledLabel() : t('operationFailed'));
         } finally {
-            if (this.activeTaskAbort === abort) this.activeTaskAbort = null;
+            if (this.activeTaskAbort === abort) { this.activeTaskAbort = null; this.notifyInteractionChanged(); }
             if (this.pending && action.disabledWhenPending) {
                 button.disabled = true;
             } else {
@@ -811,6 +886,12 @@ export class MessageToolbar {
   margin: 0 calc(var(--aimd-space-1) / 2);
 }
 
+:host([data-aimd-variant="bare"]) { flex:0 1 auto; min-width:0; max-width:100%; }
+:host([data-aimd-variant="bare"]) .wrap { min-width:0; max-width:100%; }
+:host([data-aimd-variant="bare"]) .bar { min-width:0; flex-wrap:wrap; justify-content:flex-end; max-width:100%; box-sizing:border-box; }
+:host([data-aimd-variant="bare"]) .sep { display:none; }
+:host([data-aimd-variant="bare"]) .group { min-width:0; max-width:100%; flex-wrap:wrap; justify-content:flex-end; }
+:host([data-aimd-variant="bare"]) [data-role="message-time"] { color:var(--aimd-text-secondary); font-size:var(--aimd-text-xs); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .stats {
   display: flex;
   flex-direction: column;

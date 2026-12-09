@@ -32,7 +32,7 @@ vi.mock('../../../../src/drivers/content/export/zipBlobs', () => ({
 import { downloadText } from '../../../../src/drivers/content/export/downloadFile';
 import { downloadBlob } from '../../../../src/drivers/content/export/downloadBlob';
 import { zipBlobs } from '../../../../src/drivers/content/export/zipBlobs';
-import { exportTurnsMarkdown, exportTurnsPdf, exportTurnsPng } from '../../../../src/services/export/saveMessagesFacade';
+import { exportTurnsMarkdown, exportTurnsMarkdownZip, exportTurnsPdf, exportTurnsPng } from '../../../../src/services/export/saveMessagesFacade';
 import { printPdf } from '../../../../src/drivers/content/export/printPdf';
 import { renderMessageDocumentPng } from '../../../../src/services/export/messagePngRenderer';
 import type { ChatTurn, ConversationMetadata } from '../../../../src/services/export/saveMessagesTypes';
@@ -102,6 +102,53 @@ describe('exportTurnsMarkdown', () => {
         expect(pdf).toContain('https://example.com');
         expect(png).toContain('[paper](https://example.com)');
         for (const output of [markdown, pdf, png]) expect(output).not.toContain('const answer');
+    });
+
+    it('projects only selected turns and preserves source order and indices in every format', async () => {
+        const readUncheckedSource = vi.fn(() => '[Unchecked](https://example.com/third)');
+        const readUncheckedRichBlocks = vi.fn(() => []);
+        const turns: ChatTurn[] = [
+            { user: 'First', assistant: 'first', assistantSource: '[First link](https://example.com/first)', index: 10 },
+            { user: 'Unchecked', assistant: 'unchecked', index: 20,
+                get assistantSource() { return readUncheckedSource(); },
+                get richBlocks() { return readUncheckedRichBlocks(); } },
+            { user: 'Last', assistant: 'last', assistantSource: '[Last link](https://example.com/last)', index: 30 },
+        ];
+        const selection = [2, -1, 0, 0, 12, 1.5];
+        const options = { t, contentCleanup: { preserveLinks: true, includeCodeBlocks: false } };
+        vi.mocked(downloadText).mockClear();
+        vi.mocked(printPdf).mockClear();
+        vi.mocked(renderMessageDocumentPng).mockClear();
+        vi.mocked(zipBlobs).mockClear();
+
+        for (const exportTurns of [exportTurnsMarkdown, exportTurnsPdf, exportTurnsPng, exportTurnsMarkdownZip]) {
+            expect(await exportTurns(turns, selection, metadata, options)).toEqual({ ok: true, noop: false });
+        }
+
+        const markdown = vi.mocked(downloadText).mock.calls[0]![0].content;
+        const pdf = vi.mocked(printPdf).mock.calls[0]![0].html;
+        const archive = vi.mocked(zipBlobs).mock.calls[0]![0].files;
+        const conversation = archive.find(file => file.filename === 'conversation.md');
+        const archivedMarkdown = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsText(conversation!.blob!);
+        });
+        for (const output of [markdown, pdf, archivedMarkdown]) {
+            expect(output.indexOf('https://example.com/first')).toBeGreaterThanOrEqual(0);
+            expect(output.indexOf('https://example.com/last')).toBeGreaterThan(output.indexOf('https://example.com/first'));
+            expect(output).not.toContain('Unchecked');
+        }
+        expect(markdown).toContain('exportMessagePrefix:1');
+        expect(markdown).toContain('exportMessagePrefix:2');
+        expect(archivedMarkdown).toBe(markdown);
+        expect(vi.mocked(renderMessageDocumentPng).mock.calls[0]![0].sections).toEqual([
+            { sourceIndex: 10, heading: 'pdfMessagePrefix:1', userText: 'First', assistantMarkdown: turns[0]!.assistantSource },
+            { sourceIndex: 30, heading: 'pdfMessagePrefix:2', userText: 'Last', assistantMarkdown: turns[2]!.assistantSource },
+        ]);
+        expect(readUncheckedSource).not.toHaveBeenCalled();
+        expect(readUncheckedRichBlocks).not.toHaveBeenCalled();
     });
 
     it.each([true, false])('keeps an empty-source snapshot readable across formats (include code: %s)', async (includeCodeBlocks) => {

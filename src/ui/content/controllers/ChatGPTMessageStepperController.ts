@@ -1,4 +1,4 @@
-import { searchIcon } from '../../../assets/workspaceIcons';
+import { highlighterIcon, searchIcon } from '../../../assets/workspaceIcons';
 import { getChatGPTPageControlsCss } from '../components/pageControlsCss';
 import type { SiteAdapter } from '../../../drivers/content/adapters/base';
 import type { PageControlAction } from '../../../core/settings/types';
@@ -70,6 +70,7 @@ export class ChatGPTMessageStepperController {
     private keyboardEnabled = true;
     private shortcutSettings: ShortcutSettings | null = null;
     private navigationVisibleEnabled = true;
+    private annotationPanelVisibleEnabled = true;
     private pageBookmarkVisibleEnabled = true;
     private detachedReaderVisibleEnabled = true;
     private promptVisibleEnabled = true;
@@ -93,6 +94,9 @@ export class ChatGPTMessageStepperController {
     private bookmarksPanelButton: HTMLButtonElement | null = null;
     private pageBookmarkButton: HTMLButtonElement | null = null;
     private detachedReaderButton: HTMLButtonElement | null = null;
+    private annotationPanelButton: HTMLButtonElement | null = null;
+    private annotationPanelOpen = false;
+    private annotationPanelCount = 0;
     private promptsButton: HTMLButtonElement | null = null;
     private messageNavigationButton: HTMLButtonElement | null = null;
     private previousButton: HTMLButtonElement | null = null;
@@ -113,8 +117,9 @@ export class ChatGPTMessageStepperController {
         private readonly adapter: SiteAdapter,
         private readonly options: {
             onOpenBookmarksPanel?: () => Promise<void> | void;
-            onNavigationControlsReady?: (previous: HTMLButtonElement, next: HTMLButtonElement) => void;
+            onNavigationControlsReady?: (previous: HTMLButtonElement, next: HTMLButtonElement, refresh: HTMLButtonElement) => void;
             onOpenConversationSearch?: () => void;
+            onToggleAnnotationPanel?: () => void;
             onOpenDetachedReader?: () => Promise<void> | void;
             onOpenInputEnhancement?: (anchor: HTMLElement) => void;
             onOpenPrompts?: (anchor: HTMLElement) => Promise<void> | void;
@@ -181,6 +186,7 @@ export class ChatGPTMessageStepperController {
         this.pageBookmarkButton = null;
         this.detachedReaderButton = null;
         this.promptsButton = null;
+        this.messageNavigationButton?.remove();
         this.messageNavigationButton = null;
         this.previousButton?.remove();
         this.nextButton?.remove();
@@ -210,6 +216,11 @@ export class ChatGPTMessageStepperController {
         this.ensureHost();
         this.syncNavigationVisibility();
         this.refreshState();
+    }
+
+    setAnnotationPanelControlVisible(enabled: boolean): void {
+        this.annotationPanelVisibleEnabled = enabled;
+        this.syncAuxiliaryButtonVisibility();
     }
 
     setPageBookmarkControlVisible(enabled: boolean): void {
@@ -256,7 +267,8 @@ export class ChatGPTMessageStepperController {
     }
 
     setRefreshNavigationControlVisible(enabled: boolean): void {
-        this.refreshNavigationVisibleEnabled = enabled; this.syncAuxiliaryButtonVisibility();
+        this.refreshNavigationVisibleEnabled = enabled;
+        this.syncNavigationVisibility();
     }
 
     setPinnedActions(actions: readonly PageControlAction[]): void {
@@ -313,10 +325,12 @@ export class ChatGPTMessageStepperController {
         const inputEnhancement = this.createButton('open-input-enhancement', this.getLabel('settingsInputEnhancementControl', 'Input enhancement'), () => {
             this.options.onOpenInputEnhancement?.(inputEnhancement);
         }, textCursorIcon);
+        this.annotationPanelButton = this.createButton('annotation-panel', t('annotationPanelTitle'), () => { this.setDrawerOpen(false); this.options.onToggleAnnotationPanel?.(); }, highlighterIcon);
+        this.setAnnotationPanelState(this.annotationPanelOpen, this.annotationPanelCount);
         const searchConversation = this.createButton('search-conversation', t('conversationSearchLabel'), () => { this.setDrawerOpen(false); this.options.onOpenConversationSearch?.(); }, searchIcon);
         const refreshMessageNavigation = this.createButton(
             'chatgpt-refresh-message-navigation',
-            this.getLabel('chatgptRefreshMessageNavigation', 'Refresh message navigation'),
+            this.getLabel('chatgptRefreshMessageNavigation', 'Refresh message directory'),
             () => {
                 void this.options.onRefreshMessageNavigation?.();
             },
@@ -327,7 +341,7 @@ export class ChatGPTMessageStepperController {
         const drawerActions = document.createElement('div');
         drawerActions.id = `${HOST_ID}-actions`;
         drawerActions.className = 'aimd-chatgpt-message-stepper__actions';
-        for (const button of [pageBookmark, detachedReader, prompts, inputEnhancement, refreshMessageNavigation, searchConversation]) {
+        for (const button of [this.annotationPanelButton, pageBookmark, detachedReader, prompts, inputEnhancement, searchConversation]) {
             const slot = document.createElement('div');
             slot.className = 'aimd-chatgpt-message-stepper__slot';
             slot.append(button);
@@ -383,7 +397,7 @@ export class ChatGPTMessageStepperController {
         this.messageNavigationButton = refreshMessageNavigation;
         this.previousButton = previous;
         this.nextButton = next;
-        this.options.onNavigationControlsReady?.(previous, next);
+        this.options.onNavigationControlsReady?.(previous, next, refreshMessageNavigation);
         this.syncControlLabels();
         this.syncNavigationVisibility();
         this.syncPageBookmarkButton();
@@ -401,12 +415,13 @@ export class ChatGPTMessageStepperController {
             const binding = this.shortcutSettings && getEffectiveBinding(this.shortcutSettings, id, getShortcutPlatform());
             return binding ? `${base} · ${formatShortcutChord(binding, getShortcutPlatform())}` : base;
         };
+        this.setAnnotationPanelState(this.annotationPanelOpen, this.annotationPanelCount);
         const labels: ReadonlyArray<[HTMLButtonElement | null, string]> = [
             [this.drawerTrigger, this.getLabel('tabSettings', 'Settings')],
             [this.detachedReaderButton, this.getLabel('chatgptPageControlSplitView', 'Open separate reader')],
             [this.inputEnhancementButton, this.getLabel('settingsInputEnhancementControl', 'Input enhancement')],
             [this.promptsButton, this.getLabel('chatgptPageControlPrompts', 'Prompts')],
-            [this.messageNavigationButton, this.getLabel('chatgptRefreshMessageNavigation', 'Refresh message navigation')],
+            [this.messageNavigationButton, this.getLabel('chatgptRefreshMessageNavigation', 'Refresh message directory')],
             [this.previousButton, this.shortcutSettings ? navigationLabel('navigation.previous', 'previousMessage', 'Previous message') : this.keyboardEnabled
                 ? this.getLabel('previousMessageShortcut', 'Previous message · ←') : this.getLabel('previousMessage', 'Previous message')],
             [this.nextButton, this.shortcutSettings ? navigationLabel('navigation.next', 'nextMessage', 'Next message') : this.keyboardEnabled
@@ -459,6 +474,16 @@ export class ChatGPTMessageStepperController {
     }
 
     private getCss(): string { return getChatGPTPageControlsCss(); }
+
+    setAnnotationPanelState(open: boolean, count: number): void {
+        this.annotationPanelOpen = open; this.annotationPanelCount = count;
+        const button = this.annotationPanelButton;
+        if (!button) return;
+        button.setAttribute('aria-pressed', String(open));
+        button.dataset.active = open ? '1' : '0';
+        const label = `Sticky · ${t('annotationPanelTitle')} · ${count}`;
+        button.setAttribute('aria-label', label); button.dataset.tooltip = label;
+    }
 
     private setDrawerOpen(open: boolean): void {
         if (!this.host || !this.drawerActions || !this.drawerTrigger) return;
@@ -622,14 +647,14 @@ export class ChatGPTMessageStepperController {
             if (!button) continue;
             button.hidden = !this.navigationVisibleEnabled;
         }
-        this.syncPinnedControls();
+        if (this.messageNavigationButton) this.messageNavigationButton.hidden = !this.refreshNavigationVisibleEnabled;
     }
 
     private syncAuxiliaryButtonVisibility(): void {
+        if (this.annotationPanelButton) this.annotationPanelButton.hidden = !this.annotationPanelVisibleEnabled;
         if (this.detachedReaderButton) this.detachedReaderButton.hidden = !this.detachedReaderVisibleEnabled;
         if (this.promptsButton) this.promptsButton.hidden = !this.promptVisibleEnabled;
         if (this.inputEnhancementButton) this.inputEnhancementButton.hidden = !this.inputEnhancementVisibleEnabled;
-        if (this.messageNavigationButton) this.messageNavigationButton.hidden = !this.refreshNavigationVisibleEnabled;
         this.syncPinnedControls();
     }
 

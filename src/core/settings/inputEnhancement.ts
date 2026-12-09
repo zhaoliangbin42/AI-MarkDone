@@ -31,3 +31,19 @@ export function resolveChatGPTInputEnhancement(
         formulaPreview: enabled && settings.formulaPreview,
     };
 }
+
+export type InputEnhancementPatch = Partial<Omit<ChatGPTInputEnhancementSettings, 'lists'>> & {
+    lists?: Partial<ChatGPTInputEnhancementSettings['lists']>;
+};
+
+export function isInputEnhancementUpdate(value: unknown): boolean {
+    return value !== null && typeof value === 'object'
+        && Object.prototype.hasOwnProperty.call(value, 'inputEnhancement');
+}
+
+export function applyInputEnhancementPatch(
+    settings: ChatGPTInputEnhancementSettings,
+    patch: InputEnhancementPatch,
+): ChatGPTInputEnhancementSettings {
+    return { ...settings, ...patch, lists: { ...settings.lists, ...patch.lists } };
+}

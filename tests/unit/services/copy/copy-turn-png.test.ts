@@ -81,6 +81,19 @@ describe('copyMessagePng', () => {
         expect(downloadBlob).not.toHaveBeenCalled();
     });
 
+    it('applies the same link and code settings as Save Messages before rendering', async () => {
+        await copyMessagePng({
+            ...turn,
+            assistant: 'Reference\n\n```js\nconst x = 1;\n```',
+            assistantSource: '[Reference](https://example.com)\n\n```js\nconst x = 1;\n```',
+        }, metadata, { t, contentCleanup: { preserveLinks: true, includeCodeBlocks: false } });
+        expect(renderMessageDocumentPng).toHaveBeenCalledWith(
+            expect.objectContaining({ sections: [expect.objectContaining({ assistantMarkdown: '[Reference](https://example.com)' })] }),
+            undefined,
+            expect.any(Object),
+        );
+    });
+
     it('prepares rich assets through the shared export projection and holds the lease through clipboard delivery', async () => {
         const block = richSvgBlock();
         const richTurn = { ...turn, assistant: '![Diagram](aimd-rich:block-1)', richBlocks: [block], messageId: 'assistant-1', documentUrl: metadata.url };

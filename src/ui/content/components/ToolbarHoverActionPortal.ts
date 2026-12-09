@@ -128,6 +128,20 @@ export class ToolbarHoverActionPortal {
     containsEvent(event: Event): boolean { return event.composedPath().includes(this.host); }
     hasFocus(): boolean { return this.shadow.activeElement !== null; }
 
+    refreshActionLabels(actions: readonly Pick<ToolbarHoverPortalAction, 'id' | 'label' | 'tooltip'>[]): void {
+        this.tooltipDelegate.hide();
+        for (const button of this.shadow.querySelectorAll<HTMLButtonElement>('[data-role="toolbar-hover-action"]')) {
+            const action = actions.find(candidate => candidate.id === button.dataset.action);
+            if (!action) continue;
+            button.dataset.tooltip = action.tooltip || action.label;
+            button.setAttribute('aria-label', action.label);
+            const label = button.querySelector<HTMLElement>('.toolbar-hover-action__label');
+            if (label) label.textContent = action.label;
+            else if (button.classList.contains('toolbar-hover-action--text')) button.textContent = action.label;
+        }
+        if (this.isOpen()) this.scheduleReposition();
+    }
+
     setAppearance(snapshot: AppearanceSnapshot): void {
         if (areAppearanceSnapshotsEqual(this.appearance, snapshot)) return;
         this.appearance = snapshot;

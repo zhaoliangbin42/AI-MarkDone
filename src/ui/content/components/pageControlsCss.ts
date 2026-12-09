@@ -4,7 +4,7 @@ export function getChatGPTPageControlsCss(): string { return `.aimd-chatgpt-mess
   --_page-control-gap: calc(var(--aimd-space-1) / 2);
   --_page-control-glyph: var(--aimd-size-control-glyph-panel);
   position: fixed;
-  right: var(--aimd-space-2);
+  right: calc(var(--aimd-space-2) + var(--_aimd-page-right-reserved, 0px));
   bottom: calc(var(--aimd-space-3) / 2);
   z-index: var(--aimd-z-panel);
   display: inline-flex;
@@ -15,7 +15,7 @@ export function getChatGPTPageControlsCss(): string { return `.aimd-chatgpt-mess
   border-radius: var(--aimd-radius-full);
   border: 1px solid var(--aimd-workspace-border);
   background: color-mix(in srgb, var(--aimd-bg-surface) 78%, transparent);
-  box-shadow: var(--aimd-workspace-raised);
+  box-shadow: var(--aimd-shadow-sm);
   -webkit-backdrop-filter: blur(var(--aimd-space-4)) saturate(1.5);
   backdrop-filter: blur(var(--aimd-space-4)) saturate(1.5);
   pointer-events: auto;
@@ -39,7 +39,7 @@ export function getChatGPTPageControlsCss(): string { return `.aimd-chatgpt-mess
 }
 .aimd-chatgpt-message-stepper[data-expanded="1"] .aimd-chatgpt-message-stepper__actions,
 .aimd-chatgpt-message-stepper[data-has-pins="1"] .aimd-chatgpt-message-stepper__actions {
-  max-width: calc(var(--_page-control-size) * 5 + var(--_page-control-gap) * 4);
+  max-width: calc(100vw - var(--_page-control-size) - var(--aimd-space-4));
   opacity: 1;
   visibility: visible;
   transform: translateX(0);

@@ -195,7 +195,7 @@ function getSeekStep(root: HTMLElement, configuredStepPx?: number): number {
     return Math.min(MAX_SEEK_STEP_PX, Math.max(MIN_SEEK_STEP_PX, viewport * 0.9));
 }
 
-function getScrollBounds(root: HTMLElement): { min: number; max: number } {
+export function getScrollBounds(root: HTMLElement): { min: number; max: number } {
     const extent = Math.max(0, root.scrollHeight - root.clientHeight);
     return window.getComputedStyle(root).flexDirection === 'column-reverse'
         ? { min: -extent, max: 0 }
@@ -406,8 +406,9 @@ export async function materializeChatGPTConversationTarget(
             let seekRelation: NavigationRelation | null = null;
             let seekSteps = 0;
             let seekStalls = 0;
+            let seekNotBefore = 0;
             let coarseSeekUsed = false;
-            let boundaryWait: { relation: NavigationRelation; startedAt: number } | null = null;
+            let boundaryWait: { relation: NavigationRelation; startedAt: number; distance: number } | null = null;
             let checking = false;
             let checkAgain = false;
             let routeChangedPending: (() => void) | null = null;
@@ -441,6 +442,14 @@ export async function materializeChatGPTConversationTarget(
                 }, Math.max(0, delayMs));
             };
             const seekWithoutSlot = (currentTarget: ChatGPTNavigationRound): boolean => {
+                // Surface updates may arrive faster than the host applies a
+                // scroll and remeasures its virtual window. Verify mounted
+                // targets immediately, but do not reread layout or spend another
+                // seek step before that scroll has had its settling window.
+                if (Date.now() < seekNotBefore) {
+                    scheduleCheck(seekNotBefore - Date.now());
+                    return true;
+                }
                 const root = adapter.getConversationScrollRoot?.();
                 if (!root) return false;
                 const cursor = readNavigationCursor(readRounds(), root);
@@ -460,6 +469,7 @@ export async function materializeChatGPTConversationTarget(
                     if (first !== undefined && last !== undefined && last > first) {
                         const { min, max } = getScrollBounds(root);
                         const fraction = (currentTarget.position - first) / (last - first);
+                        seekNotBefore = Date.now() + SEEK_SETTLE_DELAY_MS * 2;
                         if (scrollRootBy(root, min + (max - min) * fraction - root.scrollTop)) {
                             seekSteps += 1;
                             invalidateChatGPTDomRoundSnapshot(adapter);
@@ -467,6 +477,7 @@ export async function materializeChatGPTConversationTarget(
                             scheduleCheck(SEEK_SETTLE_DELAY_MS * 2);
                             return true;
                         }
+                        seekNotBefore = 0;
                     }
                 }
                 if (seekRelation !== null && seekRelation !== relation) {
@@ -480,7 +491,12 @@ export async function materializeChatGPTConversationTarget(
                 }
                 if (isAtSeekBoundary(root, relation)) {
                     if (options.source === 'directory' || options.source === 'stepper') {
-                        if (boundaryWait?.relation !== relation) boundaryWait = { relation, startedAt: Date.now() };
+                        const distance = Math.abs(currentTarget.position - cursor.position);
+                        // A closer cursor merits another bounded wait; height
+                        // changes alone do not establish progress toward it.
+                        if (boundaryWait?.relation !== relation || distance < boundaryWait.distance) {
+                            boundaryWait = { relation, startedAt: Date.now(), distance };
+                        }
                         if (Date.now() - boundaryWait.startedAt < PAGE_CONTROL_BOUNDARY_SETTLE_MS) {
                             scheduleCheck(SEEK_SETTLE_DELAY_MS);
                             return true;
@@ -491,6 +507,7 @@ export async function materializeChatGPTConversationTarget(
                 }
                 boundaryWait = null;
 
+                seekNotBefore = Date.now() + SEEK_SETTLE_DELAY_MS;
                 const moved = scrollRootBy(root, relation * seekStep);
                 seekSteps += 1;
                 if (!moved) {
@@ -543,6 +560,7 @@ export async function materializeChatGPTConversationTarget(
                             } else {
                                 coarseScrolls += 1;
                                 coarseScrolledAt = Date.now();
+                                seekNotBefore = coarseScrolledAt + SEEK_SETTLE_DELAY_MS;
                                 coarseSlot.scrollIntoView({ behavior: 'auto', block: 'start' });
                                 invalidateChatGPTDomRoundSnapshot(adapter);
                                 surface.refreshSurface();
@@ -566,6 +584,7 @@ export async function materializeChatGPTConversationTarget(
                     coarseSlot = targetSlot;
                     coarseScrolls = 1;
                     coarseScrolledAt = Date.now();
+                    seekNotBefore = coarseScrolledAt + SEEK_SETTLE_DELAY_MS;
                     targetSlot.scrollIntoView({ behavior: 'auto', block: 'start' });
                     // The host may hydrate synchronously inside scrollIntoView.
                     // Invalidate the existing discovery snapshot once so the

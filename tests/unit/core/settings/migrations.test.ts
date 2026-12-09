@@ -3,6 +3,15 @@ import { DEFAULT_SETTINGS } from '../../../../src/core/settings/types';
 import { loadAndNormalize } from '../../../../src/services/settings/settingsService';
 
 describe('settings migrations', () => {
+    it('defaults directory auto-loading on while keeping an explicit opt-out', () => {
+        expect(loadAndNormalize(null).chatgptBehavior.autoLoadDirectoryOnOpen).toBe(true);
+        expect(loadAndNormalize({ version: 6, chatgptBehavior: {} }).chatgptBehavior.autoLoadDirectoryOnOpen).toBe(true);
+        expect(loadAndNormalize({
+            version: 6,
+            chatgptBehavior: { autoLoadDirectoryOnOpen: false },
+        }).chatgptBehavior.autoLoadDirectoryOnOpen).toBe(false);
+    });
+
     it('defaults ChatGPT atomic Markdown copy to the shifted primary shortcut', () => {
         expect(loadAndNormalize(null).chatgptBehavior.atomicMarkdownCopyShortcut).toBe('mod-shift-c');
     });
@@ -249,7 +258,7 @@ describe('settings migrations', () => {
 
         expect(next.chatgptDirectory).toEqual({
             enabled: false,
-            mode: 'preview',
+            mode: 'grouped',
             promptLabelMode: 'head',
             hideOfficialNavigation: false,
             rightInsetPx: 40,
@@ -282,6 +291,16 @@ describe('settings migrations', () => {
             previewMaxChars: 600,
             previewAssistant: true,
         });
+    });
+
+    it.each(['expanded', 'grouped'] as const)('retains the %s directory mode', mode => {
+        expect(loadAndNormalize({ version: 6, chatgptDirectory: { mode } }).chatgptDirectory.mode).toBe(mode);
+    });
+
+    it('defaults the directory to Grouped and upgrades the former Accordion selection', () => {
+        expect(loadAndNormalize({}).chatgptDirectory.mode).toBe('grouped');
+        expect(loadAndNormalize({ version: 6, chatgptDirectory: { enabled: false, mode: 'preview' } }).chatgptDirectory)
+            .toMatchObject({ enabled: false, mode: 'grouped' });
     });
 
     it('normalizes ChatGPT directory preview length to the configured slider steps', () => {
@@ -338,11 +357,13 @@ describe('settings migrations', () => {
                 formulaPreview: false,
             },
             showMessageStepper: true,
+            showAnnotationPanelControl: true,
             showPageBookmarkControl: true,
             showDetachedReaderControl: true,
             showPromptControl: true,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
+            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],
@@ -366,11 +387,13 @@ describe('settings migrations', () => {
                 formulaPreview: false,
             },
             showMessageStepper: false,
+            showAnnotationPanelControl: true,
             showPageBookmarkControl: false,
             showDetachedReaderControl: false,
             showPromptControl: false,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
+            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],

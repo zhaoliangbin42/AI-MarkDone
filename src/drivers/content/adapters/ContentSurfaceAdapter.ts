@@ -134,10 +134,10 @@ export class DOMContentSurfaceAdapter implements ContentSurfaceAdapter {
         if (this.site.isStreamingMessage(startMessage)) return null;
 
         const contentSelector = this.site.getMessageContentSelector();
-        const root = startElement.closest<HTMLElement>(contentSelector);
-        const endRoot = endElement.closest<HTMLElement>(contentSelector);
-        if (!root || root !== endRoot || !startMessage.contains(root)) return null;
-        if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
+        // ChatGPT can nest one markdown renderer inside another. Use the
+        // narrowest renderer that owns both endpoints in the same message.
+        const root = getElementForNode(range.commonAncestorContainer)?.closest<HTMLElement>(contentSelector);
+        if (!root || !startMessage.contains(root)) return null;
 
         return Object.freeze({
             range: range.cloneRange(),
@@ -296,12 +296,8 @@ function captureFormulaFragments(
         latex: string;
         isBlock: boolean;
     }> = [];
-    const candidates = [
-        ...(parser.isMathNode(root) ? [root] : []),
-        ...Array.from(root.querySelectorAll<HTMLElement>('*')),
-    ];
-    for (const candidate of candidates) {
-        if (!parser.isMathNode(candidate)) continue;
+    for (const candidate of walkSelectionElements(range, root)) {
+        if (!(candidate instanceof HTMLElement) || !parser.isMathNode(candidate)) continue;
         const extracted = parser.extractLatex(candidate);
         // KaTeX keeps an accessibility MathML tree beside the visible HTML
         // tree.  `textContent` on the container therefore contains both the
@@ -347,6 +343,28 @@ function captureFormulaFragments(
     return fragments;
 }
 
+function* walkSelectionElements(range: Range, root: HTMLElement): Iterable<Element> {
+    const ancestor = range.commonAncestorContainer;
+    const common = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+    if (!common || !root.contains(common)) return;
+
+    // A selection of visible glyphs can sit below the formula source carrier.
+    // Visit the ancestor chain first, then prune unselected descendant branches.
+    const ancestors: Element[] = [];
+    for (let current: Element | null = common; current; current = current.parentElement) {
+        ancestors.push(current);
+        if (current === root) break;
+    }
+    yield* ancestors.reverse();
+
+    const walker = root.ownerDocument.createTreeWalker(common, NodeFilter.SHOW_ELEMENT, {
+        acceptNode: (node) => range.intersectsNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node instanceof Element) yield node;
+    }
+}
+
 function rangeContainsNode(range: Range, node: Node): boolean {
     try {
         const nodeRange = range.cloneRange();
@@ -358,7 +376,7 @@ function rangeContainsNode(range: Range, node: Node): boolean {
     }
 }
 
-function isFullySelectedFormula(range: Range, node: HTMLElement, renderedText: string): boolean {
+function isFullySelectedFormula(range: Range, node: Element, renderedText: string): boolean {
     if (rangeContainsNode(range, node)) return true;
     try {
         return range.intersectsNode(node)

@@ -10,7 +10,9 @@ import {
     type ProtocolErrorCode,
     type ReaderSessionSnapshot,
     isReaderSessionRichContentWithinBudget,
+    isReaderSessionSnapshot,
 } from '../../../contracts/protocol';
+import { backgroundBrowser } from '../../../drivers/background/browserOperations';
 import { browser, browserCompat } from '../../../drivers/shared/browser';
 import { isRichBlocksV1 } from '../../../contracts/richContent';
 import { readReaderSessionAssetResult, matchesReaderRichBlockVersions } from '../../../services/reader/readerRichAssetProtocol';
@@ -128,120 +130,40 @@ async function findSessionsByTab(tabId: number): Promise<ReaderSessionRecord[]> 
 }
 
 function getRuntimeUrl(path: string): string {
-    const runtime = browserCompat.runtime;
-    return runtime?.getURL?.(path) ?? (browser as any).runtime?.getURL?.(path) ?? path;
-}
-
-function getNativeChromeApi(): any | null {
-    const chromeLike = (globalThis as any).chrome;
-    return chromeLike?.runtime ? chromeLike : null;
-}
-
-function readChromeRuntimeLastError(chromeLike: any): Error | null {
-    const runtimeError = chromeLike?.runtime?.lastError;
-    const message = typeof runtimeError?.message === 'string'
-        ? runtimeError.message
-        : typeof runtimeError === 'string'
-            ? runtimeError
-            : '';
-    return message ? new Error(message) : null;
-}
-
-function callChromeCallbackApi<T>(
-    chromeLike: any,
-    fn: (...args: any[]) => unknown,
-    args: unknown[],
-    mapResult: (...callbackArgs: any[]) => T,
-): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-        try {
-            const maybePromise = fn(...args, (...callbackArgs: any[]) => {
-                const runtimeError = readChromeRuntimeLastError(chromeLike);
-                if (runtimeError) {
-                    reject(runtimeError);
-                    return;
-                }
-                resolve(mapResult(...callbackArgs));
-            });
-            if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
-                (maybePromise as Promise<unknown>).then((value) => resolve(mapResult(value))).catch(reject);
-            }
-        } catch (error) {
-            reject(error);
-        }
-    });
+    return browserCompat.runtime?.getURL?.(path) ?? path;
 }
 
 async function createReaderTab(sessionId: string): Promise<number | null> {
     const url = getRuntimeUrl(`reader.html#sessionId=${encodeURIComponent(sessionId)}`);
-    const chromeLike = getNativeChromeApi();
     try {
-        if (typeof chromeLike?.tabs?.create === 'function') {
-            const tab = await callChromeCallbackApi(
-                chromeLike,
-                chromeLike.tabs.create.bind(chromeLike.tabs),
-                [{ url }],
-                (tab) => tab ?? null,
-            ) as { id?: number } | null;
-            return typeof tab?.id === 'number' ? tab.id : null;
-        }
-        const tab = await Promise.resolve(browserCompat.tabs?.create?.({ url } as any)) as { id?: number } | null;
-        return typeof tab?.id === 'number' ? tab.id : null;
+        return await backgroundBrowser.createTab(url);
     } catch {
         return null;
     }
 }
 
 async function removeTab(tabId: number): Promise<void> {
-    const chromeLike = getNativeChromeApi();
     try {
-        if (typeof chromeLike?.tabs?.remove === 'function') {
-            await callChromeCallbackApi(chromeLike, chromeLike.tabs.remove.bind(chromeLike.tabs), [tabId], () => undefined);
-            return;
-        }
-        await Promise.resolve(browserCompat.tabs?.remove?.(tabId));
+        await backgroundBrowser.closeTab(tabId);
     } catch {
         // Tab closure is best effort; it may already be gone.
     }
 }
 
 async function activateTab(tabId: number): Promise<void> {
-    const chromeLike = getNativeChromeApi();
     try {
-        if (typeof chromeLike?.tabs?.update === 'function') {
-            await callChromeCallbackApi(chromeLike, chromeLike.tabs.update.bind(chromeLike.tabs), [tabId, { active: true }], () => undefined);
-            return;
-        }
-        await Promise.resolve(browserCompat.tabs?.update?.(tabId, { active: true } as any));
+        await backgroundBrowser.activateTab(tabId);
     } catch {
         // Activation is a convenience for locate; routing can still succeed if it fails.
     }
 }
 
 async function sendSourceTabMessage(sourceTabId: number, request: ExtRequest): Promise<ExtResponse> {
-    const chromeLike = getNativeChromeApi();
     try {
-        if (typeof chromeLike?.tabs?.sendMessage === 'function') {
-            const response = await callChromeCallbackApi(
-                chromeLike,
-                chromeLike.tabs.sendMessage.bind(chromeLike.tabs),
-                [sourceTabId, request],
-                (response) => response,
-            );
-            return response as ExtResponse;
-        }
-        return await Promise.resolve(browserCompat.tabs?.sendMessage?.(sourceTabId, request)) as ExtResponse;
+        return await backgroundBrowser.requestTab(sourceTabId, request);
     } catch (error) {
-        return {
-            v: PROTOCOL_VERSION,
-            id: request.id,
-            ok: false,
-            type: request.type,
-            error: {
-                code: 'SOURCE_UNAVAILABLE',
-                message: error instanceof Error ? error.message : 'Source tab is unavailable',
-            },
-        };
+        return errorResponse(request, 'SOURCE_UNAVAILABLE',
+            error instanceof Error ? error.message : 'Source tab is unavailable');
     }
 }
 
@@ -372,15 +294,16 @@ export async function handleReaderSessionRequest(request: ExtRequest, sender: an
         }
         return { response: ok(request, result) };
     }
-    if (request.type === 'readerSession:refresh' && sourceResponse.ok && sourceResponse.data && typeof sourceResponse.data === 'object') {
-        const snapshot = (sourceResponse.data as { snapshot?: ReaderSessionSnapshot }).snapshot;
-        if (snapshot) {
-            const refreshed = { ...record, snapshot, sourceUrl: snapshot.sourceUrl, updatedAt: Math.max(Date.now(), record.updatedAt + 1) };
-            if (!await updateExistingSession(refreshed, record.updatedAt)) {
-                return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Reader session changed during refresh') };
-            }
-            return { response: ok(request, { session: refreshed }) };
+    if (request.type === 'readerSession:refresh' && sourceResponse.ok) {
+        const snapshot = (sourceResponse.data as { snapshot?: unknown } | null)?.snapshot;
+        if (!isReaderSessionSnapshot(snapshot)) {
+            return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Reader source returned an invalid snapshot') };
         }
+        const refreshed = { ...record, snapshot, sourceUrl: snapshot.sourceUrl, updatedAt: Math.max(Date.now(), record.updatedAt + 1) };
+        if (!await updateExistingSession(refreshed, record.updatedAt)) {
+            return { response: errorResponse(request, 'SOURCE_UNAVAILABLE', 'Reader session changed during refresh') };
+        }
+        return { response: ok(request, { session: refreshed }) };
     }
     if (!sourceResponse.ok) {
         return {

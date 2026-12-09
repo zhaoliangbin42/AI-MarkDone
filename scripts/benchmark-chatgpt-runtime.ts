@@ -1,8 +1,12 @@
 import { chromium, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import { gzipSync } from 'node:zlib';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { extensionAssets } from '../config/extension/assets';
+import { measureContentGraphFiles } from '../config/extension/contentGraph';
+import type { DiscoveryDiagnosticsSnapshotV1 } from '../src/contracts/conversationDiscoveryDiagnostics';
 
 type PhaseMetrics = {
     durationMs: number;
@@ -30,6 +34,18 @@ type RuntimeMetrics = {
     streaming: PhaseMetrics;
     recovery: PhaseMetrics;
     drag: DragMetrics;
+    poolTurnCount?: number;
+    poolReadyMs?: number;
+    scroll?: ScrollMetrics;
+};
+
+type ScrollMetrics = PhaseMetrics & {
+    frameP95Ms: number;
+    frameMaxMs: number;
+    frameCount: number;
+    distancePx: number;
+    geometryEvidence: 'settled-main-thread-only';
+    settledGeometry: Array<{ phase: string; replyId: string; expectedTop: number; actualTop: number; errorPx: number }>;
 };
 
 type DragMetrics = {
@@ -98,7 +114,7 @@ function readPositiveIntegerArg(name: string, fallback: number): number {
     return value;
 }
 
-function createFixtureHtml(rounds: number): string {
+function createFixtureHtml(rounds: number, obtained = false): string {
     const turns = Array.from({ length: rounds }, (_, index) => {
         const atomicSelectionFixture = index === 0
             ? `<h1>Complex answer 1</h1>
@@ -119,14 +135,17 @@ function createFixtureHtml(rounds: number): string {
           <div class="markdown prose"><p>Answer ${index + 1} continuation 3</p></div>
         </div>`
             : '';
-        const assistantBody = index === 0
+        const initialBody = index === 0
             ? atomicSelectionFixture
             : `<p>Answer ${index + 1}</p>`;
+        const assistantBody = obtained
+            ? `${index === 0 ? '' : `<h2>Overview ${index + 1}</h2>`}${initialBody}<h3>Details ${index + 1}</h3><p>Stable content for scrolling and outline alignment.</p>`
+            : initialBody;
         return `
-      <div data-testid="conversation-turn-${index * 2 + 1}" data-turn="user" data-turn-id="turn-${index + 1}">
+      <div data-testid="conversation-turn-${index * 2 + 1}" data-turn="user" data-turn-id="turn-${index + 1}"${obtained ? ` data-turn-id-container="user-slot-${index + 1}"` : ''}>
         <div data-message-author-role="user" data-message-id="user-${index + 1}"><div class="whitespace-pre-wrap">Prompt ${index + 1}</div></div>
       </div>
-      <div data-testid="conversation-turn-${index * 2 + 2}" data-turn="assistant" data-turn-id="turn-${index + 1}">
+      <div data-testid="conversation-turn-${index * 2 + 2}" data-turn="assistant" data-turn-id="turn-${index + 1}"${obtained ? ` data-turn-id-container="assistant-slot-${index + 1}"` : ''}>
         <div data-message-author-role="assistant" data-message-id="assistant-${index + 1}">
           <div class="markdown prose">${assistantBody}</div>
         </div>
@@ -139,9 +158,16 @@ function createFixtureHtml(rounds: number): string {
     return `<!doctype html>
 <html>
   <head><meta charset="utf-8"><title>AI-MarkDone performance fixture</title>
-    <style>.z-0.flex { display: flex; }</style>
+    <style>.z-0.flex { display: flex; }${obtained ? `
+      body { margin:0; font:16px/1.5 sans-serif; }
+      aside { position:fixed; inset:0 auto 0 0; width:220px; background:#eee; }
+      .fixture_convSearchResultHighlightRoot { margin-left:400px; width:720px; padding-top:120px; padding-bottom:800px; }
+      [data-turn="user"] { padding:16px 0; }
+      [data-turn="assistant"] > [data-message-author-role="assistant"] { min-height:720px; }
+      .fixture_convSearchResultHighlightRoot > .fixed { display:none; }
+    ` : ''}</style>
   </head>
-  <body>
+  <body>${obtained ? '<aside aria-label="Fixture sidebar">Sidebar</aside>' : ''}
     <main>
       <div class="fixture_convSearchResultHighlightRoot">
         <div class="fixed inset-e-4 top-1/2 z-20 -translate-y-1/2">Official navigation</div>
@@ -321,7 +347,7 @@ async function collectPhase(page: Page): Promise<PhaseMetrics> {
     });
 }
 
-async function preparePage(context: BrowserContext, rounds: number): Promise<Page> {
+async function preparePage(context: BrowserContext, rounds: number, obtained = false): Promise<Page> {
     const page = context.pages()[0] ?? await context.newPage();
     await installHarness(page);
     await page.route('https://chatgpt.com/**', async (route) => {
@@ -329,7 +355,7 @@ async function preparePage(context: BrowserContext, rounds: number): Promise<Pag
         await route.fulfill({
             status: 200,
             contentType: 'text/html',
-            body: createFixtureHtml(rounds),
+            body: createFixtureHtml(rounds, obtained),
         });
     });
     return page;
@@ -364,7 +390,119 @@ async function readDiscoveryDiagnosticsFromIsolatedWorld(
     return null;
 }
 
-async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutations: number): Promise<RuntimeMetrics> {
+async function waitForObtainedOutline(
+    page: Page,
+    session: CDPSession,
+    contextIds: ReadonlySet<number>,
+    expectedTurns: number,
+): Promise<{ poolTurnCount: number; poolReadyMs: number }> {
+    const deadline = Date.now() + TOOLBAR_TIMEOUT_MS;
+    let diagnostics: DiscoveryDiagnosticsSnapshotV1 | null = null;
+    while (Date.now() < deadline) {
+        diagnostics = await readDiscoveryDiagnosticsFromIsolatedWorld(session, contextIds) as DiscoveryDiagnosticsSnapshotV1 | null;
+        if (diagnostics?.repository.stateKind === 'ready' && diagnostics.repository.turnCount === expectedTurns) break;
+        await page.waitForTimeout(50);
+    }
+    if (diagnostics?.repository.stateKind !== 'ready' || diagnostics.repository.turnCount !== expectedTurns) {
+        throw new Error(`Obtained-content gate failed: expected ${expectedTurns} turns; ${JSON.stringify(diagnostics)}`);
+    }
+    await page.waitForFunction(() => {
+        const host = document.getElementById('aimd-reply-outline');
+        return host && !host.hidden && host.getBoundingClientRect().height > 0
+            && (host.shadowRoot?.querySelectorAll('nav button').length ?? 0) >= 2;
+    }, undefined, { timeout: TOOLBAR_TIMEOUT_MS });
+    return {
+        poolTurnCount: diagnostics.repository.turnCount,
+        poolReadyMs: await page.evaluate(() => performance.now()),
+    };
+}
+
+async function runOutlineScrollBenchmark(page: Page, expectOutline: boolean): Promise<ScrollMetrics> {
+    await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        await new Promise<void>(resolveFrame => requestAnimationFrame(() => requestAnimationFrame(() => resolveFrame())));
+    });
+    await page.mouse.move(800, 400);
+    await resetPhase(page);
+    await page.evaluate(() => {
+        const timing = {
+            frames: [] as number[], previous: performance.now(), frame: 0,
+            tick(timestamp: number) {
+                if (timestamp > timing.previous) timing.frames.push(timestamp - timing.previous);
+                timing.previous = timestamp;
+                timing.frame = requestAnimationFrame(timing.tick);
+            },
+        };
+        timing.frame = requestAnimationFrame(timing.tick);
+        (window as unknown as { __AIMD_SCROLL_TIMING__: typeof timing }).__AIMD_SCROLL_TIMING__ = timing;
+    });
+    for (let step = 0; step < 60; step += 1) {
+        await page.mouse.wheel(0, 80);
+        await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(80);
+    const frames = await page.evaluate(() => {
+        const state = (window as unknown as { __AIMD_SCROLL_TIMING__: { frames: number[]; frame: number } }).__AIMD_SCROLL_TIMING__;
+        cancelAnimationFrame(state.frame);
+        return { frames: state.frames, distance: window.scrollY };
+    });
+    const phase = await collectPhase(page);
+    if (frames.distance < 500 || frames.frames.length < 5) throw new Error('Wheel scroll did not exercise the fixture viewport');
+
+    const settledGeometry: ScrollMetrics['settledGeometry'] = [];
+    if (expectOutline) {
+        const checkpoints = await page.evaluate(() => {
+            const replies = Array.from(document.querySelectorAll<HTMLElement>('[data-turn="assistant"]'));
+            const first = replies[0]!.getBoundingClientRect();
+            const second = replies[1]?.getBoundingClientRect();
+            return [
+                { phase: 'entering', index: 0, scrollTop: 0 },
+                { phase: 'docked', index: 0, scrollTop: window.scrollY + first.top + 100 },
+                { phase: 'bottom-push', index: 0, scrollTop: window.scrollY + first.bottom - 81 },
+                ...(second ? [{ phase: 'handoff', index: 1, scrollTop: window.scrollY + second.top + 100 }] : []),
+            ];
+        });
+        for (const checkpoint of checkpoints) {
+            // These checks prove the settled docking contract. Reading geometry
+            // after rAF cannot establish compositor/main-thread visual synchrony.
+            const sample = await page.evaluate(async ({ phase: phaseName, index, scrollTop }) => {
+                window.scrollTo(0, scrollTop);
+                await new Promise<void>(resolveFrame => requestAnimationFrame(() => requestAnimationFrame(() => resolveFrame())));
+                const reply = document.querySelectorAll<HTMLElement>('[data-turn="assistant"]')[index]!;
+                const host = document.getElementById('aimd-reply-outline');
+                const nav = host?.shadowRoot?.querySelector<HTMLElement>('nav');
+                if (!host || host.hidden || !nav) throw new Error(`Outline geometry missing at ${phaseName}`);
+                const buttons = Array.from(nav.querySelectorAll<HTMLButtonElement>('button'));
+                const heading = reply.querySelector('h1,h2,h3,h4,h5,h6')?.textContent?.trim();
+                if (buttons.length < 2 || buttons[0]?.getAttribute('aria-label') !== heading) {
+                    throw new Error(`Outline geometry selected the wrong reply at ${phaseName}`);
+                }
+                const rect = reply.getBoundingClientRect();
+                const scale = new DOMMatrixReadOnly(getComputedStyle(host).transform).a;
+                const spacing = Number.parseFloat(getComputedStyle(nav).getPropertyValue('--aimd-space-1')) || 4;
+                const anchorTop = Math.max(80, rect.top);
+                const compactHeight = Math.min((buttons.length * spacing * 2.5 + Math.max(0, buttons.length - 1) * spacing / 2 + spacing * 2) * scale, Math.max(0, innerHeight - anchorTop - 32));
+                const expectedTop = Math.min(anchorTop, rect.bottom - compactHeight);
+                const actualTop = host.getBoundingClientRect().top;
+                return { phase: phaseName, replyId: reply.getAttribute('data-turn-id') ?? '', expectedTop, actualTop, errorPx: Math.abs(expectedTop - actualTop) };
+            }, checkpoint);
+            if (sample.errorPx > 1.5) throw new Error(`Outline geometry mismatch: ${JSON.stringify(sample)}`);
+            settledGeometry.push(sample);
+        }
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    return {
+        ...phase,
+        frameP95Ms: percentile(frames.frames, 0.95),
+        frameMaxMs: Math.max(...frames.frames),
+        frameCount: frames.frames.length,
+        distancePx: frames.distance,
+        geometryEvidence: 'settled-main-thread-only',
+        settledGeometry,
+    };
+}
+
+async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutations: number, obtained: boolean, startupModules: Set<string>): Promise<RuntimeMetrics> {
     const userDataDir = await mkdtemp(join(tmpdir(), 'aimd-perf-'));
     const context = await chromium.launchPersistentContext(userDataDir, {
         headless: false,
@@ -385,7 +523,8 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
 
     let featureNetworkSession: CDPSession | null = null;
     try {
-        const page = await preparePage(context, rounds);
+        const page = await preparePage(context, rounds, obtained);
+        const hostOriginStartupRequests = new Set<string>();
         const featureModuleRequests = new Set<string>();
         const exportRendererRequests = new Set<string>();
         const isolatedContextIds = new Set<number>();
@@ -398,7 +537,9 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
         });
         featureNetworkSession.on('Network.requestWillBeSent', (event) => {
             const url = event.request.url;
-            if (isContentFeatureModuleUrl(url)) featureModuleRequests.add(url);
+            if (startupModules.has(new URL(url).pathname.slice(1))) {
+                if (/^https?:\/\//.test(url)) hostOriginStartupRequests.add(url);
+            } else if (isContentFeatureModuleUrl(url)) featureModuleRequests.add(url);
             if (isExportRendererUrl(url)) exportRendererRequests.add(url);
         });
         await featureNetworkSession.send('Runtime.enable');
@@ -422,6 +563,9 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
             const state = (window as unknown as { __AIMD_PERF_HARNESS__: HarnessState }).__AIMD_PERF_HARNESS__;
             return performance.now() - state.phaseStartedAt;
         });
+        const obtainedState = obtained
+            ? await waitForObtainedOutline(page, featureNetworkSession, isolatedContextIds, rounds)
+            : null;
         // setLocale writes lang after its catalog resolves, then refreshes the
         // existing controls synchronously. Start the identity sample afterward;
         // cold-start collection still includes that initialization work.
@@ -622,6 +766,7 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
         const toolbarRecoveryMs = await page.evaluate((startedAt) => performance.now() - startedAt, recoveryStartedAt);
         await page.waitForTimeout(500);
         const recovery = await collectPhase(page);
+        const scroll = obtained ? await runOutlineScrollBenchmark(page, true) : null;
 
         const finalDomMetrics = await page.evaluate(() => {
             const allElements = Array.from(document.querySelectorAll<HTMLElement>('*'));
@@ -640,6 +785,10 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
         });
         const usedJsHeapBytes = steadyHeapBytes;
         const finalMetrics = { ...finalDomMetrics, usedJsHeapBytes };
+
+        if (hostOriginStartupRequests.size) {
+            throw new Error(`Startup chunk resolved against the host page origin: ${Array.from(hostOriginStartupRequests).join(', ')}`);
+        }
 
         if (finalMetrics.toolbarCount !== rounds || finalMetrics.duplicateActionRows !== 0) {
             throw new Error(
@@ -692,6 +841,8 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
             drag,
             streaming,
             recovery,
+            ...(obtainedState ?? {}),
+            ...(scroll ? { scroll } : {}),
         };
     } finally {
         console.error('[perf] closing browser');
@@ -701,7 +852,7 @@ async function runRuntimeBenchmark(extensionPath: string, rounds: number, mutati
     }
 }
 
-async function runControlDragBenchmark(rounds: number, mutations: number): Promise<DragMetrics> {
+async function runControlDragBenchmark(rounds: number, mutations: number, obtained = false): Promise<{ drag: DragMetrics; scroll: ScrollMetrics | null }> {
     const userDataDir = await mkdtemp(join(tmpdir(), 'aimd-perf-control-'));
     const context = await chromium.launchPersistentContext(userDataDir, {
         headless: false,
@@ -713,10 +864,12 @@ async function runControlDragBenchmark(rounds: number, mutations: number): Promi
         ],
     });
     try {
-        const page = await preparePage(context, rounds);
+        const page = await preparePage(context, rounds, obtained);
         await page.goto(`https://chatgpt.com/c/${PERF_CONVERSATION_ID}`, { waitUntil: 'domcontentloaded' });
         await resetPhase(page);
-        return await runRealDragSelection(page, mutations);
+        const drag = await runRealDragSelection(page, mutations);
+        const scroll = obtained ? await runOutlineScrollBenchmark(page, false) : null;
+        return { drag, scroll };
     } finally {
         await context.close();
         await rm(userDataDir, { recursive: true, force: true });
@@ -791,6 +944,22 @@ function medianRuntime(runs: RuntimeMetrics[]): RuntimeMetrics {
         streaming: medianPhase(runs.map((run) => run.streaming)),
         recovery: medianPhase(runs.map((run) => run.recovery)),
         drag: medianDrag(runs.map((run) => run.drag)),
+        ...(first.poolTurnCount !== undefined ? {
+            poolTurnCount: first.poolTurnCount,
+            poolReadyMs: median(runs.map(run => run.poolReadyMs!)),
+            scroll: medianScroll(runs.map(run => run.scroll!)),
+        } : {}),
+    };
+}
+
+function medianScroll(runs: ScrollMetrics[]): ScrollMetrics {
+    return {
+        ...runs[0]!,
+        ...medianPhase(runs),
+        frameP95Ms: median(runs.map(run => run.frameP95Ms)),
+        frameMaxMs: median(runs.map(run => run.frameMaxMs)),
+        frameCount: median(runs.map(run => run.frameCount)),
+        distancePx: median(runs.map(run => run.distancePx)),
     };
 }
 
@@ -798,17 +967,22 @@ async function main(): Promise<void> {
     const rounds = readPositiveIntegerArg('rounds', DEFAULT_ROUNDS);
     const mutations = readPositiveIntegerArg('mutations', DEFAULT_MUTATIONS);
     const runs = readPositiveIntegerArg('runs', 3);
-    const extensionPath = resolve('dist-chrome');
-    const contentBytes = await readFile(join(extensionPath, 'content.js'));
-    const controlRuns: DragMetrics[] = [];
+    const obtainedArg = process.argv.find(arg => arg.startsWith('--obtained='))?.slice('--obtained='.length) ?? '0';
+    if (obtainedArg !== '0' && obtainedArg !== '1') throw new Error('Expected --obtained=0 or --obtained=1');
+    const obtained = obtainedArg === '1';
+    const extensionPath = resolve(process.argv.find(arg => arg.startsWith('--extension='))?.slice('--extension='.length) || 'dist-chrome');
+    const startupFiles = existsSync(join(extensionPath, extensionAssets.contentRuntimeEntry))
+        ? measureContentGraphFiles(extensionPath).startup : [extensionAssets.contentEntry];
+    const contentBuffers = await Promise.all(startupFiles.map(file => readFile(join(extensionPath, file))));
+    const controlRuns: Array<{ drag: DragMetrics; scroll: ScrollMetrics | null }> = [];
     const enabledRuns: RuntimeMetrics[] = [];
     for (let index = 0; index < runs; index += 1) {
         console.error(`[perf] control drag run ${index + 1}/${runs}`);
-        controlRuns.push(await runControlDragBenchmark(rounds, mutations));
+        controlRuns.push(await runControlDragBenchmark(rounds, mutations, obtained));
         console.error(`[perf] enabled drag run ${index + 1}/${runs}`);
-        enabledRuns.push(await runRuntimeBenchmark(extensionPath, rounds, mutations));
+        enabledRuns.push(await runRuntimeBenchmark(extensionPath, rounds, mutations, obtained, new Set(startupFiles)));
     }
-    const control = medianDrag(controlRuns);
+    const control = medianDrag(controlRuns.map(run => run.drag));
     const metrics = medianRuntime(enabledRuns);
     const p95DeltaMs = metrics.drag.frameP95Ms - control.frameP95Ms;
     const maxDeltaMs = metrics.drag.frameMaxMs - control.frameMaxMs;
@@ -822,11 +996,13 @@ async function main(): Promise<void> {
         rounds,
         mutations,
         runs,
+        mode: obtained ? 'obtained-outline' : 'legacy-dom-local',
+        extensionPath,
         bundle: {
-            contentBytes: contentBytes.byteLength,
-            contentGzipBytes: gzipSync(contentBytes).byteLength,
+            contentBytes: contentBuffers.reduce((total, content) => total + content.byteLength, 0),
+            contentGzipBytes: contentBuffers.reduce((total, content) => total + gzipSync(content).byteLength, 0),
         },
-        control: { drag: control },
+        control: { drag: control, ...(obtained ? { scroll: medianScroll(controlRuns.map(run => run.scroll!)) } : {}) },
         runtime: metrics,
         selectionBudget: { p95DeltaMs, maxDeltaMs },
     }, null, 2)}\n`);

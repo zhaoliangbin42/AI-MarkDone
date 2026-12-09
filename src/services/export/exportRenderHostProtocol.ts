@@ -8,6 +8,7 @@ import type {
 
 export const EXPORT_RENDER_HOST_PROTOCOL_VERSION = 1 as const;
 export const EXPORT_RENDER_HOST_CONNECT_TYPE = 'aimd:export-render-host:connect' as const;
+export const EXPORT_RENDER_HOST_READY_TYPE = 'aimd:export-render-host:ready' as const;
 const MAX_EXPORT_DOCUMENT_SECTIONS = 2_000;
 const MAX_EXPORT_DOCUMENT_TEXT_UNITS = 2_000_000;
 const MAX_FORMULA_SOURCE_UNITS = 100_000;
@@ -126,6 +127,12 @@ const IMAGE_EXPORT_ERROR_CODES = new Set<ImageExportErrorCode>([
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
+}
+
+export function isRenderHostReady(value: unknown): boolean {
+    return isRecord(value)
+        && value.v === EXPORT_RENDER_HOST_PROTOCOL_VERSION
+        && value.type === EXPORT_RENDER_HOST_READY_TYPE;
 }
 
 function isNonEmptyString(value: unknown): value is string {

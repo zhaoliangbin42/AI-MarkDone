@@ -1,18 +1,8 @@
-import type { ChatTurn, TranslateFn } from './saveMessagesTypes';
+import type { ExportDocumentV1 } from './imageExportContracts';
+import { normalizeMarkdownLatexDelimiters } from '../../core/content/markdownLatexDelimiters';
 import { getTokenCss } from '../../style/tokens';
-import { renderMarkdownToSanitizedHtml } from '../renderer/renderMarkdown';
+import { renderMarkdownToSanitizedHtml, type MarkdownRenderOptions } from '../renderer/renderMarkdown';
 import { getMarkdownThemeCss } from '../renderer/markdownTheme';
-
-export type ExportDocumentTarget = 'pdf' | 'png';
-
-export type ExportMessageDocument = {
-    messageNumber: number;
-    html: string;
-};
-
-export type ExportDocumentBuildOptions = {
-    renderMarkdown?: (markdown: string) => string;
-};
 
 export function escapeExportHtml(text: string): string {
     return (text || '')
@@ -32,20 +22,16 @@ export function sanitizeExportFilename(name: string): string {
     return base || 'Conversation';
 }
 
-export function tokenCssAsRoot(theme: 'light' | 'dark'): string {
-    return getTokenCss(theme).replace(/:host/g, ':root');
-}
-
 export function tokenCssAsScope(theme: 'light' | 'dark', scope: string): string {
     return getTokenCss(theme).replace(/:host/g, scope);
 }
 
-export function renderMarkdownForPdfExport(markdown: string): string {
-    return renderMarkdownToSanitizedHtml(markdown, { softBreaks: true, highlightCode: false });
-}
-
-export function renderMarkdownForPngExport(markdown: string): string {
-    return renderMarkdownToSanitizedHtml(markdown, { softBreaks: true, highlightCode: true });
+export function renderMarkdownForPdfExport(markdown: string, richContent?: MarkdownRenderOptions['richContent']): string {
+    return renderMarkdownToSanitizedHtml(normalizeMarkdownLatexDelimiters(markdown), {
+        softBreaks: true,
+        highlightCode: Boolean(richContent),
+        richContent,
+    });
 }
 
 export function buildScopedMarkdownCss(containerSelector: string): string {
@@ -119,7 +105,7 @@ ${containerSelector} .markdown-fallback {
 `;
 }
 
-function decorateCodeBlocksForExport(html: string): string {
+export function decorateCodeBlocksForExport(html: string): string {
     if (!html.trim() || typeof document === 'undefined') return html;
 
     const template = document.createElement('template');
@@ -153,39 +139,35 @@ function decorateCodeBlocksForExport(html: string): string {
     return template.innerHTML;
 }
 
-export function buildMessageDocument(
-    msg: ChatTurn,
-    messageNumber: number,
-    t: TranslateFn,
-    options?: ExportDocumentBuildOptions,
-): ExportMessageDocument {
-    const render = options?.renderMarkdown ?? renderMarkdownForPdfExport;
+export function renderExportMessageSection(
+    section: ExportDocumentV1['sections'][number],
+    labels: ExportDocumentV1['labels'],
+    format: 'pdf' | 'png',
+): string {
     let renderedAssistant = '';
     try {
-        renderedAssistant = decorateCodeBlocksForExport(msg.richBlocks?.length
-            ? renderMarkdownToSanitizedHtml(msg.assistant, {
-                softBreaks: true, highlightCode: true,
-                richContent: { blocks: msg.richBlocks, assets: msg.richImages },
-            })
-            : render(msg.assistant));
+        const richContent = section.richBlocks?.length
+            ? { blocks: section.richBlocks, assets: section.richImages }
+            : undefined;
+        const html = format === 'pdf'
+            ? renderMarkdownForPdfExport(section.assistantMarkdown, richContent)
+            : renderMarkdownToSanitizedHtml(section.assistantMarkdown, { softBreaks: true, richContent });
+        renderedAssistant = decorateCodeBlocksForExport(html);
     } catch {
-        renderedAssistant = `<pre class="markdown-fallback">${escapeExportHtml(msg.assistant)}</pre>`;
+        renderedAssistant = `<pre class="markdown-fallback">${escapeExportHtml(section.assistantMarkdown)}</pre>`;
     }
 
-    return {
-        messageNumber,
-        html: `
+    return `
 <div class="message-section">
-  <div class="message-header">${t('pdfMessagePrefix', `${messageNumber}`)}</div>
+  <div class="message-header">${section.heading}</div>
   <div class="user-prompt">
-    <div class="user-prompt-label">${t('pdfUserLabel')}</div>
-    <div>${escapeExportHtml(msg.user)}</div>
+    <div class="user-prompt-label">${labels.user}</div>
+    <div>${escapeExportHtml(section.userText)}</div>
   </div>
   <div class="assistant-response">
-    <div class="assistant-response-label">${t('pdfAssistantLabel')}</div>
+    <div class="assistant-response-label">${labels.assistant}</div>
     <div class="reader-markdown markdown-body">${renderedAssistant}</div>
   </div>
 </div>
-`,
-    };
+`;
 }

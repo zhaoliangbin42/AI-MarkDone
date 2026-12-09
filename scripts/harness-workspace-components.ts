@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 
 const output = resolve('output/workspace-components', new Date().toISOString().replace(/[:.]/g,'-'));
 mkdirSync(output,{recursive:true});
-const server = await createServer({root:process.cwd(),configFile:resolve('vite.config.ts'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
+const server = await createServer({root:process.cwd(),configFile:resolve('vite.config.ts'),cacheDir:resolve(output,'.vite-cache'),logLevel:'error',server:{host:'127.0.0.1',port:0}});
 const results: string[] = [];
 
 async function checkFeatureTableGeometry(overview: Locator, sideBySide: boolean): Promise<void> {
@@ -128,7 +128,7 @@ try {
                 await expect(overview.locator('.feature-overview-item:visible')).toHaveCount(1);
                 await page.locator('.workspace-corner-actions [data-action="workspace-fullscreen"]').click();
                 await expect(page.locator('.panel-window--bookmarks')).toHaveAttribute('data-fullscreen','1');
-                await expect(page.locator('.workspace-corner-actions [data-action="workspace-fullscreen"]')).toHaveAttribute('aria-label','Exit fullscreen');
+                await expect(page.locator('.workspace-corner-actions [data-action="workspace-fullscreen"]')).toHaveAttribute('aria-label','Exit full screen');
                 const fullscreenGeometry = await page.locator('.panel-window--bookmarks').boundingBox();
                 expect(fullscreenGeometry?.x).toBe(0);
                 expect(fullscreenGeometry?.y).toBe(0);
@@ -172,6 +172,7 @@ try {
                 await expect(page.locator('.library-module-button[data-tab-id="settings"]')).toHaveAttribute('aria-pressed','true');
                 await page.goto(`http://127.0.0.1:${address.port}/mocks/components/reader-panel/index.html?theme=${theme}`);
                 await page.locator('[data-action="reader-settings"]').click();
+                await page.locator('[data-role="reader-more-settings"] > summary').click();
                 await page.locator('[data-action="reader-settings-comment-template"]').click();
                 const dialog = page.locator('.reader-settings-popover--template');
                 const primary = dialog.locator('[data-action="save"]');

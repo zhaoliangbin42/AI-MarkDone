@@ -1,4 +1,6 @@
 import '../browserExtensionMock';
+import { createPageSelectionToolbar, getPageSelectionToolbarCss } from '../../../src/ui/content/pageAnnotations/PageAnnotationOverlay';
+
 import { ChatGPTReplyOutlineController } from '../../../src/ui/content/controllers/ChatGPTReplyOutlineController';
 import { ChatGPTConversationSearchController } from '../../../src/ui/content/controllers/ChatGPTConversationSearchController';
 
@@ -89,7 +91,10 @@ const adapter = {
     getConversationGroupRefs: () => groups,
 } as unknown as SiteAdapter;
 
-let variant: VisualHarnessVariant = { theme: 'light', locale: 'en' };
+let variant: VisualHarnessVariant = {
+    theme: directoryFixtureParams.get('theme') === 'dark' ? 'dark' : 'light',
+    locale: directoryFixtureParams.get('locale') === 'zh_CN' ? 'zh_CN' : 'en',
+};
 let toolbar: MessageToolbar;
 let directory: ChatGPTDirectoryRail;
 let outline: ChatGPTReplyOutlineController | null = null;
@@ -149,8 +154,12 @@ function mountProgress(): void {
 
 function mountDirectory(): void {
     directory?.dispose();
-    directory = new ChatGPTDirectoryRail(variant.theme, () => undefined);
-    directory.setRounds(turnElements.concat(turnElements).map((turn, index) => ({
+    const clustered = directoryFixtureParams.has('directory-groups');
+    directory = new ChatGPTDirectoryRail(variant.theme, round => {
+        if (clustered) conversationRoot.dataset.selectedRound = String(round.position);
+    });
+    const entries = clustered ? Array.from({ length: 120 }, (_, index) => turnElements[index % turnElements.length]!) : turnElements.concat(turnElements);
+    directory.setRounds(entries.map((turn, index) => ({
         id: `round-${index + 1}`,
         position: index + 1,
         userPrompt: turn.querySelector('.user-message')?.textContent?.trim() || `Message ${index + 1}`,
@@ -160,9 +169,37 @@ function mountDirectory(): void {
         userMessageId: `user-${index + 1}`,
         assistantMessageId: `assistant-${index + 1}`,
     })));
+    if (clustered) {
+        const morning = new Date(2026, 10, 30, 9).getTime();
+        directory.setRoundTimelineTimes(new Map(entries.slice(0, 100).map((_, index) => [
+            `assistant-${index + 1}`, { time: morning + index * 5 * 60_000, source: 'reply' },
+        ])));
+    }
     directory.setBookmarkedPositions([2, 5]);
+    if (directoryFixtureParams.has('preview-bookmark')) {
+        const saved = new Set([2, 5]);
+        directory.setPreviewActionsFactory(round => [
+            { id: 'export', label: 'Export', icon: Icons.download, onClick: async () => undefined },
+            { id: 'bookmark_toggle', label: 'Bookmark', icon: Icons.bookmark, onClick: async () => {
+                if (saved.has(round.position)) saved.delete(round.position); else saved.add(round.position);
+                directory.setBookmarkedPositions(saved);
+            } },
+        ]);
+    }
+    if (directoryFixtureParams.has('preview-tools')) {
+        const saved = new Set<number>();
+        directory.setPreviewToolbarFactory(round => {
+            const toolbar = new MessageToolbar(variant.theme, [
+                {id:'bookmark_toggle',label:'Bookmark',icon:Icons.bookmark,onClick:async()=>{if(saved.has(round.position))saved.delete(round.position);else saved.add(round.position);directory.setBookmarkedPositions(saved);}},
+                {id:'copy_markdown',label:'Copy',icon:Icons.copy,onClick:async()=>undefined,hoverActions:[{id:'copy_prompt_reply',label:'Copy question and reply',icon:Icons.copy,progress:false,onClick:async()=>undefined}]},
+                {id:'reader',label:'Reader',icon:Icons.bookOpen,onClick:async()=>undefined},
+                {id:'export',label:'Export',icon:Icons.download,onClick:async()=>undefined},
+            ], {variant:'bare',showStats:true,showTimestamp:true});
+            toolbar.setStats(['1234 characters']);toolbar.setMessageMetadata({createdAt:1700000000000});return toolbar;
+        });
+    }
     directory.setActivePosition(3, { follow: false });
-    directory.setDisplayMode(directoryFixtureParams.get('directoryMode') === 'expanded' ? 'expanded' : 'preview');
+    directory.setDisplayMode(directoryFixtureParams.get('directoryMode') === 'expanded' ? 'expanded' : 'grouped');
     directory.setPreviewAssistant(directoryFixtureParams.get('replies') === '1');
     directory.setPreviewFontSizePx(Number(directoryFixtureParams.get('previewFontSizePx') ?? 13));
     document.body.appendChild(directory.getElement());
@@ -197,11 +234,36 @@ function mountStepper(): void {
     };
     outline?.dispose(); search?.dispose();
     if (directoryFixtureParams.has('navigation-upgrade')) {
+        const headings = directoryFixtureParams.has('outline-long-headings')
+            ? [
+                { level: 2, text: variant.locale === 'zh_CN' ? '理解当前消息的结构与关键结论' : 'Understanding the structure and key conclusions of this reply' },
+                { level: 3, text: variant.locale === 'zh_CN' ? '空间有限时也要完整呈现的长标题，支持自动换行并保持层级清晰' : 'Long headings should wrap naturally while preserving a clear reading hierarchy' },
+                { level: 4, text: 'ConversationContentRepositoryAndMaterializationLifecycle' },
+                { level: 6, text: variant.locale === 'zh_CN' ? '更深层级也不会挤占标题的阅读空间' : 'Deep heading levels keep enough space for readable text' },
+                { level: 2, text: variant.locale === 'zh_CN' ? '总结与下一步' : 'Summary and next steps' },
+            ]
+            : [{ level: 2, text: 'Overview' }, { level: 3, text: 'Details' }, { level: 2, text: 'Summary' }];
         for (const group of groups) {
             const content = group.assistantContentRootEl!;
-            if (!content.querySelector('h2')) content.innerHTML = '<h2>Overview</h2><p>' + 'Example content '.repeat(50) + '</p><h3>Details</h3><p>' + 'More details '.repeat(50) + '</p><h2>Summary</h2><p>Final conclusion.</p>';
+            content.replaceChildren(...headings.flatMap(heading => {
+                const title = document.createElement(`h${heading.level}`); title.textContent = heading.text;
+                const paragraph = document.createElement('p'); paragraph.textContent = 'Example content for reading and heading navigation. '.repeat(12);
+                return [title, paragraph];
+            }));
         }
-        for (const item of frame.obtainedTurns) (item.turn as any).assistantMarkdown = '## Overview\nExample runtime content\n### Details\nMore details\n## Summary\nConclusion';
+        for (const item of frame.obtainedTurns) (item.turn as any).assistantMarkdown = headings.map(heading => `${'#'.repeat(heading.level)} ${heading.text}\nExample runtime content`).join('\n');
+        if (directoryFixtureParams.has('outline-gutter')) {
+            const gutter = Math.max(0, Number(directoryFixtureParams.get('outline-gutter')));
+            const sidebarWidth = Math.max(0, Number(directoryFixtureParams.get('outline-sidebar') ?? 0));
+            const page = document.querySelector<HTMLElement>('.page')!;
+            page.style.marginInlineStart = `${sidebarWidth + gutter}px`;
+            page.style.width = `min(760px, calc(100% - ${sidebarWidth + gutter + 24}px))`;
+            if (sidebarWidth && !document.querySelector('[data-role="fixture-sidebar"]')) {
+                const sidebar = document.createElement('aside'); sidebar.dataset.role = 'fixture-sidebar';
+                sidebar.style.cssText = `position:fixed;inset:0 auto 0 0;width:${sidebarWidth}px`;
+                document.body.append(sidebar);
+            }
+        }
         outline = new ChatGPTReplyOutlineController(surface); outline.setAppearance(createAppearanceSnapshot(variant.theme)); outline.init();
         outline.setSettings(true, Number(directoryFixtureParams.get('outlineScale') ?? 100));
         directory.setScale(Number(directoryFixtureParams.get('railScale') ?? 100));
@@ -215,7 +277,7 @@ function mountStepper(): void {
     inputEnhancement = new InputEnhancementPopover(async () => true);
     inputEnhancement.setAppearance(createAppearanceSnapshot(variant.theme));
     stepper = new ChatGPTMessageStepperController(adapter, {
-        onNavigationControlsReady: (previous, next) => directory.setNavigationControls(previous, next),
+        onNavigationControlsReady: (previous, next, refresh) => directory.setNavigationControls(previous, next, refresh),
         onOpenConversationSearch: () => search?.open(),
         onOpenInputEnhancement: anchor => inputEnhancement.toggle(anchor),
         surface,
@@ -321,3 +383,43 @@ window.addEventListener('pagehide', () => {
     progress.dispose();
     progressScope.dispose();
 }, { once: true });
+
+
+if (directoryFixtureParams.has('outline-menu')) {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open host submenu'; trigger.dataset.role = 'host-submenu-trigger';
+    trigger.addEventListener('click', () => {
+        document.querySelector('[data-role="host-submenu"]')?.remove();
+        const rail = document.querySelector('#aimd-reply-outline')?.shadowRoot?.querySelector('nav');
+        if (!rail) return;
+        const rect = rail.getBoundingClientRect();
+        const menu = document.createElement('div'); menu.dataset.role = 'host-submenu'; menu.setAttribute('role', 'menu');
+        menu.style.cssText = `position:fixed;z-index:2;left:${rect.right - 240}px;top:${rect.top}px;width:240px;height:120px;background:white;color:black;box-shadow:0 2px 12px #0003`;
+        const action = document.createElement('button'); action.textContent = '✓'; action.setAttribute('aria-label', 'Host submenu action'); action.setAttribute('role', 'menuitem');
+        action.style.cssText = 'position:absolute;right:0;top:0;width:32px;height:120px';
+        action.addEventListener('click', () => { trigger.textContent = 'Host submenu action completed'; menu.remove(); });
+        menu.append(action); document.body.append(menu);
+    });
+    document.querySelector('.page')?.prepend(trigger);
+}
+
+if (directoryFixtureParams.has('selection-controls')) {
+    const demo=document.createElement('div'); demo.dataset.role='selection-controls-demo';
+    const root=demo.attachShadow({mode:'open'}); const scope=AppearanceScope.forShadowRoot(root);scope.apply(createAppearanceSnapshot(variant.theme));
+    const style=document.createElement('style');style.textContent=getPageSelectionToolbarCss();root.append(style);
+    const status=document.createElement('p');status.style.marginTop='80px';status.dataset.role='result';
+    root.append(createPageSelectionToolbar({left:0,top:0,copyLabel:'Copy',commentLabel:'Annotate',onCopy:()=>{status.textContent='copy';},onComment:()=>{status.textContent='annotate';},onHighlight:async color=>{status.textContent=color;}}),status);
+    demo.style.cssText='position:relative;min-height:140px;margin:24px';document.querySelector('.page')?.prepend(demo);
+}
+
+if (directoryFixtureParams.has('dock-sticky')) {
+    const [{AnnotationPanel},{ChatGPTSidePanelLayout}] = await Promise.all([
+        import('../../../src/ui/content/pageAnnotations/AnnotationPanel'),
+        import('../../../src/drivers/content/chatgpt/ChatGPTSidePanelLayout'),
+    ]);
+    const layout = new ChatGPTSidePanelLayout();
+    const panel = new AnnotationPanel({act:async()=>undefined,recolor:async()=>undefined,retry:async()=>undefined,dockWidthChanged:width=>layout.setWidth(width)}, {
+        load:async()=>({preferences:{version:1,x:.6,y:.1,width:.3,height:.7,locked:false,mode:'docked',dockWidth:.4},session:{open:true,documentKey:'fixture',filters:[]}}),save:async()=>undefined,
+    });
+    panel.setAppearance(createAppearanceSnapshot(variant.theme));panel.update({documentKey:'fixture',items:[],failed:false});panel.init();
+}

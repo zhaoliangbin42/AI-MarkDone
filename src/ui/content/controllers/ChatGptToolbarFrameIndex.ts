@@ -1,10 +1,11 @@
 import type { ConversationTurnV1 } from '../../../contracts/conversationContent';
+import type { ConversationTargetV1 } from '../../../contracts/conversationMaterialization';
 import type { ConversationSurfaceFrameV1 } from '../../../contracts/conversationSurface';
 
 export type ChatGptToolbarFrameEntry = Readonly<{
-    turn: ConversationTurnV1;
-    position: number;
-    turnKey: string;
+    target: ConversationTargetV1;
+    turn: ConversationTurnV1 | null;
+    turnKey: string | null;
 }>;
 
 /**
@@ -22,10 +23,14 @@ export class ChatGptToolbarFrameIndex {
             const message = entry.materialization?.messageElement;
             if (!message) continue;
             this.byMessage.set(message, {
+                target: entry.target,
                 turn: entry.turn,
-                position: entry.turn.ordinal,
                 turnKey: `${entry.turn.key}:${frame.contentToken ?? ''}`,
             });
+        }
+        for (const entry of frame.pendingSurfaces) {
+            const message = entry.materialization.messageElement;
+            if (!this.byMessage.has(message)) this.byMessage.set(message, { target: entry.target, turn: null, turnKey: null });
         }
     }
 

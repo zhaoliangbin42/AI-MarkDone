@@ -1,5 +1,44 @@
 # Changelog
 
+# 6.5.0
+2026-12-09
+
+Long time no see, friends!
+
+I've been working on the directory for long ChatGPT conversations. You can now choose how it displays messages and whether to try loading older ones automatically. If you save conversations as PDFs, you can preview the layout and edit the content before printing.
+
+1. **A new Grouped directory view.** The latest 20 turns stay within reach, and older turns are grouped by date. Open a group to see timestamps and two-line summaries, preview a turn, or jump to the original. Choose Expanded in Settings → Reading & messages to browse one turn at a time. Existing Expanded preferences are kept. Thanks to Xiaohongshu user @花花有点坏.
+2. **Choose how the directory loads.** Turn on automatic history loading under Reading & messages to ask ChatGPT to load more history when you open a conversation. The page may reload once. You can also show or hide the manual Refresh message directory button under Buttons & shortcuts.
+3. **Preview and edit PDFs.** In Save Messages, choose PDF and then Preview & edit. Edit the Markdown, adjust formulas, or insert images while you preview the layout. Resize the two panes, choose Formal, Clean, or Notes, and adjust the paper size and margins. Thanks to QQ user @                      .
+4. **Fix formulas showing up as LaTeX code in PDFs.** Matrices, boxed formulas, and inline math in paragraphs and tables render in both direct export and the PDF editor. LaTeX examples inside code blocks stay literal. Thanks to email user @Jingrui.
+5. **Select text more reliably and see sharper diagrams.** Copy and highlight across paragraphs more reliably in ChatGPT. Reader also keeps a text selection that begins while it is opening. Thanks to Xiaohongshu user @章鱼哥今天也忙着宠爱自己. Both Reader views prefer safe SVG diagrams. Complex cards appear as static images when capture succeeds and retain a description when it fails. Thanks to Xiaohongshu user @Jesse.
+6. **Long conversations and large Libraries feel smoother.** Directory jumps are more reliable, continuous generation causes fewer stalls, and Library sorting, search, and choosing a bookmark folder work more smoothly.
+
+Thanks for using AI-MarkDone and for sending screenshots and steps to reproduce issues. I hope the update makes your everyday work a little easier.
+
+
+# 6.4.0
+2026-11-10
+
+Hello, friends, and thank you for your continued support!
+
+I have been busy writing my thesis lately, so updates have been less frequent. Seeing new people continue to use AI-MarkDone has been really encouraging. I read your feedback and will keep working through your suggestions as I can.
+
+I started building this extension to make a ChatGPT tool that I would enjoy using every day, shaped by my own needs as a graduate student. I want it to be simple, efficient and helpful when needed, without getting in the way.
+
+If you find AI-MarkDone useful, please consider sharing it with someone who might benefit from it. I hope it can help more people save time and work more efficiently.
+
+Here are the main changes in 6.4.0:
+
+1. Use the new Sticky highlights panel to keep highlights from the current conversation beside your reading. It renders preserved Markdown and lets you filter by color, locate the source, change colors or delete highlights. The panel can float or dock to the right, can be resized, and returns to floating mode on narrow screens.
+2. Browse the current reply's headings from a new outline on the left side of the page. Reader's outline now shares the same styling and hierarchy guides.
+3. Search questions and replies already obtained in the current conversation, with a separate result for each match. Open a result to locate the passage when its position can be verified. You can customize the search shortcut in Settings.
+4. Adjust the directory preview font size independently for more comfortable reading. Thanks to Chrome user @Alex Wang.
+5. Use the full message toolbar directly in directory previews to copy, open Reader, bookmark or export. Character count and available message times are shown there too.
+6. Make text-selection toolbars smaller, update the Sticky entry icon and bring outlines, directories and common buttons into a more consistent visual style.
+7. Keep Reader's bottom controls steady and improve feedback and recovery when opening Reader from older pages after an extension update.
+
+
 # 6.3.0
 2026-10-30
 

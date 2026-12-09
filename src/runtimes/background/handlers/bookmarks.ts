@@ -26,8 +26,7 @@ import { bookmarksIndexStore } from '../../../drivers/background/storage/bookmar
 import { folderIndexStore } from '../../../drivers/background/storage/folderIndexStore';
 import { journalStore } from '../../../drivers/background/storage/journalStore';
 import { quarantineStore } from '../../../drivers/background/storage/quarantineStore';
-import { isLibraryBackupPayload } from '../../../core/cloudBackup/library';
-import { applyLibraryExport, captureLibraryExport, type LibraryStorageReaders } from './libraryTransfer';
+import type { LibraryStorageReaders } from './libraryTransfer';
 
 type HandlerResult = { response: ExtResponse };
 
@@ -500,7 +499,10 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
             const preserve = request.payload?.preserveStructure !== false;
             if (preserve) {
                 try {
-                    const payload = await backgroundStorageQueue.enqueue(() => captureLibraryExport(now, libraryReaders));
+                    const payload = await backgroundStorageQueue.enqueue(async () => {
+                        const { captureLibraryExport } = await import('../backgroundFeatures');
+                        return captureLibraryExport(now, libraryReaders);
+                    });
                     return { response: ok(request.id, request.type, { payload }) };
                 } catch {
                     return { response: err(request.id, request.type, 'SNAPSHOT_CORRUPTED', 'Could not export the complete Library') };
@@ -797,6 +799,7 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                 const candidate = source && typeof source === 'object' && !Array.isArray(source) ? source as Record<string, unknown> : null;
                 const libraryFile = candidate && (candidate.version === '4.0' || 'highlights' in candidate || 'annotations' in candidate || 'markCatalog' in candidate);
                 if (libraryFile) {
+                    const { isLibraryBackupPayload, applyLibraryExport } = await import('../backgroundFeatures');
                     if (!isLibraryBackupPayload(candidate)) {
                         return { response: err(request.id, request.type, 'SNAPSHOT_CORRUPTED', 'Library export is invalid') };
                     }

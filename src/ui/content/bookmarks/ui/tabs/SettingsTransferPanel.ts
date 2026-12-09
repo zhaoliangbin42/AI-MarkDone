@@ -256,7 +256,7 @@ export class SettingsTransferPanel {
             return t('settingsValueDefault');
         if (typeof value === 'number')
             return path.endsWith('Ratio') ? `${Math.round(value * 100)}%` : String(value);
-        const labels: Record<string, string> = { en: 'languageEnglish', zh_CN: 'languageZhCN', auto: path === 'language' ? 'languageAuto' : 'settingsThemeAuto', light: 'settingsThemeLight', dark: 'settingsThemeDark', fullscreen: 'readerOpenModeFullscreen', panel: 'readerOpenModePanel', preview: 'chatgptDirectoryModePreview', expanded: 'chatgptDirectoryModeExpanded', 'time-desc': 'sortTimeDesc', 'time-asc': 'sortTimeAsc', 'alpha-asc': 'sortAlphaAsc', 'alpha-desc': 'sortAlphaDesc', none: 'chatgptAtomicMarkdownCopyNone', 'mod-c': 'chatgptAtomicMarkdownCopyModC', 'mod-shift-c': 'chatgptAtomicMarkdownCopyModShiftC', 'markdown-dollar': 'formulaSourceFormatMarkdownDollar', 'latex-brackets': 'formulaSourceFormatLatexBrackets', raw: 'formulaSourceFormatRaw', equation: 'formulaSourceFormatEquation', 'equation-star': 'formulaSourceFormatEquationStar' };
+        const labels: Record<string, string> = { en: 'languageEnglish', zh_CN: 'languageZhCN', auto: path === 'language' ? 'languageAuto' : 'settingsThemeAuto', light: 'settingsThemeLight', dark: 'settingsThemeDark', fullscreen: 'readerOpenModeFullscreen', panel: 'readerOpenModePanel', expanded: 'chatgptDirectoryModeExpanded', grouped: 'chatgptDirectoryModeGrouped', 'time-desc': 'sortTimeDesc', 'time-asc': 'sortTimeAsc', 'alpha-asc': 'sortAlphaAsc', 'alpha-desc': 'sortAlphaDesc', none: 'chatgptAtomicMarkdownCopyNone', 'mod-c': 'chatgptAtomicMarkdownCopyModC', 'mod-shift-c': 'chatgptAtomicMarkdownCopyModShiftC', 'markdown-dollar': 'formulaSourceFormatMarkdownDollar', 'latex-brackets': 'formulaSourceFormatLatexBrackets', raw: 'formulaSourceFormatRaw', equation: 'formulaSourceFormatEquation', 'equation-star': 'formulaSourceFormatEquationStar' };
         return typeof value === 'string' && labels[value] ? t(labels[value]) : String(value);
     }
     private async apply(text: string, fingerprint: string, categories: string[]): Promise<void> {
@@ -381,6 +381,7 @@ const PREFERENCE_LABELS: Record<string, string> = {
     "chatgptBehavior.showPromptControl": "settingsPreferenceChatgptBehaviorShowPromptControl",
     "chatgptBehavior.showInputEnhancementControl": "settingsPreferenceChatgptBehaviorShowInputEnhancementControl",
     "chatgptBehavior.showRefreshNavigationControl": "settingsPreferenceChatgptBehaviorShowRefreshNavigationControl",
+    "chatgptBehavior.autoLoadDirectoryOnOpen": "chatgptDirectoryAutoLoadLabel",
     "chatgptBehavior.showComposerInputEnhancementControl": "settingsPreferenceChatgptBehaviorShowComposerInputEnhancementControl",
     "chatgptBehavior.showComposerAnnotationControl": "settingsPreferenceChatgptBehaviorShowComposerAnnotationControl",
     "chatgptBehavior.promptAutocomplete": "settingsPreferenceChatgptBehaviorPromptAutocomplete",

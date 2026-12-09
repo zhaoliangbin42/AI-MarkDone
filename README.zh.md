@@ -35,11 +35,11 @@ AI-MarkDone 是一个免费、开源的 ChatGPT 浏览器扩展，用来阅读�
 
 | 功能 | 能做什么 |
 | --- | --- |
-| [消息目录](https://zhaoliangbin42.github.io/ai-markdone/manual/message-navigation/) | 按提问查找回复，悬停预览，切换上一条、下一条消息。 |
+| [消息目录](https://zhaoliangbin42.github.io/ai-markdone/manual/message-navigation/) | 按提问查找回复，悬停预览并操作消息；也可搜索当前已获取的提问与回复。 |
 | [阅读器](https://zhaoliangbin42.github.io/ai-markdone/manual/reader/) | 阅读长文、表格、代码和公式，用标题大纲跳转，也可以在独立标签页阅读。 |
 | [Markdown 复制](https://zhaoliangbin42.github.io/ai-markdone/manual/partial-copy/) | 复制整条回复或选中的片段，保留对应的 Markdown 结构；部分代码选区只复制所选内容。 |
 | [公式工具](https://zhaoliangbin42.github.io/ai-markdone/manual/formulas/) | 点击复制 LaTeX，输入时预览公式；可保存 PNG、SVG 图片，也可复制 MathML。 |
-| [注释与高亮](https://zhaoliangbin42.github.io/ai-markdone/manual/annotations/) | 对着原文写意见、标记重点，再把原文和注释整理成下一轮提问。 |
+| [注释与高亮](https://zhaoliangbin42.github.io/ai-markdone/manual/annotations/) | 对着原文写意见、标记重点；在 Sticky 高亮栏中查看和定位当前对话的高亮。 |
 | [书签与资料库](https://zhaoliangbin42.github.io/ai-markdone/manual/bookmarks/) | 保存对话链接或提问和回复，用文件夹、搜索和批量操作整理内容。 |
 | [消息导出](https://zhaoliangbin42.github.io/ai-markdone/manual/export/) | 选择回复导出 Markdown、PDF、PNG，或带图片附件的离线 Markdown ZIP。 |
 | [提示词、按钮与设置](https://zhaoliangbin42.github.io/ai-markdone/manual/settings/) | 复用提示词，调整输入方式、按钮、字号、主题和主色；资料库可手动备份。 |
@@ -59,7 +59,7 @@ AI-MarkDone 是一个免费、开源的 ChatGPT 浏览器扩展，用来阅读�
 2. **边读边做标记**：选中文字添加注释或高亮；点击公式复制 LaTeX。注释可以整理进输入框，检查后再自行发送。
 3. **管理与调整**：点击右下角 AI-MarkDone 图标，或浏览器扩展图标，打开资料库和设置。新安装默认显示消息目录，已有用户保留原来的设置。
 
-选区 Markdown 复制：ChatGPT 原页面默认使用 `Cmd/Ctrl + Shift + C`，阅读器内使用 `Cmd/Ctrl + C`。在输入增强中开启“Enter 改为换行”后，Enter 换行，`Cmd/Ctrl + Enter` 发送。
+在 ChatGPT 页面或阅读器中选中文字后，可以从选区工具栏复制 Markdown，也可以使用默认快捷键 `Cmd/Ctrl + Shift + C`。可在设置 → 按钮与快捷键 → 快捷键中修改该组合。在输入增强中开启“Enter 改为换行”后，Enter 换行，`Cmd/Ctrl + Enter` 发送。
 
 ## 常见问题
 
@@ -95,14 +95,14 @@ PDF 通过浏览器打印窗口保存。PNG 将所选回复合成一张长图，
 
 ## 更新日志
 
-### 6.3.0
+### 6.5.0
 
-6.3.0 的更新说明正在准备中；安装包分发与商店上架将另行进行。
+6.5.0 正在准备发布。各商店上线时间可能不同。
 
-- 阅读器新增六款主题、数字跳页和完整分页预览。
-- 目录条可预览 AI 回复；导出时可选择链接、公式和图片处理方式。
-- 输入框旁的注释窗口支持插入并删除、移动和调整大小。
-- 有有效会话身份时，新注释保存到本地资料库；消息时间和默认设置也做了调整。
+- 目录条按日期聚合较早的消息，最近 20 轮直接显示，可切回展开模式。
+- 自行选择是否在打开对话时尝试加载历史，以及是否显示手动刷新目录按钮。
+- 导出 PDF 前可预览并编辑正文、公式和图片，也可调整主题、纸张和页边距。
+- 修复部分 PDF 公式显示成源码的问题，改善目录跳转、文字选中和大资料库搜索。
 
 [本次更新说明](./RELEASE_NOTES.md) · [完整更新日志](./CHANGELOG.md)
 
@@ -123,7 +123,7 @@ npm run build
 
 Chrome：打开 `chrome://extensions/`，开启开发者模式，选择“加载已解压的扩展程序”，加载 `dist-chrome/`。也可从 [Releases][releases] 下载已发布的 Chrome 包并解压加载。
 
-Firefox：打开 `about:debugging#/runtime/this-firefox`，临时载入 `dist-firefox/manifest.json`。[临时扩展在重启后失效](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)，日常使用请从商店安装。
+Firefox：打开 `about:debugging#/runtime/this-firefox`，临时载入 `dist-firefox/manifest.json`。Firefox ZIP 是未签名的开发构建；[临时扩展在重启后失效](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)，日常使用请从商店安装。
 
 </details>
 

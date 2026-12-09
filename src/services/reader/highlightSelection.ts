@@ -195,3 +195,28 @@ export function resolveHighlightFragments(root: HTMLElement, fragments: readonly
 export function resolveHighlightTextFragments(root: HTMLElement, fragments: readonly HighlightTextFragment[], skip?: HighlightSkipElement): Range[] | null {
     return resolveHighlightFragments(root, fragments, skip)?.ranges ?? null;
 }
+
+/** Preserve selection structure while applying the same eligibility policy as its marks. */
+export function cloneHighlightSelection(range: Range, root: HTMLElement, skip?: HighlightSkipElement): HTMLElement {
+    const copy = (node: Node): Node | null => {
+        if (!range.intersectsNode(node)) return null;
+        if (node instanceof Element) {
+            if (excluded(node, skip)) return null;
+            if (node instanceof HTMLElement && node.matches(MATH)) {
+                return isCompleteRenderedFormulaSelected(range, node) && formulaOf(node) ? node.cloneNode(true) : null;
+            }
+        }
+        if (node.nodeType === Node.TEXT_NODE) {
+            const start = node === range.startContainer ? range.startOffset : 0;
+            const end = node === range.endContainer ? range.endOffset : node.textContent!.length;
+            return node.ownerDocument!.createTextNode(node.textContent!.slice(start, end));
+        }
+        const clone = node.cloneNode(false);
+        for (const child of node.childNodes) {
+            const selected = copy(child);
+            if (selected) clone.appendChild(selected);
+        }
+        return clone.hasChildNodes() ? clone : null;
+    };
+    return (copy(root) as HTMLElement | null) ?? root.cloneNode(false) as HTMLElement;
+}

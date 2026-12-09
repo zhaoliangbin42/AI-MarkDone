@@ -2,6 +2,37 @@ import { describe, expect, it, vi } from 'vitest';
 import { MessageToolbar } from '@/ui/content/MessageToolbar';
 
 describe('MessageToolbar tooltip integration', () => {
+    it('dismisses stale locale tooltips while preserving the trigger and hover action nodes', () => {
+        vi.useFakeTimers();
+        const action = { id: 'copy', label: 'Copy', icon: '<svg/>', onClick: async () => ({ ok: true as const }),
+            hoverAction: { id: 'png', label: 'Copy image', icon: '<svg/>', onClick: async () => ({ ok: true as const }) } };
+        const toolbar = new MessageToolbar('light', [action]);
+        document.body.append(toolbar.getElement());
+        try {
+            const trigger = toolbar.getElement().shadowRoot!.querySelector<HTMLButtonElement>('[data-action="copy"]')!;
+            vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(320, 240, 30, 30));
+            trigger.dispatchEvent(new Event('pointerover', { bubbles: true, composed: true }));
+            trigger.dispatchEvent(new MouseEvent('mouseenter'));
+            vi.advanceTimersByTime(150);
+            expect(document.querySelector('.aimd-tooltip')?.textContent).toBe('Copy');
+            toolbar.refreshLabels([{ ...action, label: '复制', hoverAction: { ...action.hoverAction, label: '复制图片' } }]);
+            expect(document.querySelector('.aimd-tooltip')).toBeNull();
+            const portal = document.querySelector<HTMLElement>('.aimd-toolbar-hover-action-host')!;
+            const hover = portal.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="png"]')!;
+            vi.spyOn(hover, 'getBoundingClientRect').mockReturnValue(new DOMRect(320, 180, 30, 30));
+            hover.dispatchEvent(new Event('pointerover', { bubbles: true, composed: true }));
+            vi.advanceTimersByTime(150);
+            expect(document.querySelector('.aimd-tooltip')?.textContent).toBe('复制图片');
+            toolbar.refreshLabels([{ ...action, label: 'Copy', hoverAction: { ...action.hoverAction, label: 'Copy image' } }]);
+            expect(document.querySelector('.aimd-tooltip')).toBeNull();
+            expect(toolbar.getElement().shadowRoot!.querySelector('[data-action="copy"]')).toBe(trigger);
+            expect(portal.shadowRoot!.querySelector('[data-action="png"]')).toBe(hover);
+            expect(hover.getAttribute('aria-label')).toBe('Copy image');
+        } finally {
+            toolbar.dispose(); toolbar.getElement().remove(); vi.useRealTimers();
+        }
+    });
+
     it('keeps the Main hover sequence stable from the lower Copy tooltip to the upper PNG tooltip', async () => {
         vi.useFakeTimers();
         const onCopyPng = vi.fn(async () => ({ ok: true as const }));

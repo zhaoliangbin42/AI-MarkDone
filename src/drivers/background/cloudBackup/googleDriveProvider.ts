@@ -1,3 +1,4 @@
+import { invokeWebExtensionMethod } from '../browserOperations';
 import { validateCloudBackupSnapshot } from '../../../core/cloudBackup/snapshot';
 import type { CloudBackupSnapshot } from '../../../core/cloudBackup/types';
 import { CloudBackupProviderError, type CloudBackupProvider } from './provider';
@@ -70,14 +71,6 @@ function getExtensionRuntime(): any {
     return (globalThis as any).chrome?.runtime ?? (globalThis as any).browser?.runtime;
 }
 
-function getExtensionStorageLocal(): any {
-    return (globalThis as any).chrome?.storage?.local ?? (globalThis as any).browser?.storage?.local;
-}
-
-function getRuntimeLastError(): unknown {
-    return getExtensionRuntime()?.lastError ?? null;
-}
-
 function getChromeManifest(): ChromeManifest | null {
     try {
         return getExtensionRuntime()?.getManifest?.() ?? null;
@@ -86,50 +79,9 @@ function getChromeManifest(): ChromeManifest | null {
     }
 }
 
-async function storageGet(keys: string[]): Promise<Record<string, unknown>> {
-    const storage = getExtensionStorageLocal();
-    if (!storage?.get) return {};
-    return new Promise((resolve) => {
-        try {
-            const finish = (value?: unknown) => resolve((value && typeof value === 'object') ? value as Record<string, unknown> : {});
-            const maybePromise = storage.get(keys, finish);
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then(finish).catch(() => resolve({}));
-            }
-        } catch {
-            resolve({});
-        }
-    });
-}
-
-async function storageSet(values: Record<string, unknown>): Promise<void> {
-    const storage = getExtensionStorageLocal();
-    if (!storage?.set) return;
-    await new Promise<void>((resolve) => {
-        try {
-            const maybePromise = storage.set(values, () => resolve());
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then(() => resolve()).catch(() => resolve());
-            }
-        } catch {
-            resolve();
-        }
-    });
-}
-
-async function storageRemove(keys: string[]): Promise<void> {
-    const storage = getExtensionStorageLocal();
-    if (!storage?.remove) return;
-    await new Promise<void>((resolve) => {
-        try {
-            const maybePromise = storage.remove(keys, () => resolve());
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then(() => resolve()).catch(() => resolve());
-            }
-        } catch {
-            resolve();
-        }
-    });
+function tokenStorage<T>(method: 'get' | 'set' | 'remove', input: string[] | Record<string, unknown>): Promise<T | undefined> {
+    const { chrome, browser } = globalThis as any;
+    return invokeWebExtensionMethod<T>(chrome?.storage?.local, browser?.storage?.local, method, input).catch(() => undefined);
 }
 
 function manifestStrings(value: unknown): string[] {
@@ -405,38 +357,10 @@ function parseAccessTokenFromRedirect(responseUrl: string, cacheKey: string, int
     };
 }
 
-async function launchWebAuthFlow(identity: any, details: { url: string; interactive: boolean; cacheKey: string }): Promise<CachedAccessToken> {
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        const flowDetails = { url: details.url, interactive: details.interactive };
-        const finish = (responseUrl?: string) => {
-            if (settled) return;
-            settled = true;
-            const runtimeError = getRuntimeLastError() as { message?: string } | null;
-            if (runtimeError || !responseUrl) {
-                reject(mapIdentityError(runtimeError?.message || 'Google Drive authorization failed', details.interactive));
-                return;
-            }
-            try {
-                resolve(parseAccessTokenFromRedirect(responseUrl, details.cacheKey, details.interactive));
-            } catch (error) {
-                reject(error);
-            }
-        };
-        try {
-            const maybePromise = identity.launchWebAuthFlow(flowDetails, finish);
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then((responseUrl: string) => finish(responseUrl)).catch((error: unknown) => {
-                    if (settled) return;
-                    settled = true;
-                    const message = error instanceof Error ? error.message : String(error);
-                    reject(mapIdentityError(message, details.interactive));
-                });
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            reject(mapIdentityError(message, details.interactive));
-        }
+function callIdentity<T>(method: 'getAuthToken' | 'launchWebAuthFlow', details: { interactive: boolean; url?: string }): Promise<T> {
+    const { chrome, browser } = globalThis as any;
+    return invokeWebExtensionMethod<T>(chrome?.identity, browser?.identity, method, details).catch((error: unknown) => {
+        throw mapIdentityError(error instanceof Error ? error.message : String(error), details.interactive);
     });
 }
 
@@ -454,38 +378,9 @@ async function requestBrowserManagedTokenRaw(interactive: boolean): Promise<stri
     if (!identity?.getAuthToken) {
         throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive browser identity.getAuthToken is unavailable');
     }
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        const finish = (result?: unknown) => {
-            if (settled) return;
-            settled = true;
-            const runtimeError = getRuntimeLastError() as { message?: string } | null;
-            if (runtimeError) {
-                reject(mapIdentityError(runtimeError.message || 'Google Drive authorization failed', interactive));
-                return;
-            }
-            const token = extractIdentityToken(result);
-            if (!token) {
-                reject(new CloudBackupProviderError('AUTH_REQUIRED', 'Google Drive authorization did not return an access token'));
-                return;
-            }
-            resolve(token);
-        };
-        try {
-            const maybePromise = identity.getAuthToken({ interactive }, finish);
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then((result: unknown) => finish(result)).catch((error: unknown) => {
-                    if (settled) return;
-                    settled = true;
-                    const message = error instanceof Error ? error.message : String(error);
-                    reject(mapIdentityError(message, interactive));
-                });
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            reject(mapIdentityError(message, interactive));
-        }
-    });
+    const token = extractIdentityToken(await callIdentity('getAuthToken', { interactive }));
+    if (!token) throw new CloudBackupProviderError('AUTH_REQUIRED', 'Google Drive authorization did not return an access token');
+    return token;
 }
 
 function createAccessTokenCacheKey(diagnostics: CloudBackupDiagnostics, authStrategy: CloudBackupAuthStrategy = diagnostics.authStrategy): string {
@@ -512,7 +407,7 @@ function isValidCachedAccessToken(token: CachedAccessToken | null, diagnostics: 
 
 async function persistAccessToken(token: CachedAccessToken): Promise<void> {
     cachedAccessToken = token;
-    await storageSet({
+    await tokenStorage('set', {
         [ACCESS_TOKEN_STORAGE_KEYS.token]: token.token,
         [ACCESS_TOKEN_STORAGE_KEYS.expiresAt]: token.expiresAt,
         [ACCESS_TOKEN_STORAGE_KEYS.cacheKey]: token.cacheKey,
@@ -522,7 +417,7 @@ async function persistAccessToken(token: CachedAccessToken): Promise<void> {
 
 async function clearPersistedAccessToken(): Promise<void> {
     cachedAccessToken = null;
-    await storageRemove([
+    await tokenStorage('remove', [
         ACCESS_TOKEN_STORAGE_KEYS.token,
         ACCESS_TOKEN_STORAGE_KEYS.expiresAt,
         ACCESS_TOKEN_STORAGE_KEYS.cacheKey,
@@ -541,12 +436,8 @@ async function getValidCachedAccessToken(diagnostics: CloudBackupDiagnostics): P
     if (cachedAccessToken) {
         cachedAccessToken = null;
     }
-    const stored = await storageGet([
-        ACCESS_TOKEN_STORAGE_KEYS.token,
-        ACCESS_TOKEN_STORAGE_KEYS.expiresAt,
-        ACCESS_TOKEN_STORAGE_KEYS.cacheKey,
-        ACCESS_TOKEN_STORAGE_KEYS.authStrategy,
-    ]);
+    const storedValue = await tokenStorage<Record<string, unknown>>('get', Object.values(ACCESS_TOKEN_STORAGE_KEYS));
+    const stored = storedValue && typeof storedValue === 'object' ? storedValue : {};
     const token: CachedAccessToken | null = typeof stored[ACCESS_TOKEN_STORAGE_KEYS.token] === 'string'
         && typeof stored[ACCESS_TOKEN_STORAGE_KEYS.cacheKey] === 'string'
         && typeof stored[ACCESS_TOKEN_STORAGE_KEYS.expiresAt] === 'number'
@@ -585,11 +476,12 @@ async function requestWebAuthToken(interactive: boolean, diagnostics: CloudBacku
     if (!identity?.launchWebAuthFlow || !isValidGoogleOAuthClientId(clientId) || !redirectUrl) {
         throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive Web OAuth requires a Web application OAuth client ID and identity.getRedirectURL');
     }
-    const token = await launchWebAuthFlow(identity, {
+    const responseUrl = await callIdentity<string | undefined>('launchWebAuthFlow', {
         url: buildWebAuthUrl(clientId, redirectUrl, scope),
         interactive,
-        cacheKey: createAccessTokenCacheKey(diagnostics, 'webExtensionAccessToken'),
     });
+    if (!responseUrl) throw mapIdentityError('Google Drive authorization failed', interactive);
+    const token = parseAccessTokenFromRedirect(responseUrl, createAccessTokenCacheKey(diagnostics, 'webExtensionAccessToken'), interactive);
     await persistAccessToken(token);
     return {
         token: token.token,

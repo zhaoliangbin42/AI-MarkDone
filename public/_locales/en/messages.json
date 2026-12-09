@@ -1,4 +1,8 @@
 {
+    "conversationSearchLocating": {"message": "Locating match…"},
+    "conversationSearchQuestion": {"message": "Question"},
+    "conversationSearchLimit": {"message": "Narrow the search to see more matches"},
+    "conversationSearchOccurrenceUnavailable": {"message": "This occurrence could not be located safely. Refresh the conversation and try again."},
     "conversationSearchSummary": {"message": "Available messages · Results: $1"},
     "conversationSearchMore": {"message": "Show more results"},
     "replyOutlineLabel": {"message": "Reply outline"},
@@ -1465,6 +1469,7 @@
         "message": "Type a backslash and a prompt trigger, such as \\translate, to see matching prompts. Inside formulas, the backslash opens LaTeX suggestions.",
         "description": "Prompt suggestion trigger behavior"
     },
+    "promptBasicAutocompleteHint": { "message": "↑↓ Select · Enter/Tab Insert · Esc Close" },
     "promptAutocompleteKeyboardHint": {
         "message": "↑/↓ Select · Enter/Tab Insert · → Insert with annotations · Esc Close",
         "description": "Keyboard and trigger hint shown below Prompt autocomplete suggestions"
@@ -1486,8 +1491,20 @@
         "description": "Formula preview loading state"
     },
     "chatgptFormulaPreviewError": {
-        "message": "Preview unavailable for this formula",
+        "message": "Could not generate the formula preview.",
         "description": "Formula preview error state"
+    },
+    "chatgptFormulaPreviewRendererUnavailable": {
+        "message": "Could not connect to the formula renderer. Retry to preview this formula.",
+        "description": "Formula preview renderer is unavailable and can be retried"
+    },
+    "chatgptFormulaPreviewInvalidResult": {
+        "message": "The formula renderer did not return a usable preview.",
+        "description": "Formula preview renderer returned an invalid result"
+    },
+    "chatgptFormulaPreviewTooLong": {
+        "message": "This formula is too long to preview. Shorten it or split it into smaller formulas.",
+        "description": "Formula exceeds the preview length limit"
     },
     "chatgptPromptAutocompleteLabel": {
         "message": "Suggest saved prompts while typing",
@@ -1556,9 +1573,17 @@
         "description": "Message for chatgptPageWidthScaleNormal"
     },
     "chatgptRefreshMessageNavigation": {
-        "message": "Refresh message navigation",
+        "message": "Refresh message directory",
         "description": "Message for chatgptRefreshMessageNavigation"
     },
+    "chatgptDirectoryUnknownDate": {"message": "Date unavailable"},
+    "chatgptDirectoryGroupCount": {"message": "$1 rounds"},
+    "chatgptDirectoryGroupSingleCount": {"message": "1 round"},
+    "chatgptDirectoryGroupRoundRange": {"message": "Rounds $1–$2"},
+    "chatgptDirectoryGroupSingleRound": {"message": "Round $1"},
+    "chatgptDirectoryGroupPreview": {"message": "Preview message"},
+    "chatgptDirectoryGroupBack": {"message": "Back to messages"},
+    "chatgptDirectoryGroupPromptTime": {"message": "Prompt time"},
     "chatgptNavigationSeekStepLabel": {
         "message": "Step size when finding unloaded messages",
         "description": "Message for chatgptNavigationSeekStepLabel"
@@ -1579,21 +1604,27 @@
         "message": "Find and jump to messages in this conversation from a list along the right edge.",
         "description": "Message for chatgptDirectoryEnabledDesc"
     },
+    "chatgptDirectoryAutoLoadLabel": {
+        "message": "Automatically request full message history"
+    },
+    "chatgptDirectoryAutoLoadDesc": {
+        "message": "ChatGPT may load only part of the conversation at first, so the directory can start with fewer entries. This option asks ChatGPT to load the full history. The page may reload once and take a little longer to open."
+    },
     "chatgptDirectoryModeLabel": {
         "message": "Directory display mode",
         "description": "Message for chatgptDirectoryModeLabel"
     },
     "chatgptDirectoryModeDesc": {
-        "message": "Accordion keeps compact entries and emphasizes nearby items on hover. Expanded reveals message titles when the pointer enters.",
+        "message": "Grouped keeps the latest 20 turns separate and groups older turns by date. Expanded shows the full list.",
         "description": "Message for chatgptDirectoryModeDesc"
-    },
-    "chatgptDirectoryModePreview": {
-        "message": "Accordion",
-        "description": "Message for chatgptDirectoryModePreview"
     },
     "chatgptDirectoryModeExpanded": {
         "message": "Expanded",
         "description": "Message for chatgptDirectoryModeExpanded"
+    },
+    "chatgptDirectoryModeGrouped": {
+        "message": "Grouped",
+        "description": "Message for chatgptDirectoryModeGrouped"
     },
     "chatgptDirectoryPromptLabelModeLabel": {
         "message": "Show both ends of long message titles",
@@ -3258,18 +3289,6 @@
         "message": "Generating…",
         "description": "Message for streamingStatus"
     },
-    "enableFormulaOnlyOnGemini": {
-        "message": "Enable formula copy on Gemini.",
-        "description": "Message for enableFormulaOnlyOnGemini"
-    },
-    "enableFormulaOnlyOnClaude": {
-        "message": "Enable formula copy on Claude.",
-        "description": "Message for enableFormulaOnlyOnClaude"
-    },
-    "enableFormulaOnlyOnDeepSeek": {
-        "message": "Enable formula copy on DeepSeek.",
-        "description": "Message for enableFormulaOnlyOnDeepSeek"
-    },
     "detachedReaderOpened": {
         "message": "Separate Reader opened",
         "description": "Message for detachedReaderOpened"
@@ -3703,6 +3722,7 @@
         "message": "Already saved. Restore the previous value to retry, or close and edit again.",
         "description": "The saved mutation cannot be replayed with a different value after refresh failure."
     },
+    "bookmarkMoveAction": { "message": "Move" },
     "libraryMoveTo": {
         "message": "Move to",
         "description": "Library operation label."
@@ -4411,10 +4431,6 @@
         "message": "Reader heading outline",
         "description": "Settings UI: settingsPreferenceReaderShowOutlineInReader"
     },
-    "settingsPreferenceReaderPersistAnnotations": {
-        "message": "Save new annotations",
-        "description": "Settings UI: settingsPreferenceReaderPersistAnnotations"
-    },
     "settingsPreferenceReaderDefaultOpenMode": {
         "message": "Reader opening mode",
         "description": "Settings UI: settingsPreferenceReaderDefaultOpenMode"
@@ -4532,7 +4548,7 @@
         "description": "Settings UI: settingsPreferenceChatgptBehaviorShowInputEnhancementControl"
     },
     "settingsPreferenceChatgptBehaviorShowRefreshNavigationControl": {
-        "message": "Refresh navigation button",
+        "message": "Refresh directory button",
         "description": "Settings UI: settingsPreferenceChatgptBehaviorShowRefreshNavigationControl"
     },
     "settingsPreferenceChatgptBehaviorShowComposerInputEnhancementControl": {
@@ -4704,8 +4720,8 @@
         "description": "Settings selection preview hint"
     },
     "settingsButtonsDirectoryHint": {
-        "message": "When the message directory is enabled, arrows stay at the bottom right above the brand button. This switch does not change arrow-key navigation.",
-        "description": "Settings Directory arrow preview hint"
+        "message": "Refresh and message arrows appear at the lower right. Arrow-key navigation is configured separately.",
+        "description": "Settings Directory controls hint"
     },
     "settingsReloadForUpdate": {
         "message": "Reload the extension and refresh this page to use these settings.",
@@ -5008,7 +5024,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewNavigationPreviewDescription": {
-        "message": "Preview another reply without leaving your reading position, then open Reader or Export from it.",
+        "message": "Preview a reply without leaving your reading position. Copy, open Reader, bookmark, or export directly from the preview.",
         "description": "Feature overview description"
     },
     "featureOverviewNavigationPreviewEntry": {
@@ -5092,11 +5108,11 @@
         "description": "Feature overview description"
     },
     "featureOverviewCopySelectionEntry": {
-        "message": "Reply or Reader text selection → Copy",
+        "message": "Reply or Reader text selection → Copy Markdown",
         "description": "Feature overview entry"
     },
     "featureOverviewCopySelectionNote": {
-        "message": "On ChatGPT, change the shortcut to Cmd/Ctrl + C or turn it off. Reader uses Cmd/Ctrl + C.",
+        "message": "Change or disable the shortcut under Settings → Buttons & shortcuts → Keyboard shortcuts.",
         "description": "Feature overview usage note"
     },
     "featureOverviewExportFormatsTitle": {
@@ -5104,7 +5120,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewExportFormatsDescription": {
-        "message": "Save one or several replies as Markdown, PDF, or PNG; pack multiple images in a ZIP and view progress or cancel generation.",
+        "message": "Save selected messages as Markdown, PDF, one long PNG, or an offline Markdown ZIP with image attachments. Follow progress or cancel while the file is being prepared.",
         "description": "Feature overview description"
     },
     "featureOverviewExportFormatsEntry": {
@@ -5288,11 +5304,11 @@
         "description": "Feature overview description"
     },
     "featureOverviewFormulaAssetsEntry": {
-        "message": "Reply formula or input preview → Export actions; Settings → Buttons → Formula",
+        "message": "Reply formula or input preview → Export actions. Configure under Settings → Buttons & shortcuts → Buttons → Formula.",
         "description": "Feature overview entry"
     },
     "featureOverviewFormulaAssetsNote": {
-        "message": "Enable image buttons for reply formulas first. SVG and MathML require available formula source.",
+        "message": "Enable the actions you need in Settings. SVG and MathML require available formula source.",
         "description": "Feature overview usage note"
     },
     "featureOverviewSectionLibraryTitle": {
@@ -5512,7 +5528,7 @@
         "description": "Feature overview description"
     },
     "featureOverviewSettingsButtonsEntry": {
-        "message": "Settings → Buttons",
+        "message": "Settings → Buttons & shortcuts → Buttons",
         "description": "Feature overview entry"
     },
     "featureOverviewSettingsContentRulesTitle": {
@@ -5587,6 +5603,52 @@
         "message": "Description",
         "description": "Feature overview table column header"
     },
+    "pdfEditorOpen": {"message": "Preview & edit"},
+    "pdfEditorPreparingDraft": {"message": "Preparing your PDF draft…"},
+    "pdfEditorDiscardTitle": {"message": "Discard PDF edits?"},
+    "pdfEditorDiscardMessage": {"message": "Your changes apply only to this PDF draft."},
+    "pdfEditorDiscard": {"message": "Discard edits"},
+    "pdfEditorContinue": {"message": "Keep editing"},
+    "pdfEditorTitle": {"message": "PDF draft"},
+    "pdfEditorSavePdf": {"message": "Save PDF"},
+    "pdfEditorInsertImage": {"message": "Insert image"},
+    "pdfEditorImageLoading": {"message": "Loading image…"},
+    "pdfEditorImageInvalid": {"message": "Choose a PNG, JPEG, WebP, or GIF image under 8 MB."},
+    "pdfEditorPreparingPrint": {"message": "Preparing print preview…"},
+    "pdfEditorImageBudget": {"message": "This draft has reached its image limit."},
+    "pdfEditorMarkdown": {"message": "Markdown"},
+    "pdfEditorPreview": {"message": "PDF layout"},
+    "pdfEditorPaginationNote": {"message": "Final pagination in print preview"},
+    "pdfEditorPageSettings": {"message": "Page setup"},
+    "pdfEditorTheme": {"message": "Theme"},
+    "pdfEditorThemeFormal": {"message": "Formal"},
+    "pdfEditorThemeClean": {"message": "Clean"},
+    "pdfEditorThemeNotes": {"message": "Notes"},
+    "pdfEditorPaperSize": {"message": "Paper"},
+    "pdfEditorMarginsMm": {"message": "Margins (mm)"},
+    "pdfEditorInlineMath": {"message": "Insert inline formula"},
+    "pdfEditorBlockMath": {"message": "Insert block formula"},
+    "pdfEditorPreviewFailed": {"message": "Could not update preview."},
+    "pdfEditorFormattingTools": {"message": "Formatting tools"},
+    "pdfEditorHeadingLevel": {"message": "Heading level"},
+    "pdfEditorParagraph": {"message": "Paragraph"},
+    "pdfEditorHeadingOption": {"message": "Heading $1"},
+    "pdfEditorUndo": {"message": "Undo"},
+    "pdfEditorRedo": {"message": "Redo"},
+    "pdfEditorBold": {"message": "Bold"},
+    "pdfEditorItalic": {"message": "Italic"},
+    "pdfEditorStrike": {"message": "Strikethrough"},
+    "pdfEditorInsertLink": {"message": "Insert link"},
+    "pdfEditorLinkText": {"message": "Link text"},
+    "pdfEditorBulletList": {"message": "Bulleted list"},
+    "pdfEditorNumberedList": {"message": "Numbered list"},
+    "pdfEditorTaskList": {"message": "Task list"},
+    "pdfEditorQuote": {"message": "Block quote"},
+    "pdfEditorInlineCode": {"message": "Inline code"},
+    "pdfEditorCodeBlock": {"message": "Code block"},
+    "pdfEditorTable": {"message": "Insert table"},
+    "pdfEditorTableColumn": {"message": "Column $1"},
+    "pdfEditorRule": {"message": "Horizontal rule"},
     "pdfImageUnavailable": {
         "message": "Image unavailable",
         "description": "Label for PDF images that could not load"
@@ -5909,5 +5971,65 @@
     },
     "detachedReaderBookmarksFailed": {
         "message": "Bookmark status could not be loaded. Reading is available; refresh Reader to retry bookmarks."
+    },
+    "annotationPanelAutoFloat": {"message": "Floating in this narrow window; click to keep floating"},
+    "annotationPanelDockNarrow": {"message": "Widen the window to dock this panel"},
+    "annotationPanelDock": { "message": "Dock to right" },
+    "annotationPanelFloat": { "message": "Float panel" },
+    "annotationPanelResizeLeft": { "message": "Resize from bottom left" },
+    "annotationPanelResizeWidth": { "message": "Resize sidebar width" },
+    "annotationPanelTitle": {
+        "message": "Highlights"
+    },
+    "annotationPanelMove": {
+        "message": "Move highlights panel (arrow keys)"
+    },
+    "annotationPanelLock": {
+        "message": "Lock position and size"
+    },
+    "annotationPanelManage": {
+        "message": "Manage and insert annotations"
+    },
+    "annotationPanelAll": {
+        "message": "All"
+    },
+    "annotationPanelNotes": {
+        "message": "Notes"
+    },
+    "annotationPanelMessage": {
+        "message": "Message"
+    },
+    "annotationPanelExpand": {
+        "message": "Expand"
+    },
+    "annotationPanelCollapse": {
+        "message": "Collapse"
+    },
+    "annotationPanelLocate": {
+        "message": "Locate source"
+    },
+    "annotationPanelLoadFailed": {
+        "message": "Some highlights could not be loaded. Available content is still shown. Retry to reload."
+    },
+    "annotationPanelFilteredEmpty": {
+        "message": "No highlights match these colors."
+    },
+    "annotationPanelEmpty": {
+        "message": "No highlights in this conversation yet."
+    },
+    "annotationPanelFiltered": {
+        "message": "Only selected colors are shown. Other saved highlights remain available under All."
+    },
+    "annotationPanelLocateFailed": {
+        "message": "Could not locate the highlighted passage. The reply may be unloaded, changed, or contain multiple matching passages."
+    },
+    "annotationPanelActionFailed": {
+        "message": "This action could not be completed. Retry or refresh the conversation if the extension was updated."
+    },
+    "annotationPanelStateFailed": {
+        "message": "Window preferences could not be saved or restored. Highlight content is unaffected."
+    },
+    "annotationPanelMoreActions": {
+        "message": "More highlight actions"
     }
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ChatGPTMessageStepperController as ProductionChatGPTMessageStepperController } from '@/ui/content/controllers/ChatGPTMessageStepperController';
+import { ChatGPTDirectoryRail } from '@/ui/content/chatgptDirectory/ChatGPTDirectoryRail';
 import { setLocale } from '@/ui/content/components/i18n';
 
 const navigationMocks = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ class ChatGPTMessageStepperController extends ProductionChatGPTMessageStepperCon
         super(adapter, {
             surface: activeSurface,
             navigation: { navigate: navigationMocks.navigate, cancelActive: vi.fn() },
-            onNavigationControlsReady: (previous: HTMLButtonElement, next: HTMLButtonElement) => document.body.append(previous, next),
+            onNavigationControlsReady: (previous: HTMLButtonElement, next: HTMLButtonElement, refresh: HTMLButtonElement) => document.body.append(refresh, previous, next),
             ...options,
         });
     }
@@ -374,6 +375,35 @@ describe('ChatGPTMessageStepperController', () => {
         expect(trigger.getAttribute('aria-expanded')).toBe('false');
     });
 
+    it('allows Sticky to be pinned and hidden using page control settings', () => {
+        const controller = new ChatGPTMessageStepperController(adapter); controllers.push(controller); controller.init();
+        controller.setPinnedActions(['annotation-panel']);
+        const host = document.querySelector('#aimd-chatgpt-message-stepper')!;
+        const button = host.querySelector<HTMLButtonElement>('[data-action="annotation-panel"]')!;
+        expect(button.closest<HTMLElement>('.aimd-chatgpt-message-stepper__slot')!.hidden).toBe(false);
+        controller.setAnnotationPanelControlVisible(false);
+        expect(button.hidden).toBe(true);
+        expect(button.closest<HTMLElement>('.aimd-chatgpt-message-stepper__slot')!.hidden).toBe(true);
+        controller.setAnnotationPanelControlVisible(true);
+        expect(button.closest<HTMLElement>('.aimd-chatgpt-message-stepper__slot')!.hidden).toBe(false);
+    });
+
+    it('opens the unified annotation panel from the drawer and reflects its count and open state', () => {
+        const toggle = vi.fn();
+        const controller = new ChatGPTMessageStepperController(adapter, { onToggleAnnotationPanel: toggle });
+        controllers.push(controller); controller.init();
+        const host = document.getElementById('aimd-chatgpt-message-stepper')!;
+        host.querySelector('[data-action="open-bookmarks-panel"]')!.dispatchEvent(new Event('pointerenter'));
+        const button = host.querySelector<HTMLButtonElement>('[data-action="annotation-panel"]')!;
+        button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); button.click();
+        expect(button.textContent?.trim()).toBe('');
+        expect(button.querySelector('svg[data-glyph="highlighter"]')).not.toBeNull();
+        expect(host.querySelector('.aimd-chatgpt-message-stepper__actions button')).toBe(button);
+        expect(toggle).toHaveBeenCalledOnce();
+        controller.setAnnotationPanelState(true, 3);
+        expect(button.getAttribute('aria-pressed')).toBe('true'); expect(button.getAttribute('aria-label')).toContain('3');
+    });
+
     it('hands navigation controls to the directory and routes clicks around the active round', async () => {
         const onOpenBookmarksPanel = vi.fn();
         const onOpenDetachedReader = vi.fn(async () => undefined);
@@ -394,28 +424,29 @@ describe('ChatGPTMessageStepperController', () => {
         const bookmarksPanel = host.querySelector<HTMLButtonElement>('[data-action="open-bookmarks-panel"]')!;
         const split = host.querySelector<HTMLButtonElement>('[data-action="open-detached-reader"]')!;
         const prompts = host.querySelector<HTMLButtonElement>('[data-action="open-prompts"]')!;
-        const messageNavigation = host.querySelector<HTMLButtonElement>('[data-action="chatgpt-refresh-message-navigation"]')!;
+        const messageNavigation = document.querySelector<HTMLButtonElement>('[data-action="chatgpt-refresh-message-navigation"]')!;
         const previous = document.querySelector<HTMLButtonElement>('[data-action="previous-message"]')!;
         const next = document.querySelector<HTMLButtonElement>('[data-action="next-message"]')!;
 
         expect(host).toBeTruthy();
         expect(Array.from(host.querySelectorAll<HTMLButtonElement>('.aimd-chatgpt-message-stepper__actions button[data-action]')).map((button) => button.dataset.action)).toEqual([
+            'annotation-panel',
             'toggle-page-bookmark',
             'open-detached-reader',
             'open-prompts',
             'open-input-enhancement',
-            'chatgpt-refresh-message-navigation',
             'search-conversation',
         ]);
         expect(bookmarksPanel.getAttribute('aria-label')).toBe('Settings');
         expect(bookmarksPanel.querySelector('img')?.getAttribute('alt')).toBe('AI-MarkDone');
         expect(split.getAttribute('aria-label')).toBe('Open separate reader');
         expect(prompts.getAttribute('aria-label')).toBe('Prompts');
-        expect(messageNavigation.getAttribute('aria-label')).toBe('Refresh message navigation');
+        expect(messageNavigation.getAttribute('aria-label')).toBe('Refresh message directory');
         expect(previous.getAttribute('aria-label')).toBe('Previous message · ←');
         expect(next.getAttribute('aria-label')).toBe('Next message · →');
         expect(host.contains(previous)).toBe(false);
         expect(host.contains(next)).toBe(false);
+        expect(host.contains(messageNavigation)).toBe(false);
         const style = document.getElementById('aimd-chatgpt-message-stepper-style')?.textContent ?? '';
         const tokens = document.getElementById('aimd-chatgpt-message-stepper-tokens')?.textContent ?? '';
         expect(tokens).toContain('.aimd-chatgpt-message-stepper[data-aimd-theme="light"]');
@@ -459,20 +490,46 @@ describe('ChatGPTMessageStepperController', () => {
         );
     });
 
-    it('exposes a message-navigation refresh action instead of the retired top-scroll action', async () => {
+    it('places Refresh above Previous and Next, retains independent visibility, and leaves the drawer free of duplicates', async () => {
         const onRefreshMessageNavigation = vi.fn(async () => undefined);
-        const controller = new ChatGPTMessageStepperController(adapter, { onRefreshMessageNavigation });
+        const rail = new ChatGPTDirectoryRail('light', vi.fn());
+        rail.ensureAttached();
+        const controller = new ChatGPTMessageStepperController(adapter, {
+            onRefreshMessageNavigation,
+            onNavigationControlsReady: (previous: HTMLButtonElement, next: HTMLButtonElement, refresh: HTMLButtonElement) => rail.setNavigationControls(previous, next, refresh),
+        });
         controllers.push(controller);
-        controller.init();
+        try {
+            controller.init();
+            controller.setPinnedActions(['chatgpt-refresh-message-navigation']);
+            const drawer = document.getElementById('aimd-chatgpt-message-stepper')!;
+            drawer.querySelector('[data-action="open-bookmarks-panel"]')?.dispatchEvent(new MouseEvent('pointerenter'));
+            expect(drawer.querySelector('[data-action="chatgpt-refresh-message-navigation"]')).toBeNull();
+            expect(drawer.querySelector('[data-action="chatgpt-scroll-to-top"]')).toBeNull();
 
-        const host = document.getElementById('aimd-chatgpt-message-stepper')!;
-        const button = host.querySelector<HTMLButtonElement>('[data-action="chatgpt-refresh-message-navigation"]');
+            const buttons = Array.from(rail.getElement().shadowRoot!.querySelectorAll<HTMLButtonElement>('.rail__navigation-controls button'));
+            expect(buttons.map(button => button.dataset.action)).toEqual(['chatgpt-refresh-message-navigation', 'previous-message', 'next-message']);
+            const [refresh, previous, next] = buttons;
+            expect(refresh!.dataset.tooltip).toBe('Refresh message directory');
 
-        expect(button).toBeTruthy();
-        expect(host.querySelector('[data-action="chatgpt-scroll-to-top"]')).toBeNull();
-        button?.click();
-        await Promise.resolve();
-        expect(onRefreshMessageNavigation).toHaveBeenCalledTimes(1);
+            controller.setVisible(false);
+            expect([refresh!.hidden, previous!.hidden, next!.hidden]).toEqual([false, true, true]);
+            refresh!.click();
+            expect(onRefreshMessageNavigation).toHaveBeenCalledOnce();
+
+            controller.setVisible(true);
+            controller.setRefreshNavigationControlVisible(false);
+            expect([refresh!.hidden, previous!.hidden, next!.hidden]).toEqual([true, false, false]);
+            refresh!.click();
+            expect(onRefreshMessageNavigation).toHaveBeenCalledOnce();
+            controller.setRefreshNavigationControlVisible(true);
+            expect(refresh!.hidden).toBe(false);
+            controller.dispose();
+            expect(rail.getElement().shadowRoot!.querySelector('.rail__navigation-controls button')).toBeNull();
+        } finally {
+            controller.dispose();
+            rail.dispose();
+        }
     });
 
     it('keeps page bookmarks unavailable without an id and restores them after identity promotion', async () => {
@@ -581,7 +638,7 @@ describe('ChatGPTMessageStepperController', () => {
         expect(host.querySelector('[data-action="toggle-page-bookmark"]')?.getAttribute('aria-label')).toBe('收藏当前页面');
         expect(host.querySelector('[data-action="open-detached-reader"]')?.getAttribute('aria-label')).toBe('打开独立阅读器');
         expect(host.querySelector('[data-action="open-prompts"]')?.getAttribute('aria-label')).toBe('提示词');
-        expect(host.querySelector('[data-action="chatgpt-refresh-message-navigation"]')?.getAttribute('aria-label')).toBe('刷新消息导航');
+        expect(document.querySelector('[data-action="chatgpt-refresh-message-navigation"]')?.getAttribute('aria-label')).toBe('刷新消息目录');
         expect(document.querySelector('[data-action="previous-message"]')?.getAttribute('aria-label')).toBe('上一条消息 · ←');
         expect(document.querySelector('[data-action="next-message"]')?.getAttribute('aria-label')).toBe('下一条消息 · →');
 

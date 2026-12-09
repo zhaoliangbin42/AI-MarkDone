@@ -31,7 +31,10 @@ export function createDetachedReaderRichContentResolver(sessionId: string): Read
             const result = readReaderSessionAssetResult(response.data, item.richBlocks ?? [], browser.runtime.getURL(''), leaseId);
             if (!result) throw new Error('Invalid Reader asset capabilities');
             return {
-                assets: result.refs.map(ref => ({ blockId: ref.blockId, url: ref.objectUrl, mimeType: ref.mimeType })), release,
+                assets: result.refs.map(ref => ({
+                    blockId: ref.blockId, url: ref.objectUrl, mimeType: ref.mimeType, pngFallbackUrl: ref.pngFallback?.objectUrl,
+                })),
+                release,
             };
         } catch (error) { await release(); throw error; }
     };

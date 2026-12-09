@@ -11,9 +11,9 @@ import type { DiscoveryDiagnosticsSnapshotV1 } from '../../contracts/conversatio
 import { ConversationContentRepository } from '../../services/content/ConversationContentRepository';
 import { DiscoveryDiagnostics } from '../../services/content/DiscoveryDiagnostics';
 import { ChatGPTConversationSurface } from '../../drivers/content/chatgpt/ChatGPTConversationSurface';
-import { ChatGPTConversationHostMonitor } from '../../drivers/content/chatgpt/ChatGPTConversationHostMonitor';
+import { ChatGPTConversationHostMonitor } from './ChatGPTConversationHostMonitor';
 import { ChatGPTConversationDiscoveryAdapter } from '../../drivers/content/chatgpt/ChatGPTConversationDiscoveryAdapter';
-import { getChatGPTPageIndex } from '../../drivers/content/chatgpt/domConversationDiscovery';
+import { disposeChatGPTPageIndex, getChatGPTPageIndex } from '../../drivers/content/chatgpt/domConversationDiscovery';
 import type { ChatGPTPageIndex } from '../../drivers/content/chatgpt/ChatGPTPageIndex';
 
 export type ChatGPTConversationContentRuntimeOptions = Readonly<{
@@ -37,8 +37,9 @@ let pageEpochSequence = 0;
  */
 export class ChatGPTConversationContentRuntime {
     readonly source: ConversationDiscoveryContentPortV1;
-    readonly surface: ConversationSurfacePortV1 & ChatGPTConversationSurface;
-    readonly materialization: ConversationMaterializationPortV1 & { dispose(): void };
+    readonly surface: ConversationSurfacePortV1;
+    readonly materialization: ConversationMaterializationPortV1;
+    private readonly conversationSurface: ChatGPTConversationSurface;
     private readonly graphAdapter: ChatGPTConversationDiscoveryAdapter;
     private readonly repository: ConversationContentRepository;
     private readonly hostMonitor: ChatGPTConversationHostMonitor;
@@ -73,8 +74,8 @@ export class ChatGPTConversationContentRuntime {
     };
 
     constructor(
-        adapter: SiteAdapter,
-        _options: ChatGPTConversationContentRuntimeOptions = {},
+        private readonly adapter: SiteAdapter,
+        options: ChatGPTConversationContentRuntimeOptions = {},
     ) {
         const pageEpochId = `runtime-${Date.now().toString(36)}-${++pageEpochSequence}`;
         this.pageDocument = Object.freeze({
@@ -86,18 +87,19 @@ export class ChatGPTConversationContentRuntime {
         });
         this.graphAdapter = new ChatGPTConversationDiscoveryAdapter();
         this.repository = new ConversationContentRepository({
-            resolveDocument: () => this.resolveCurrentDocument(),
+            resolveDocument: () => this.initialized ? this.resolveCurrentDocument() : null,
             readBaseline: (_document, signal) => this.graphAdapter.readBaseline(signal),
         });
         this.pageIndex = getChatGPTPageIndex(adapter);
+        this.pageIndex.setObservationEnabled(false);
         this.hostMonitor = new ChatGPTConversationHostMonitor({
             adapter,
             index: this.pageIndex,
             repository: this.repository,
             resolveDocument: () => this.resolveCurrentDocument(),
-            settleDelayMs: _options.hostSettleDelayMs,
+            settleDelayMs: options.hostSettleDelayMs,
         });
-        this.surface = new ChatGPTConversationSurface({
+        this.conversationSurface = new ChatGPTConversationSurface({
             adapter,
             content: this.repository,
             pageIndex: this.pageIndex,
@@ -110,20 +112,18 @@ export class ChatGPTConversationContentRuntime {
             readTurn: (target) => this.repository.readTurn(target),
         };
         this.source = Object.freeze(source);
-        this.materialization = this.surface;
-    }
-
-    get content(): ConversationDiscoveryContentPortV1 {
-        return this.source;
+        this.surface = this.conversationSurface;
+        this.materialization = this.conversationSurface.materialization;
     }
 
     setNavigationPort(navigation: ConversationNavigationPortV1 | null): void {
-        this.surface.setNavigationPort(navigation);
+        this.conversationSurface.setNavigationPort(navigation);
     }
 
     init(): void {
         if (this.initialized || this.disposed) return;
         this.initialized = true;
+        this.pageIndex.setObservationEnabled(true);
         // Subscribe route ownership before the Host Monitor so a PageIndex
         // batch fences the old epoch before the same batch dirties new turns.
         this.unsubscribePage = this.pageIndex.subscribeObservations((batch) => {
@@ -143,9 +143,8 @@ export class ChatGPTConversationContentRuntime {
         this.synchronizeCurrentEpoch(true);
     }
 
-    dispose(): void {
-        if (this.disposed) return;
-        this.disposed = true;
+    suspend(): void {
+        if (!this.initialized) return;
         this.initialized = false;
         if (this.wakeReconcileTimer !== null) {
             window.clearTimeout(this.wakeReconcileTimer);
@@ -161,19 +160,28 @@ export class ChatGPTConversationContentRuntime {
         this.unsubscribePage = null;
         this.unsubscribeGraph?.();
         this.unsubscribeGraph = null;
-        this.surface.dispose();
-        this.hostMonitor.dispose();
-        this.pageIndex.dispose();
-        this.repository.dispose();
-        this.graphAdapter.dispose();
+        this.hostMonitor.suspend();
+        this.pageIndex.setObservationEnabled(false);
+        this.repository.bindCurrentDocument();
         this.lastDocumentKey = undefined;
     }
 
+    dispose(): void {
+        if (this.disposed) return;
+        this.suspend();
+        this.disposed = true;
+        this.conversationSurface.dispose();
+        this.hostMonitor.dispose();
+        disposeChatGPTPageIndex(this.adapter);
+        this.repository.dispose();
+        this.graphAdapter.dispose();
+    }
+
     private scheduleWakeReconciliation(): void {
-        if (this.disposed || this.wakeReconcileTimer !== null) return;
+        if (!this.initialized || this.wakeReconcileTimer !== null) return;
         this.wakeReconcileTimer = window.setTimeout(() => {
             this.wakeReconcileTimer = null;
-            if (this.disposed) return;
+            if (!this.initialized) return;
 
             this.hostMonitor.notifyPageShow();
             this.repository.notifyBaselineCaptured();
@@ -211,6 +219,7 @@ export class ChatGPTConversationContentRuntime {
     }
 
     private async refreshObservedContent() {
+        if (!this.initialized) return this.repository.read();
         await this.repository.refresh();
         await this.hostMonitor.flushObserved();
         return this.repository.read();
@@ -229,16 +238,18 @@ export class ChatGPTConversationContentRuntime {
     private installHistoryHooks(): void {
         if (this.originalPushState || this.originalReplaceState) return;
         const runtime = this;
-        this.originalPushState = window.history.pushState;
-        this.originalReplaceState = window.history.replaceState;
+        const originalPushState = window.history.pushState;
+        const originalReplaceState = window.history.replaceState;
+        this.originalPushState = originalPushState;
+        this.originalReplaceState = originalReplaceState;
         this.wrappedPushState = function pushState(
             this: History,
             data: unknown,
             unused: string,
             url?: string | URL | null,
         ): void {
-            runtime.originalPushState!.call(this, data, unused, url);
-            runtime.synchronizeCurrentEpoch(false);
+            originalPushState.call(this, data, unused, url);
+            if (runtime.wrappedPushState === pushState) runtime.synchronizeCurrentEpoch(false);
         };
         this.wrappedReplaceState = function replaceState(
             this: History,
@@ -246,8 +257,8 @@ export class ChatGPTConversationContentRuntime {
             unused: string,
             url?: string | URL | null,
         ): void {
-            runtime.originalReplaceState!.call(this, data, unused, url);
-            runtime.synchronizeCurrentEpoch(false);
+            originalReplaceState.call(this, data, unused, url);
+            if (runtime.wrappedReplaceState === replaceState) runtime.synchronizeCurrentEpoch(false);
         };
         window.history.pushState = this.wrappedPushState;
         window.history.replaceState = this.wrappedReplaceState;

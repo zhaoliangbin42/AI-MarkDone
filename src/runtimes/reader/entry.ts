@@ -445,25 +445,28 @@ async function run(): Promise<void> {
                         bookmarkedPositions.delete(position);
                         return { ok: true, bookmarked: false, message: t('removedStatus') };
                     }
+                    const bookmarkSession = session;
                     const dialogResult = await bookmarkSaveDialog.open({
                         theme: session?.snapshot.theme ?? 'light',
                         userPrompt,
                         existingTitle: userPrompt,
                         currentFolderPath: null,
                         mode: 'create',
+                        onSave: async draft => {
+                            if (settingsDisposed || session !== bookmarkSession) return t('bookmarkUnavailable');
+                            const response = await bookmarksClient.save({
+                                url: input.url,
+                                position,
+                                messageId: input.messageId,
+                                userMessage: userPrompt,
+                                aiResponse: input.markdown,
+                                platform: 'ChatGPT',
+                                ...draft,
+                            });
+                            return response.ok ? null : response.message;
+                        },
                     });
                     if (!dialogResult.ok) return { ok: false, cancelled: true };
-                    const response = await bookmarksClient.save({
-                        url: input.url,
-                        position,
-                        messageId: input.messageId,
-                        userMessage: userPrompt,
-                        aiResponse: input.markdown,
-                        platform: 'ChatGPT',
-                        title: dialogResult.title,
-                        folderPath: dialogResult.folderPath,
-                    });
-                    if (!response.ok) return { ok: false, message: response.message };
                     bookmarkedPositions.add(position);
                     return { ok: true, bookmarked: true, message: t('savedStatus') };
                 },

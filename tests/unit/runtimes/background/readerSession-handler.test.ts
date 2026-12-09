@@ -513,6 +513,43 @@ describe('reader session background handler', () => {
         expect(response?.response).toMatchObject({ id: locate.id, type: 'readerSession:locate', ok: true, data: { located: false } });
     });
 
+    it('rejects missing or mismatched source replies without replacing the saved Reader snapshot', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        const captured = snapshot('original-12345678');
+        const create = await handleReaderSessionRequest(request('readerSession:create', { snapshot: captured }), { tab: { id: 88 } });
+        const sessionId = (create!.response.data as { sessionId: string }).sessionId;
+        const refresh = request('readerSession:refresh', { sessionId });
+        for (const response of [
+            { v: PROTOCOL_VERSION, id: 'earlier_request', type: refresh.type, ok: true, data: { snapshot: snapshot('wrong-12345678') } },
+            undefined,
+        ]) {
+            tabs.sendMessage.mockImplementationOnce((_tabId, _forwarded, callback) => callback(response));
+            const result = await handleReaderSessionRequest(refresh, { tab: { id: 500 } });
+            expect(result?.response).toMatchObject({ id: refresh.id, ok: false, error: { code: 'SOURCE_UNAVAILABLE' } });
+            expect((storageData[STORAGE_KEY] as Record<string, { snapshot: ReaderSessionSnapshot }>)[sessionId]?.snapshot)
+                .toEqual(captured);
+        }
+    });
+
+    it('keeps the last Reader snapshot when a correlated refresh reply has an invalid payload', async () => {
+        const { handleReaderSessionRequest } = await loadHandler();
+        const captured = snapshot('original-12345678');
+        const create = await handleReaderSessionRequest(request('readerSession:create', { snapshot: captured }), { tab: { id: 88 } });
+        const sessionId = (create!.response.data as { sessionId: string }).sessionId;
+        const refresh = request('readerSession:refresh', { sessionId });
+
+        for (const data of [{ snapshot: { ...captured, items: [{ id: 'bad' }] } }, {}, null]) {
+            tabs.sendMessage.mockImplementationOnce((_tabId, forwarded, callback) => callback({
+                v: PROTOCOL_VERSION, id: forwarded.id, type: forwarded.type, ok: true, data,
+            }));
+            expect(await handleReaderSessionRequest(refresh, { tab: { id: 500 } })).toMatchObject({
+                response: { id: refresh.id, ok: false, error: { code: 'SOURCE_UNAVAILABLE' } },
+            });
+            expect((storageData[STORAGE_KEY] as Record<string, { snapshot: ReaderSessionSnapshot }>)[sessionId]?.snapshot)
+                .toEqual(captured);
+        }
+    });
+
     it.each(['annotation', 'items', 'both'] as const)('keeps page-scoped detached locate bound to trusted %s snapshot identity', async (binding) => {
         const { handleReaderSessionRequest } = await loadHandler();
         const captured = { ...snapshot('page-scope'), sourceUrl: 'https://chatgpt.com/' };

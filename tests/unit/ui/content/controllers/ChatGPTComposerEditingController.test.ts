@@ -7,6 +7,7 @@ import {
     setContenteditablePlainTextSelection,
 } from '@/core/sending/contenteditable';
 import { DEFAULT_CHATGPT_INPUT_ENHANCEMENT_SETTINGS } from '@/core/settings/types';
+import { ExportRenderHostError } from '@/services/export/exportRenderHostClient';
 import { showToast } from '@/utils/toast';
 vi.mock('@/utils/toast', () => ({ showToast: vi.fn() }));
 
@@ -130,6 +131,119 @@ describe('ChatGPTComposerEditingController behavior', () => {
         composer.setSelectionRange(3, 3);
         await vi.advanceTimersByTimeAsync(160);
         expect(renderFormula).toHaveBeenCalledOnce();
+        controller.dispose();
+    });
+
+    it('retries the same formula when the user returns to it after a host failure', async () => {
+        const composer = document.createElement('textarea');
+        composer.value = '$x+1$';
+        document.body.append(composer);
+        const renderFormula = vi.fn(async () => ({
+            source: 'x+1', displayMode: false, fontSizePx: 36,
+            width: 30, height: 20, viewBox: '0 0 30 20',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        })).mockRejectedValueOnce(new ExportRenderHostError('HOST_UNAVAILABLE', 'Host did not become ready.'));
+        const controller = new ChatGPTComposerEditingController(createAdapter({ current: composer }), { renderFormula });
+        controller.init();
+        composer.focus();
+        composer.setSelectionRange(3, 3);
+        await vi.advanceTimersByTimeAsync(160);
+        const shadow = document.querySelector('[data-aimd-role="formula-composer-assistant"]')?.shadowRoot;
+        expect(shadow?.querySelector('[data-state="error"]')).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(renderFormula).toHaveBeenCalledTimes(1);
+
+        composer.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        composer.click();
+        await vi.advanceTimersByTimeAsync(160);
+
+        expect(renderFormula).toHaveBeenCalledTimes(2);
+        expect(shadow?.querySelector('[data-role="formula-preview"] svg')).toBeTruthy();
+        controller.dispose();
+    });
+
+    it.each(['retry', 'dismissed', 'edited', 'composing', 'caret moved'] as const)('guards formula preview retry when %s', async (scenario) => {
+        const composer = document.createElement('textarea');
+        const outside = document.createElement('button');
+        composer.value = '$x+1$';
+        document.body.append(composer, outside);
+        const renderFormula = vi.fn(async ({ source }) => ({
+            source, displayMode: false, fontSizePx: 36,
+            width: 30, height: 20, viewBox: '0 0 30 20',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        })).mockRejectedValueOnce(new ExportRenderHostError('HOST_UNAVAILABLE', 'private diagnostic'));
+        const controller = new ChatGPTComposerEditingController(createAdapter({ current: composer }), {
+            renderFormula,
+            runFormulaAssetAction: vi.fn(),
+        });
+        controller.init();
+        composer.focus();
+        composer.setSelectionRange(3, 3);
+        composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+        await vi.advanceTimersByTimeAsync(160);
+        const shadow = document.querySelector('[data-aimd-role="formula-composer-assistant"]')!.shadowRoot!;
+        expect(shadow.querySelector('[data-state="error"]')?.textContent).toBe('chatgptFormulaPreviewRendererUnavailable');
+        expect(shadow.querySelector('[data-action="save_formula_svg"]')).toBeNull();
+        const retry = shadow.querySelector<HTMLButtonElement>('[data-action="retry-formula-preview"]')!;
+        expect(retry).toBeTruthy();
+
+        if (scenario === 'dismissed') {
+            outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            outside.click();
+        }
+        if (scenario === 'edited') {
+            composer.value = '$y$';
+            composer.setSelectionRange(2, 2);
+            composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+        }
+        if (scenario === 'composing') composer.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        if (scenario === 'caret moved') {
+            composer.setSelectionRange(0, 0);
+            composer.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true }));
+        }
+        const pointerDown = new MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true });
+        retry.dispatchEvent(pointerDown);
+        retry.click();
+        await vi.advanceTimersByTimeAsync(0);
+
+        if (scenario === 'retry') {
+            expect(pointerDown.defaultPrevented).toBe(true);
+            expect(document.activeElement).toBe(composer);
+            expect([composer.value, composer.selectionStart, composer.selectionEnd]).toEqual(['$x+1$', 3, 3]);
+            expect(renderFormula).toHaveBeenCalledTimes(2);
+            expect(renderFormula).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'x+1' }));
+            expect(shadow.querySelector('[data-role="formula-preview"] svg')).toBeTruthy();
+            expect(shadow.querySelector('[data-action="save_formula_svg"]')).toBeTruthy();
+        } else {
+            expect(renderFormula).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(160);
+            expect(renderFormula).toHaveBeenCalledTimes(scenario === 'edited' ? 2 : 1);
+            if (scenario === 'edited') {
+                expect(renderFormula).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'y' }));
+            }
+        }
+        controller.dispose();
+    });
+
+    it.each([
+        ['protocol error', new ExportRenderHostError('PROTOCOL_ERROR', 'internal protocol details'), 'chatgptFormulaPreviewInvalidResult'],
+        ['untyped render error', new Error('internal render details'), 'chatgptFormulaPreviewError'],
+        ['overlong formula', null, 'chatgptFormulaPreviewTooLong'],
+    ] as const)('shows a preview-specific message for %s', async (_scenario, error, message) => {
+        const composer = document.createElement('textarea');
+        composer.value = error ? '$x$' : `$${'x'.repeat(4001)}$`;
+        document.body.append(composer);
+        composer.setSelectionRange(composer.value.length, composer.value.length);
+        const renderFormula = vi.fn().mockRejectedValue(error);
+        const controller = new ChatGPTComposerEditingController(createAdapter({ current: composer }), { renderFormula });
+        controller.init();
+        composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+        await vi.advanceTimersByTimeAsync(160);
+
+        const shadow = document.querySelector('[data-aimd-role="formula-composer-assistant"]')!.shadowRoot!;
+        expect(shadow.querySelector('[data-state="error"]')?.textContent).toBe(message);
+        expect(shadow.querySelector('[data-action="retry-formula-preview"]')).toBeNull();
+        expect(renderFormula).toHaveBeenCalledTimes(error ? 1 : 0);
         controller.dispose();
     });
 
@@ -1050,6 +1164,99 @@ describe('ChatGPTComposerEditingController behavior', () => {
         controller.dispose();
     });
 
+    it('refreshes an open formula preview within one short coalescing window', async () => {
+        const composer = document.createElement('div');
+        composer.setAttribute('contenteditable', 'true');
+        document.body.append(composer);
+        const renderFormula = vi.fn(async options => ({
+            source: options.source, displayMode: false, fontSizePx: 36,
+            width: 30, height: 20, viewBox: '0 0 30 20',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        }));
+        const adapter = createAdapter({ current: composer });
+        const readComposer = vi.spyOn(adapter, 'getComposerInputElement');
+        const controller = new ChatGPTComposerEditingController(adapter, { renderFormula });
+        const typeFormula = (source: string, key: string, release = true) => {
+            composer.textContent = `$${source}$`;
+            setContenteditablePlainTextSelection(composer, source.length + 1, source.length + 1);
+            composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: key }));
+            if (release) composer.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key }));
+        };
+        controller.init();
+        typeFormula('x', 'x');
+        await vi.advanceTimersByTimeAsync(119);
+        expect(renderFormula).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(renderFormula).toHaveBeenCalledOnce();
+
+        typeFormula('xy', 'y');
+        await vi.advanceTimersByTimeAsync(10);
+        typeFormula('xyz', 'z', false);
+        expect(renderFormula).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(6);
+        expect(renderFormula).toHaveBeenCalledTimes(2);
+        expect(renderFormula).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'xyz' }));
+
+        const host = document.querySelector<HTMLElement>('[data-aimd-role="formula-composer-assistant"]')!;
+        expect(host.shadowRoot?.querySelector('[data-role="formula-preview"] svg')).toBeTruthy();
+        readComposer.mockClear();
+        composer.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'z' }));
+        await vi.advanceTimersByTimeAsync(160);
+        expect(readComposer).not.toHaveBeenCalled();
+
+        setContenteditablePlainTextSelection(composer, 1, 1);
+        composer.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Home' }));
+        await vi.advanceTimersByTimeAsync(16);
+        expect(readComposer).toHaveBeenCalledOnce();
+        expect(renderFormula).toHaveBeenCalledTimes(2);
+        controller.dispose();
+    });
+
+    it.each(['Escape', 'composition', 'caret exit'] as const)('cancels a queued open-preview update on %s', async interruption => {
+        const composer = document.createElement('textarea');
+        composer.value = '$x$ text';
+        composer.setSelectionRange(2, 2);
+        document.body.append(composer);
+        const renderFormula = vi.fn(async options => ({
+            source: options.source, displayMode: false, fontSizePx: 36,
+            width: 30, height: 20, viewBox: '0 0 30 20',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        }));
+        const controller = new ChatGPTComposerEditingController(createAdapter({ current: composer }), { renderFormula });
+        controller.init();
+        composer.focus();
+        await vi.advanceTimersByTimeAsync(120);
+        expect(renderFormula).toHaveBeenCalledOnce();
+
+        composer.value = '$xy$ text';
+        composer.setSelectionRange(3, 3);
+        composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'y' }));
+        if (interruption === 'Escape') {
+            composer.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+            composer.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Escape' }));
+        } else if (interruption === 'composition') {
+            composer.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+            composer.dispatchEvent(new InputEvent('input', {
+                bubbles: true, inputType: 'insertCompositionText', data: '中', isComposing: true,
+            }));
+        } else {
+            composer.setSelectionRange(composer.value.length, composer.value.length);
+            composer.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'End' }));
+        }
+
+        await vi.advanceTimersByTimeAsync(500);
+        expect(renderFormula).toHaveBeenCalledOnce();
+        expect(document.querySelector<HTMLElement>('[data-aimd-role="formula-composer-assistant"]')?.hidden).toBe(true);
+        if (interruption === 'composition') {
+            composer.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+            await vi.advanceTimersByTimeAsync(119);
+            expect(renderFormula).toHaveBeenCalledOnce();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(renderFormula).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'xy' }));
+        }
+        controller.dispose();
+    });
+
     it('coalesces 100 input events, reuses the SVG on caret movement, and blocks stale export during debounce', async () => {
         const composer = document.createElement('textarea');
         document.body.appendChild(composer);
@@ -1253,8 +1460,8 @@ describe('Removed composer enhancement entry', () => {
     it('keeps the official composer action and never mounts the removed enhancement button', () => {
         document.body.innerHTML='<form><textarea id="input"></textarea><div><span><button data-testid="composer-plus-btn">+</button></span></div></form>';
         const composer=document.querySelector<HTMLTextAreaElement>('#input')!;
-        const controller=new ChatGPTComposerEditingController(createAdapter({current:composer}),{onOpenInputEnhancement:vi.fn()});
-        controller.init();controller.setComposerControlVisible(true);
+        const controller = new ChatGPTComposerEditingController(createAdapter({ current: composer }));
+        controller.init();
         expect(document.querySelector('[data-aimd-role="composer-input-enhancement-chip"]')).toBeNull();
         expect(document.querySelector('[data-testid="composer-plus-btn"]')).toBeTruthy();
         controller.dispose();

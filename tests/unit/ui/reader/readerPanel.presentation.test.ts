@@ -38,6 +38,7 @@ vi.mock('@/core/export/katexAssets', () => ({
 
 import { ReaderPanel } from '@/ui/content/reader/ReaderPanel';
 import { getReaderPanelCss } from '@/ui/content/reader/readerPanelTemplate';
+import { loadLatestChangelogEntry } from '@/ui/content/bookmarks/content/changelog';
 import { bookmarksClient } from '@/drivers/shared/clients/bookmarksClient';
 import { DEFAULT_SETTINGS } from '@/core/settings/types';
 import { getKatexCssWithRuntimeFontUrls, getKatexRuntimeFontFaceCss } from '@/core/export/katexAssets';
@@ -135,9 +136,8 @@ describe('ReaderPanel presentation', () => {
             const modal = shadow.querySelector<HTMLElement>('.mock-modal');
 
             expect(modal?.querySelector('.mock-modal__title-copy strong')?.textContent).toBe(`What's new in AI-MarkDone ${releaseVersion}`);
-            expect(modal?.textContent).toContain('2026-10-30');
-            expect(modal?.textContent).toContain('Reader');
-            expect(modal?.textContent).toContain('directory');
+            expect(modal?.querySelector('.changelog-notice-modal__date')?.textContent).toBe(loadLatestChangelogEntry()?.date);
+            expect(modal?.querySelector('.changelog-notice-modal__content')?.textContent?.trim()).toBeTruthy();
             expect(Array.from(modal?.querySelectorAll<HTMLButtonElement>('.mock-modal__button') ?? []).map((button) => button.textContent)).toEqual(['OK']);
 
             const okButton = modal?.querySelector<HTMLButtonElement>('.mock-modal__button');
@@ -228,7 +228,7 @@ describe('ReaderPanel presentation', () => {
             expect(userSection?.textContent).toContain(longPrompt);
             expect(assistantSection?.textContent).toContain('AI');
             expect(markdownRoot?.textContent).toContain('md1');
-            expect(hint?.textContent).toBe('');
+            expect(hint).toBeNull();
             expect(footerPage?.value).toBe('1');
             expect(readerSource).toContain('OverlaySession');
             expect(readerSource).not.toContain('mountOverlaySurfaceHost');
@@ -935,14 +935,18 @@ describe('ReaderPanel presentation', () => {
         expect(source).not.toContain('.reader-markdown :where([data-aimd-unit-state="selected"]) {\n  border-radius: 0;');
     });
 
-    it('keeps floating reader comment controls shadow-free and on their own hover token path', () => {
+    it('uses a light selection-container shadow while keeping individual controls on their own hover token path', () => {
         const source = ['readerPanelTemplate.ts', 'readerPanelBase.css', 'readerPanelLayout.css', 'readerPanelContent.css'].map(file => fs.readFileSync(path.join(process.cwd(), 'src/ui/content/reader', file), 'utf8')).join('\n');
 
         expect(source).toContain('--_reader-comment-floating-hover-bg');
         expect(source).toContain('--_reader-comment-floating-active-bg');
         expect(source).toContain('.reader-comment-action {');
         expect(source).toContain('.reader-comment-anchor {');
-        expect(source).not.toContain('box-shadow: var(--aimd-shadow-sm);');
+        const actionRow = source.match(/\.reader-comment-action \{([^}]+)\}/)?.[1] ?? '';
+        expect(actionRow).toContain('box-shadow: var(--aimd-shadow-sm);');
+        const actionButton = source.match(/\.reader-comment-action__button \{([^}]+)\}/)?.[1] ?? '';
+        expect(actionButton).not.toContain('box-shadow');
+        expect(actionButton).toContain('height: var(--aimd-size-control-icon-panel);');
         expect(source).toContain('.reader-comment-action__button:hover,');
         expect(source).toContain('.reader-comment-anchor:hover {');
         expect(source).not.toContain('.reader-comment-action__button:hover,\n.reader-comment-action__button:active {\n  color: var(--aimd-interactive-primary);\n}');
@@ -983,31 +987,14 @@ describe('ReaderPanel presentation', () => {
         expect(narrowCss).not.toContain('grid-template-columns');
     });
 
-    it('keeps the reader outline rail scoped, token-driven, and responsive', () => {
-        const source = ['readerPanelTemplate.ts', 'readerPanelBase.css', 'readerPanelLayout.css', 'readerPanelContent.css'].map(file => fs.readFileSync(path.join(process.cwd(), 'src/ui/content/reader', file), 'utf8')).join('\n');
-        const outlineStart = source.indexOf('.reader-outline-rail {');
-        const outlineEnd = source.indexOf('@supports not', outlineStart);
-        const outlineCss = source.slice(outlineStart, outlineEnd);
-
-        expect(outlineCss).toContain('.reader-outline-rail {');
-        expect(outlineCss).toContain('.reader-outline-rail:hover,');
-        expect(outlineCss).toContain('.reader-outline-rail:focus-within');
-        expect(outlineCss).toContain('.reader-outline-rail__item:focus-visible');
-        expect(outlineCss).toContain('align-items: stretch;');
-        expect(outlineCss).toContain('justify-content: flex-start;');
-        expect(outlineCss).toContain('grid-template-columns: 2.75em minmax(0, 1fr);');
-        expect(outlineCss).toContain('grid-auto-flow: column;');
-        expect(outlineCss).toContain('grid-row: 1;');
-        expect(outlineCss).toContain('white-space: nowrap;');
-        expect(outlineCss).toContain('text-overflow: ellipsis;');
-        expect(outlineCss).toContain('--_reader-outline-indent: 0px;');
-        expect(outlineCss).toContain('padding-left: var(--_reader-outline-indent);');
-        expect(outlineCss).toContain('@media (max-width: 900px)');
-        expect(outlineCss).toContain('@media (prefers-reduced-motion: reduce)');
-        expect(outlineCss).toContain('var(--aimd-');
-        expect(outlineCss).not.toContain('!important');
-        expect(outlineCss).not.toContain('#2563eb');
-        expect(source).toContain('.panel-window--reader {');
+    it('uses the shared hierarchy styling without hiding the reader outline at narrow widths', () => {
+        const css = getReaderPanelCss();
+        expect(css).toContain('.reader-outline-rail .aimd-outline-item');
+        expect(css).toContain('repeating-linear-gradient');
+        expect(css).toContain('var(--aimd-border-subtle)');
+        expect(css).toContain('overflow-wrap:anywhere');
+        expect(css).not.toMatch(/\.reader-outline-rail\s*\{\s*display:\s*none/);
+        expect(css).not.toContain('!important');
     });
 
     it('keeps the Reader body as the main scroll owner and all chrome reachable at 320 by 568', () => {

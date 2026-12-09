@@ -3,6 +3,7 @@ import { chatgptMarkdownParserAdapter } from '@/drivers/content/adapters/parser/
 import { normalizeChatGPTReaderMarkdown } from '@/core/content/chatgptMarkdownCleanup';
 import { ChatGPTAdapter } from '@/drivers/content/adapters/sites/chatgpt';
 import { RenderedContentCompiler } from '@/services/content/RenderedContentCompiler';
+import { renderMarkdownForReader } from '@/services/renderer/renderMarkdown';
 import { readFileSync } from 'node:fs';
 import {
     createRenderedParserCapabilityV2,
@@ -64,6 +65,49 @@ describe('RenderedContentCompilerV2', () => {
         if (result.kind !== 'ready') return;
         expect(result.assistant.markdown).toBe('Read paper.');
         expect(result.assistantSourceMarkdown).toContain('[paper](https://example.com)');
+    });
+
+    it('preserves ChatGPT task markers in shared source and Reader without importing form controls', async () => {
+        const adapter = new ChatGPTAdapter();
+        const capabilities = {
+            normalizeDOM: (clone: HTMLElement) => adapter.normalizeDOM(clone),
+            isNoiseNode: adapter.isNoiseNode.bind(adapter),
+            cleanMarkdown: adapter.cleanMarkdown.bind(adapter),
+        };
+        const input = request('', [
+            '<ul>',
+            '<li> <!-- marker --> <input type="checkbox" checked> Completed<ul><li><input type="checkbox" disabled> Nested task</li></ul></li>',
+            '<li><p><input type="checkbox" checked> Scheduled</p></li>',
+            '<li>Ordinary text <input type="checkbox" checked></li>',
+            '<li><input type="checkbox" name="filter" checked> Filter preference</li>',
+            '<li><input type="checkbox" aria-checked="mixed"> Mixed state</li>',
+            '<li><form><input type="checkbox" checked> Form control</form></li>',
+            '<li><code>&lt;input type="checkbox"&gt;</code> example</li>',
+            '</ul>',
+        ].join(''));
+        input.assistantRootClone.querySelector<HTMLInputElement>('li > p > input')!.checked = false;
+        const current = new RenderedContentCompiler({ parserAdapter: chatgptMarkdownParserAdapter, ...capabilities })
+            .compile(input.assistantRootClone);
+        const pooled = await new RenderedContentCompilerV2({ markdownParserAdapter: chatgptMarkdownParserAdapter, ...capabilities })
+            .compile(input);
+        expect(current.kind).toBe('ready');
+        expect(pooled.kind).toBe('ready');
+        if (current.kind !== 'ready' || pooled.kind !== 'ready') return;
+
+        expect(pooled.assistant.markdown).toBe(current.markdown);
+        expect(pooled.assistantSourceMarkdown).toBe(current.sourceMarkdown ?? current.markdown);
+        expect(current.markdown).toContain('- [x] Completed\n  - [ ] Nested task');
+        expect(current.markdown).toContain('- [ ] Scheduled');
+        expect(current.markdown).toContain('- Ordinary text');
+        expect(current.markdown).toContain('- Filter preference');
+        expect(current.markdown).toContain('- Mixed state');
+        expect(current.markdown).toContain('- Form control');
+        expect(current.markdown).toContain('- `<input type="checkbox">` example');
+        const reader = document.createElement('div');
+        reader.innerHTML = renderMarkdownForReader(current.markdown).html;
+        const tasks = Array.from(reader.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+        expect(tasks.map(input => [input.checked, input.disabled])).toEqual([[true, true], [false, true], [false, true]]);
+        expect(reader.querySelector('li ul li.task-list-item')?.textContent).toContain('Nested task');
     });
 
     it('uses formula source when available without rejecting the whole message when it is absent', async () => {
@@ -152,6 +196,43 @@ describe('RenderedContentCompilerV2', () => {
         expect(pooled.assistant.markdown).toBe(current.markdown);
         expect(pooled.assistantRichBlocks).toEqual(current.richBlocks);
         expect(pooled.assistantSourceMarkdown).toBe(current.sourceMarkdown ?? current.markdown);
+    });
+
+    it('retains authoritative inline, display and table formulas across both ChatGPT compiler paths', async () => {
+        const adapter = new ChatGPTAdapter();
+        const capabilities = {
+            normalizeDOM: adapter.normalizeDOM.bind(adapter),
+            isNoiseNode: adapter.isNoiseNode.bind(adapter),
+            cleanMarkdown: adapter.cleanMarkdown.bind(adapter),
+            collectRichBlocks: adapter.collectRichBlocks.bind(adapter),
+        };
+        const input = request('<p>Question</p>', [
+            String.raw`<p>Before <span data-math-source="\frac{1}{2}">1/2</span> after.</p>`,
+            String.raw`<div data-testid="generated-math-block-container"><div class="katex-display"><span class="katex" data-math-source="\sum_i x_i">visual sum</span></div></div>`,
+            String.raw`<div class="math-block"><span class="katex" data-math-source="\boxed{x}">visual box</span></div>`,
+            String.raw`<p>Exact <math><semantics><mi>γ</mi><annotation encoding="application/x-tex">\gamma</annotation></semantics></math>.</p>`,
+            String.raw`<p>Flag <span data-math="true"><math><semantics><mi>β</mi><annotation encoding="application/x-tex">\beta</annotation></semantics></math></span>.</p>`,
+            String.raw`<table><tr><th>Formula</th></tr><tr><td><span data-math="\alpha"><span class="katex">α</span></span></td></tr></table>`,
+            String.raw`<pre><code class="language-tex" data-math-source="fake">\frac{a}{b}</code></pre>`,
+            '<div data-testid="new-feature-block-container"><p>Opaque widget</p><canvas></canvas></div>',
+        ].join(''));
+        const current = new RenderedContentCompiler({ parserAdapter: chatgptMarkdownParserAdapter, ...capabilities })
+            .compile(input.assistantRootClone);
+        const pooled = await new RenderedContentCompilerV2({ markdownParserAdapter: chatgptMarkdownParserAdapter, ...capabilities })
+            .compile(input);
+        expect(current.kind).toBe('ready');
+        expect(pooled.kind).toBe('ready');
+        if (current.kind !== 'ready' || pooled.kind !== 'ready') return;
+        expect(pooled.assistant.markdown).toBe(current.markdown);
+        expect(pooled.assistant.markdown).toContain(String.raw`Before $\frac{1}{2}$ after.`);
+        expect(pooled.assistant.markdown).toContain(['$$', String.raw`\sum_i x_i`, '$$'].join('\n'));
+        expect(pooled.assistant.markdown).toContain(['$$', String.raw`\boxed{x}`, '$$'].join('\n'));
+        expect(pooled.assistant.markdown).toContain(String.raw`Exact $\gamma$.`);
+        expect(pooled.assistant.markdown).toContain(String.raw`Flag $\beta$.`);
+        expect(pooled.assistant.markdown).toContain(String.raw`| $\alpha$ |`);
+        expect(pooled.assistant.markdown).toContain(['```tex', String.raw`\frac{a}{b}`, '```'].join('\n'));
+        expect(pooled.assistantRichBlocks).toHaveLength(1);
+        expect(pooled.assistantRichBlocks?.[0]?.fallbackMarkdown).toContain('Opaque widget');
     });
 
     it('admits a path-only assistant SVG without requiring readable text or a user prompt', async () => {

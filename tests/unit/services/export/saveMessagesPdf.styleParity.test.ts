@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatTurn, ConversationMetadata } from '../../../../src/services/export/saveMessagesTypes';
-import { buildPdfPrintPlan } from '../../../../src/services/export/saveMessagesPdf';
+import { buildVisualMessageDocument } from '../../../../src/services/export/messageExportDocument';
+import { buildPdfPrintPlanFromDocument } from '../../../../src/services/export/saveMessagesPdf';
 
 function t(key: string, args?: any): string {
     if (args === undefined) return key;
     if (Array.isArray(args)) return `${key}:${args.join('|')}`;
     return `${key}:${String(args)}`;
+}
+
+function renderPdf(turns: ChatTurn[], selected: number[], metadata: ConversationMetadata) {
+    const document = buildVisualMessageDocument(turns, selected, metadata.title, t);
+    return buildPdfPrintPlanFromDocument(document!, metadata, t);
 }
 
 const BASIC_MARKDOWN_SAMPLE = [
@@ -36,7 +42,7 @@ const BASIC_MARKDOWN_SAMPLE = [
     '$$',
 ].join('\n');
 
-describe('buildPdfPrintPlan (legacy parity structure)', () => {
+describe('PDF print plan structure', () => {
     it('applies the shared semantic selection contract before rendering PDF HTML', () => {
         const turns: ChatTurn[] = [
             { user: 'first-source-question', assistant: 'first answer', index: 10 },
@@ -50,7 +56,7 @@ describe('buildPdfPrintPlan (legacy parity structure)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [1, 0, 1], meta, t);
+        const plan = renderPdf(turns, [1, 0, 1], meta);
 
         expect(plan).not.toBeNull();
         expect(plan!.html.match(/class="message-section"/g)).toHaveLength(2);
@@ -73,7 +79,7 @@ describe('buildPdfPrintPlan (legacy parity structure)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [0, 1], meta, t);
+        const plan = renderPdf(turns, [0, 1], meta);
         expect(plan).not.toBeNull();
         expect(plan!.containerId).toBe('aimd-pdf-export-container');
 
@@ -115,7 +121,7 @@ describe('buildPdfPrintPlan (legacy parity structure)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [0], meta, t);
+        const plan = renderPdf(turns, [0], meta);
         expect(plan).not.toBeNull();
         expect(plan!.html).toContain('class="katex-display"');
         expect(plan!.html).toContain('class="tag"');
@@ -138,7 +144,7 @@ describe('buildPdfPrintPlan (legacy parity structure)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [0], meta, t);
+        const plan = renderPdf(turns, [0], meta);
         expect(plan).not.toBeNull();
 
         const html = plan!.html;
@@ -164,7 +170,7 @@ describe('buildPdfPrintPlan (legacy parity structure)', () => {
             platform: 'ChatGPT',
         };
 
-        const plan = buildPdfPrintPlan(turns, [0], meta, t);
+        const plan = renderPdf(turns, [0], meta);
         expect(plan).not.toBeNull();
         const html = plan!.html;
 

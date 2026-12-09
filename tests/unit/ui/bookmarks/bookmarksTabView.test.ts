@@ -63,12 +63,18 @@ describe('BookmarksTabView library presentation', () => {
         expect(query.value).toBe(value);
         expect(shadow.activeElement).toBe(query);
     });
-    it('shows all bookmark controls inline beside the heading without a More menu', () => {
+    it('keeps common bookmark controls beside the heading and groups import and export', () => {
         const f = fixture();
         const heading = f.root.querySelector('.library-heading')!;
         const controls = heading.querySelector('.library-bookmark-toolbar-actions')!;
 
-        expect(f.root.querySelector('.library-toolbar-menu')).toBeNull();
+        const transfer = controls.querySelector<HTMLDetailsElement>('.library-toolbar-menu')!;
+        expect(transfer.open).toBe(false);
+        transfer.querySelector('summary')!.click();
+        expect(transfer.open).toBe(true);
+        expect(Array.from(transfer.querySelectorAll('[data-action]'), b => (b as HTMLElement).dataset.action)).toEqual(['import-bookmarks', 'export-all-bookmarks']);
+        transfer.querySelector('summary')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(transfer.open).toBe(false);
         expect(controls).toBeTruthy();
         for (const action of ['toggle-sort-time', 'toggle-sort-alpha', 'create-folder', 'import-bookmarks', 'export-all-bookmarks', 'manage-library']) {
             expect(controls.querySelector(`[data-action="${action}"]`), action).toBeTruthy();

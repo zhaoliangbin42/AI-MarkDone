@@ -1,8 +1,7 @@
 import type { ExportDocumentV1 } from './imageExportContracts';
 import {
-    buildMessageDocument,
     buildScopedMarkdownCss,
-    renderMarkdownForPngExport,
+    renderExportMessageSection,
     tokenCssAsScope,
 } from './saveMessagesDocument';
 
@@ -162,23 +161,7 @@ export function renderMessageCardProfile(
         throw new Error('Unsupported message export document profile.');
     }
     const widthCssPx = Math.max(1, Math.round(options.widthCssPx));
-    const sections = document.sections.map((section, index) => buildMessageDocument(
-        {
-            index: section.sourceIndex,
-            user: section.userText,
-            assistant: section.assistantMarkdown,
-            richBlocks: section.richBlocks,
-            richImages: section.richImages,
-        },
-        index + 1,
-        (key) => {
-            if (key === 'pdfMessagePrefix') return section.heading;
-            if (key === 'pdfUserLabel') return document.labels.user;
-            if (key === 'pdfAssistantLabel') return document.labels.assistant;
-            return key;
-        },
-        { renderMarkdown: renderMarkdownForPngExport },
-    ).html).join('\n');
+    const sections = document.sections.map(section => renderExportMessageSection(section, document.labels, 'png')).join('\n');
 
     return {
         rootClass: MESSAGE_CARD_PROFILE_ROOT_CLASS,

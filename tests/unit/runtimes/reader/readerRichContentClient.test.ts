@@ -19,4 +19,16 @@ describe('Detached Reader rich asset client', () => {
         await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
         expect(request.mock.calls.filter(([message]) => message.type === 'readerSession:releaseAssets')).toHaveLength(2);
     });
+
+    it('passes the validated PNG fallback through to the detached panel', async () => {
+        const png = { assetId: 'raster', blockId: 'block-1', mimeType: 'image/png', byteLength: 5, widthPx: 10, heightPx: 10, objectUrl: 'blob:chrome-extension://mock/raster' };
+        const svg = { ...png, assetId: 'vector', mimeType: 'image/svg+xml', objectUrl: 'blob:chrome-extension://mock/vector' };
+        request.mockImplementation(async message => message.type === 'readerSession:assets'
+            ? { ok: true, data: { version: 1, leaseId: message.payload.leaseId, refs: [{ ...svg, pngFallback: png }] } }
+            : { ok: true, data: {} });
+        const resolve = createDetachedReaderRichContentResolver('session-1');
+        const lease = await resolve({ id: 'item', userPrompt: '', content: '', richBlocks: [richSvgBlock()] }, new AbortController().signal);
+        expect(lease.assets).toEqual([{ blockId: 'block-1', url: svg.objectUrl, mimeType: svg.mimeType, pngFallbackUrl: png.objectUrl }]);
+        await lease.release();
+    });
 });

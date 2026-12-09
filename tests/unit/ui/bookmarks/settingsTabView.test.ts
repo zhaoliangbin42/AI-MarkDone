@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '@/core/settings/types';
 import { getBookmarksPanelCss } from '@/ui/content/bookmarks/ui/styles/bookmarksPanelCss';
 import { SettingsTabView } from '@/ui/content/bookmarks/ui/tabs/SettingsTabView';
 
@@ -56,7 +57,7 @@ const baseSettings = {
     },
     chatgptDirectory: {
         enabled: true,
-        mode: 'preview',
+        mode: 'grouped',
         promptLabelMode: 'head',
         hideOfficialNavigation: true,
         rightInsetPx: 0,
@@ -266,7 +267,7 @@ describe('SettingsTabView', () => {
         expect(root.querySelector('[data-role="settings-chatgpt-directory-retired-notice"]')).toBeNull();
         expect(root.querySelector('[data-role="settings-chatgpt-directory-hide-official-navigation"]')).toBeNull();
         expect(enabled.checked).toBe(true);
-        expect(mode.textContent).toContain('chatgptDirectoryModePreview');
+        expect(mode.textContent).toContain('chatgptDirectoryModeGrouped');
         expect(promptLabelMode.checked).toBe(false);
         expect(rightInset.value).toBe('0');
         expect(rightInset.type).toBe('range');
@@ -294,6 +295,39 @@ describe('SettingsTabView', () => {
         expect(onSetChatGptDirectorySettings).toHaveBeenCalledWith({ previewMaxChars: 1000 });
         expect(rightInset.value).toBe('40');
         expect(onSetChatGptDirectorySettings).not.toHaveBeenCalledWith(expect.objectContaining({ hideOfficialNavigation: expect.any(Boolean) }));
+    });
+
+    it('offers only Grouped and Expanded and displays the saved mode', () => {
+        const save = vi.fn();
+        const view = new SettingsTabView({
+            modal: { confirm: vi.fn() } as any,
+            actions: { setChatGptDirectorySettings: save },
+        });
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        const root = view.getElement();
+        const trigger = root.querySelector<HTMLButtonElement>('[data-role="settings-chatgpt-directory-mode"]')!;
+        const select = trigger.closest('.settings-select-shell')!;
+        expect(trigger.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectory');
+        view.setState({ settings, storageUsage: null });
+
+        trigger.click();
+        expect(Array.from(select.querySelectorAll<HTMLElement>('[data-action="settings-select-option"]'), option => option.dataset.value))
+            .toEqual(['grouped', 'expanded']);
+        trigger.click();
+
+        for (const [value, label] of [
+            ['expanded', 'chatgptDirectoryModeExpanded'],
+            ['grouped', 'chatgptDirectoryModeGrouped'],
+        ] as const) {
+            trigger.click();
+            select.querySelector<HTMLButtonElement>(`[data-action="settings-select-option"][data-value="${value}"]`)!.click();
+            expect(save).toHaveBeenLastCalledWith({ mode: value });
+            expect(trigger.textContent).toContain(label);
+        }
+
+        settings.chatgptDirectory.mode = 'expanded';
+        view.setState({ settings, storageUsage: null });
+        expect(trigger.textContent).toContain('chatgptDirectoryModeExpanded');
     });
 
     it('wires ChatGPT page width scale to the scoped behavior category', () => {
@@ -444,10 +478,7 @@ describe('SettingsTabView', () => {
         toggle.dispatchEvent(new Event('change', { bubbles: true }));
 
         expect(onSetChatGptBehaviorSettings).toHaveBeenCalledWith({
-            inputEnhancement: {
-                ...baseSettings.chatgptBehavior.inputEnhancement,
-                available: false,
-            },
+            inputEnhancement: { available: false },
         });
     });
 
@@ -1044,7 +1075,7 @@ describe('SettingsTabView', () => {
     it('locks settings scrolling to the vertical axis while keeping settings rows in a stable two-column layout', () => {
         const css = getBookmarksPanelCss();
 
-        expect(css).toContain('.settings-panel-scroll,');
+        expect(css).toContain('.settings-panel-scroll {');
         expect(css).toContain('overflow-x: hidden;');
         expect(css).toContain('overflow-y: auto;');
         expect(css).toContain('scrollbar-gutter: stable;');

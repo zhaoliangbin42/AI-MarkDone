@@ -1,34 +1,18 @@
-import { resolve } from 'node:path';
-import { build, type InlineConfig } from 'vite';
-import { isExtensionTarget } from './generate-manifest';
-import { extensionTargets, type ExtensionTarget } from '../config/extension/targets';
+import { cp, mkdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { build } from 'vite';
+import { createProductionBuildConfig } from '../config/extension/productionBuild';
 
-function sharedConfig(target: ExtensionTarget): InlineConfig {
-    return {
-        configFile: false,
-        publicDir: false,
-        esbuild: { charset: 'ascii' },
-        build: {
-            modulePreload: { polyfill: false },
-            outDir: extensionTargets[target].distDir,
-            emptyOutDir: false,
-            minify: 'esbuild',
-            sourcemap: false,
-            target: 'esnext',
-        },
-        resolve: {
-            alias: {
-                '@': resolve(process.cwd(), 'src'),
-                'vfile-location': resolve(process.cwd(), 'src/utils/markdown/vfile-location-shim.ts'),
-            },
-        },
-    };
-}
-
-async function buildRendererHost(target: ExtensionTarget): Promise<void> {
-    const config = sharedConfig(target);
+export async function buildRendererHost(outDir: string, referenceCjkFont?: string): Promise<void> {
+    const config = createProductionBuildConfig(outDir);
+    const forHarness = referenceCjkFont !== undefined;
     await build({
         ...config,
+        logLevel: forHarness ? 'silent' : 'info',
+        define: {
+            __AIMD_IMAGE_EXPORT_HARNESS__: JSON.stringify(forHarness),
+            __AIMD_IMAGE_EXPORT_REFERENCE_CJK_FONT__: JSON.stringify(referenceCjkFont ?? null),
+        },
         build: {
             ...config.build,
             rollupOptions: {
@@ -47,10 +31,12 @@ async function buildRendererHost(target: ExtensionTarget): Promise<void> {
     });
 }
 
-async function buildPngWorker(target: ExtensionTarget): Promise<void> {
-    const config = sharedConfig(target);
+export async function buildImageExportHarness(outDir: string, referenceCjkFont: string): Promise<void> {
+    await buildRendererHost(outDir, referenceCjkFont);
+    const config = createProductionBuildConfig(outDir);
     await build({
         ...config,
+        logLevel: 'silent',
         build: {
             ...config.build,
             rollupOptions: {
@@ -65,18 +51,11 @@ async function buildPngWorker(target: ExtensionTarget): Promise<void> {
             },
         },
     });
+    const katexDir = join(outDir, 'vendor', 'katex');
+    await mkdir(katexDir, { recursive: true });
+    await Promise.all([
+        cp('public/export-renderer.html', join(outDir, 'export-renderer.html')),
+        cp('node_modules/katex/dist/katex.min.css', join(katexDir, 'katex.min.css')),
+        cp('node_modules/katex/dist/fonts', join(katexDir, 'fonts'), { recursive: true }),
+    ]);
 }
-
-async function main(): Promise<void> {
-    const target = process.argv[2] ?? '';
-    if (!isExtensionTarget(target)) {
-        throw new Error('Usage: tsx scripts/build-export-renderer.ts <chrome|firefox>');
-    }
-    await buildRendererHost(target);
-    await buildPngWorker(target);
-}
-
-main().catch((error) => {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
-});

@@ -328,9 +328,34 @@ describe('Library through the production panel and bookmark controller', () => {
             catalog={...catalog,revision:1,folders:catalog.folders.map(f=>f.id==='research'?{...f,parentId:'archive'}:f)};
             return structuredClone(catalog);
         });
-        click('Confirm',root.querySelector('.mock-modal__footer')!);await settle();
+        click('Move',root.querySelector('.mock-modal__footer')!);await settle();
         expect(root.querySelector('[data-folder-id="research"]')?.getAttribute('aria-pressed')).toBe('true');
         expect(root.querySelector('[data-toggle-folder="archive"]')?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('disables destinations that would put a moved subtree past four levels', async () => {
+        catalog.folders = [
+            { id: 'source', name: 'Source', parentId: null },
+            { id: 'child', name: 'Child', parentId: 'source' },
+            { id: 'root', name: 'Destination', parentId: null },
+            { id: 'valid', name: 'Valid', parentId: 'root' },
+            { id: 'too-deep', name: 'Too deep', parentId: 'valid' },
+        ].map(folder => ({ ...folder, createdAt: 1, updatedAt: 1 }));
+        click('Highlights');
+        await settle();
+        click('Source');
+        click('Move folder', root.querySelector('.library-folder-actions')!);
+        await settle();
+
+        const valid = root.querySelector<HTMLButtonElement>('.library-folder-picker__option[data-folder-id="valid"]')!;
+        const tooDeep = root.querySelector<HTMLButtonElement>('.library-folder-picker__option[data-folder-id="too-deep"]')!;
+        expect(tooDeep.disabled).toBe(true);
+        expect(valid.disabled).toBe(false);
+        root.querySelector<HTMLButtonElement>('.library-folder-picker__option[data-folder-id="root"]')!.focus();
+        root.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        expect(root.activeElement).toBe(valid);
+        expect(root.querySelector('.library-folder-picker__option[data-folder-id="child"]')).toBeNull();
+        expect(markLibraryClient.mutate).not.toHaveBeenCalled();
     });
     it('renames a conversation with retry and shares its name and folder with annotations', async () => {
         annotations=[{document:highlights[0].document,annotation:{...highlights[0].highlight,id:'annotation',comment:'A note',lastKnownAnchorState:'anchored'}}];
@@ -348,7 +373,7 @@ describe('Library through the production panel and bookmark controller', () => {
         click('Annotations');await settle();expect(root.querySelector('.library-conversation-toggle')?.textContent).toContain('Research notes');
         click('Move conversations',root.querySelector('.library-conversation-group')!);await settle();
         root.querySelector<HTMLButtonElement>('.library-folder-picker__option[data-folder-id="research"]')!.click();
-        click('Confirm',root.querySelector('.mock-modal__footer')!);await settle();
+        click('Move',root.querySelector('.mock-modal__footer')!);await settle();
         expect(catalog.conversations[0].folderId).toBe('research');expect(highlights).toEqual(original);
         click('Highlights');await settle();click('Research');expect(root.querySelectorAll('.library-mark-record')).toHaveLength(20);
         click('Unfiled');expect(root.querySelectorAll('.library-mark-record')).toHaveLength(0);

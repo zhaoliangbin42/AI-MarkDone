@@ -7,8 +7,6 @@ export type PromptTriggerToken = {
     query: string;
 };
 
-export type SlashPromptToken = PromptTriggerToken;
-
 const CURSOR_MARKER = '{{cursor}}';
 
 function isWhitespace(value: string): boolean {
@@ -40,10 +38,6 @@ export function findPromptTriggerToken(text: string, cursorIndex: number): Promp
     };
 }
 
-export function findSlashPromptToken(text: string, cursorIndex: number): SlashPromptToken | null {
-    return findPromptTriggerToken(text, cursorIndex);
-}
-
 export function applyPromptToTriggerToken(
     text: string,
     token: PromptTriggerToken,
@@ -58,12 +52,4 @@ export function applyPromptToTriggerToken(
         ? start + markerIndex
         : start + replacement.length;
     return { text: nextText, cursorIndex };
-}
-
-export function applyPromptToSlashToken(
-    text: string,
-    token: SlashPromptToken,
-    promptContent: string,
-): { text: string; cursorIndex: number } {
-    return applyPromptToTriggerToken(text, token, promptContent);
 }

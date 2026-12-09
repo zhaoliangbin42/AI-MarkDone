@@ -75,4 +75,17 @@ describe('formulaAssetRenderer', () => {
         await expect(renderFormulaSvgAsset({ source: '   ', displayMode: false })).rejects.toThrow('Formula source is empty.');
         expect(renderExportHostJob).not.toHaveBeenCalled();
     });
+
+    it.each([null, '<math/>'])('classifies an unusable preview artifact (%s) as a renderer result error', async (payload) => {
+        vi.mocked(renderExportHostJob).mockResolvedValueOnce({
+            artifacts: payload === null ? [] : [{
+                metadata: { mimeType: 'image/svg+xml', partNumber: 1, partCount: 1 },
+                chunks: [new TextEncoder().encode(payload).buffer as ArrayBuffer],
+            }],
+        });
+
+        await expect(renderFormulaSvgAsset({ source: 'x+1', displayMode: false })).rejects.toMatchObject({
+            code: 'PROTOCOL_ERROR',
+        });
+    });
 });

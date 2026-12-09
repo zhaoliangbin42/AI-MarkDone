@@ -1,6 +1,33 @@
 # ChatGPT Performance Gates
 
-This document records the 2026 ChatGPT content-runtime performance program and its dated phase results. The bundle-size thresholds below are historical; current builds do not enforce a size limit. Use `CURRENT_TEST_GATES.md` for active verification requirements.
+This document records the 2026 ChatGPT content-runtime performance program and its dated phase results. The packaged measurements below are separate from the older phase thresholds. Use `CURRENT_TEST_GATES.md` for active verification requirements.
+
+## Packaged JavaScript budget (2026-12-08)
+
+`npm run verify:bundle-size` applies the existing raw and gzip limits to the actual Chrome and Firefox packages. The content startup cap remains 1,300,000 / 350,000 bytes, including the classic bootstrap and the static closure of `content-runtime.js`. The background startup cap remains 150,000 / 40,000 bytes. The remaining content modules and private deferred background script share the existing 1,720,000 / 465,000-byte allowance. Entry-file and export renderer checks remain in force.
+
+Common content modules are emitted once and charged once. The verifier reports complete content and background totals and rejects executable files that fall outside the package inventory. Heavy feature modules remain outside the static startup closure. Compare physical package or ZIP bytes as well as the graph budgets when evaluating a build-layout change.
+
+The 2026-12-08 packages pass in both a working install and a clean lockfile-resolved install. In the working install, the content startup graph measures 1,220.26 / 332.65 kB, the background startup 134.05 / 37.46 kB, and the joint deferred graph 1,656.74 / 462.36 kB (raw / gzip). The complete content and background union measures 3,011.05 / 832.48 kB. On the same toolchain, a ZIP of the Chrome package shrank from 5,823,187 to 5,687,191 bytes and Firefox from 5,823,030 to 5,687,112 bytes.
+
+## Current harness clarification (2026-11-12)
+
+The default fixture remains byte-identical for before/after comparisons. It
+proves DOM-local toolbar/selection behavior but has no stable outer host slots,
+so it does not establish a published Repository pool or visible reply outline.
+Historical descriptions below of a synthetic GET seed or saveData suppression
+do not describe the current executable script: neither is used now.
+
+Use `npm run perf:chatgpt -- --obtained=1 --runs=3` for the additional obtained
+pool and outline scenario. It supplies stable slots and multiple headings, waits
+for real admission of all expected turns and a visible outline, then exercises
+wheel scrolling and four settled geometry stages. Both scenarios can target a
+saved build with `--extension=/absolute/path/dist-chrome`. Match the fixture mode,
+build, settings, browser and machine before comparing metrics; report cumulative
+long tasks separately from individual maxima and from scroll-frame intervals.
+The extension-off control does not turn settled geometry into an input-to-paint
+or compositor-lag measurement. No production admission guard is relaxed for a
+benchmark, and installed Chrome/Firefox validation remains separate.
 
 ## Current architecture reference
 

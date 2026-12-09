@@ -1,3 +1,4 @@
+import { applyInputEnhancementPatch } from '../../../core/settings/inputEnhancement';
 import { version as buildVersion } from '../../../../package.json';
 import { showToast } from '../../../utils/toast';
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../core/settings/types';
@@ -394,7 +395,8 @@ export class BookmarksPanel {
         apply: (current: AppSettings) => AppSettings,
     ): Promise<boolean> {
         if (this.settingsDataState.kind !== 'ready') return false;
-        const result = await settingsClientRpc.setCategory(category, value);
+        const saveBehavior = category === 'chatgptBehavior' && this.options.saveChatGPTBehavior;
+        const result = await (saveBehavior ? saveBehavior(value) : settingsClientRpc.setCategory(category, value));
         if (!result.ok) {
             this.settingsDataState = { kind: 'error', failure: this.resolveClientFailure(result) };
             this.syncSettingsViewState();
@@ -484,6 +486,7 @@ export class BookmarksPanel {
                 chatgptBehavior: {
                     ...current.chatgptBehavior,
                     ...patch,
+                    inputEnhancement: applyInputEnhancementPatch(current.chatgptBehavior.inputEnhancement, patch.inputEnhancement ?? {}),
                 },
             })),
             setAppearanceSettings: async (patch) => await this.persistSettingsCategory('appearance', patch, (current) => ({
@@ -583,10 +586,6 @@ export class BookmarksPanel {
         });
         this.syncTabViews();
         this.restoreScrollTop();
-
-        for (const checkbox of panel.querySelectorAll<HTMLInputElement>('.tree-check[data-indeterminate="1"]')) {
-            checkbox.indeterminate = true;
-        }
 
         panel.addEventListener('click', (event) => void this.handleClick(event));
         panel.addEventListener('input', (event) => void this.handleInput(event));

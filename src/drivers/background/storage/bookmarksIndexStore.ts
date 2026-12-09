@@ -1,10 +1,11 @@
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS } from '../../../contracts/storage';
+import { compareBookmarkText } from '../../../core/bookmarks/collation';
 import { logger } from '../../../core/logger';
 import { localStoragePort } from './localStoragePort';
 
 function normalizeIndex(index: string[]): string[] {
     const unique = Array.from(new Set(index.filter((k) => typeof k === 'string' && k.startsWith(LEGACY_STORAGE_KEYS.bookmarkKeyPrefix))));
-    unique.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    unique.sort(compareBookmarkText);
     return unique;
 }
 

@@ -131,6 +131,7 @@ export class OverlaySession {
 
     syncKeyboardScope(params: {
         root: HTMLElement;
+        keydownTarget?: EventTarget;
         onEscape: () => void;
         trapTabWithin?: HTMLElement;
         stopPropagationAll?: boolean;
@@ -139,6 +140,7 @@ export class OverlaySession {
     }): void {
         this.surfaceSession.syncEscapeScope({
             root: params.root,
+            keydownTarget: params.keydownTarget,
             onEscape: params.onEscape,
             trapTabWithin: params.trapTabWithin,
             stopPropagationAll: params.stopPropagationAll,

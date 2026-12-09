@@ -20,12 +20,6 @@ export type ReaderWorkflowOptions = {
     annotationDocument?: ReaderAnnotationDocument;
 };
 
-export type ReaderWorkflowSnapshot = {
-    items: readonly ReaderItem[];
-    index: number;
-    options: ReaderWorkflowOptions;
-};
-
 function resolveProfileOptions(profile: ReaderPanelProfile | undefined): ReaderWorkflowOptions {
     if (profile === 'bookmark-preview') {
         return {
@@ -81,8 +75,8 @@ export class ReaderWorkflow {
         };
     }
 
-    append(item: ReaderItem): void {
-        this.itemList = [...this.itemList, item];
+    append(items: readonly ReaderItem[]): void {
+        this.itemList = [...this.itemList, ...items];
     }
 
     replaceItems(items: ReaderItem[], options?: ReaderPanelReplaceItemsOptions): void {
@@ -109,14 +103,6 @@ export class ReaderWorkflow {
 
     getItemsSnapshot(): ReaderItem[] {
         return [...this.itemList];
-    }
-
-    snapshot(): ReaderWorkflowSnapshot {
-        return {
-            items: this.itemList,
-            index: this.currentIndex,
-            options: this.workflowOptions,
-        };
     }
 
     private clampIndex(index: number): number {

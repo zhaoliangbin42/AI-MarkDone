@@ -70,9 +70,6 @@
   box-shadow: var(--aimd-workspace-inset);
 }
 
-.panel-window--folder-select .library-folder-picker__summary {
-  margin-bottom: var(--aimd-space-1);
-}
 
 .panel-window--folder-select .picker-row {
   border-radius: var(--aimd-radius-lg);
@@ -357,12 +354,6 @@
   box-shadow: none;
 }
 
-.flat-workflow .library-folder-picker__summary > span {
-  padding: var(--aimd-space-2) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
 
 .mock-modal-overlay {
   background: color-mix(in srgb, var(--aimd-overlay-bg) 48%, transparent);
@@ -405,3 +396,12 @@
     padding: var(--aimd-space-4);
   }
 }
+
+.folder-context {
+  color: var(--aimd-text-secondary);
+  font-size: var(--aimd-font-size-xs);
+  overflow-wrap: anywhere;
+}
+.bookmark-save-folder-picker[open] .bookmark-save-folder-summary__path[data-in-tree="true"] { display: none; }
+.bookmark-save-folder-picker[open] .bookmark-save-folder-summary__action > span:first-child { display: none; }
+:host .panel-window--folder-select .picker-tree { background: transparent; border: 0; box-shadow: none; padding: 0; }

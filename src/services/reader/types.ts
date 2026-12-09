@@ -40,7 +40,7 @@ export type ReaderItem = {
 };
 
 export type ReaderRichContentLease = Readonly<{
-    assets: readonly RichContentImageV1[];
+    assets: readonly (RichContentImageV1 & Readonly<{ pngFallbackUrl?: string }>)[];
     release: () => void | Promise<void>;
 }>;
 export type ReaderRichContentResolver = (item: ReaderItem, signal: AbortSignal) => Promise<ReaderRichContentLease>;

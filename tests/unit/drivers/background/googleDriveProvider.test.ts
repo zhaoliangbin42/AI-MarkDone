@@ -367,6 +367,38 @@ describe('Google Drive cloud backup provider', () => {
         });
     });
 
+    it('uses the Promise-only Firefox identity and token storage without callback arguments', async () => {
+        stubNavigator('Mozilla/5.0 Firefox/128.0');
+        const stored: Record<string, unknown> = {};
+        const requireOneArgument = (args: unknown[]) => { if (args.length !== 1) throw new TypeError('Expected exactly one argument'); };
+        const identity = {
+            getRedirectURL: () => 'https://aimd.chromiumapp.org/',
+            launchWebAuthFlow: vi.fn(async (...args: unknown[]) => {
+                requireOneArgument(args);
+                return 'https://aimd.chromiumapp.org/#access_token=firefox-token&expires_in=3600';
+            }),
+        };
+        const local = {
+            get: vi.fn(async (...args: unknown[]) => { requireOneArgument(args); return stored; }),
+            set: vi.fn(async (...args: unknown[]) => { requireOneArgument(args); Object.assign(stored, args[0]); }),
+        };
+        vi.stubGlobal('browser', {
+            runtime: { getManifest: () => ({ permissions: ['identity', 'https://www.googleapis.com/*'] }) },
+            identity,
+            storage: { local },
+        });
+        vi.stubGlobal('fetch', vi.fn(async () => driveJson({ user: { emailAddress: 'firefox@example.com' } })));
+        const provider = createGoogleDriveProvider({ webAuthClientId: '1234567890-webext.apps.googleusercontent.com' });
+
+        await expect(provider.connect()).resolves.toMatchObject({ accountEmail: 'firefox@example.com', authStrategy: 'webExtensionAccessToken' });
+        expect(identity.launchWebAuthFlow).toHaveBeenCalledTimes(1);
+        expect(local.set).toHaveBeenCalledTimes(1);
+        expect(Object.values(stored)).toContain('firefox-token');
+        clearGoogleDriveProviderAuthCache();
+        await expect(provider.connect()).resolves.toMatchObject({ accountEmail: 'firefox@example.com' });
+        expect(identity.launchWebAuthFlow).toHaveBeenCalledTimes(1);
+    });
+
     it('uses interactive launchWebAuthFlow for user-triggered Drive operations when browser identity is unavailable', async () => {
         const launchWebAuthFlow = vi.fn((_details, callback) => {
             callback('https://ai-markdone.chromiumapp.org/#access_token=web-token&expires_in=3600&token_type=Bearer');

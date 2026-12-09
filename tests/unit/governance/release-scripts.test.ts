@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { extensionTargets } from '../../../config/extension/targets';
 
 type PackageJson = {
     scripts?: Record<string, string>;
@@ -22,8 +23,10 @@ describe('release scripts', () => {
         expect(scripts['release:verify']).toContain('npm run test:acceptance');
         expect(scripts['release:verify']).toContain('npm run build');
         expect(scripts['release:verify']).not.toContain('npm run test:core');
-        expect(scripts.build).toContain('npm run build:chrome');
-        expect(scripts.build).toContain('npm run build:firefox');
+        const targets = Object.keys(extensionTargets);
+        const buildScript = 'npm run type-check && tsx scripts/build-extension-target.ts';
+        expect(scripts.build).toBe(`${buildScript} ${targets.join(' ')}`);
+        for (const target of targets) expect(scripts[`build:${target}`]).toBe(`${buildScript} ${target}`);
         expect(scripts['release:verify']).not.toContain('safari');
     });
 

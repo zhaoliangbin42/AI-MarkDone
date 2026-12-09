@@ -129,6 +129,25 @@ it('keeps controls read-only across group switches when Settings has no confirme
 
 it('keeps Directory switches and removes the retired composer group',()=>{const f=fixture();f.group('Directory');expect(f.shadow.querySelector('[data-role="buttons-preview"]')).toBeNull();expect(f.shadow.querySelector('[role="switch"]')).toBeTruthy();expect(f.shadow.querySelector('[data-group="Composer"]')).toBeNull();});
 
+it('keeps Refresh visibility with Directory buttons while hiding the old drawer pin', async () => {
+    const f = fixture();
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.chatgptBehavior.pinnedPageControls = ['chatgpt-refresh-message-navigation'];
+    f.view.setState(settings);
+    const path = 'chatgptBehavior.showRefreshNavigationControl';
+    expect(f.pin('chatgpt-refresh-message-navigation')).toBeNull();
+    expect(f.toggle(path)).toBeNull();
+    expect(f.shadow.querySelector('.preview [data-action="chatgpt-refresh-message-navigation"]')).toBeNull();
+
+    f.group('Directory');
+    expect(f.toggle(path).getAttribute('aria-checked')).toBe('true');
+    expect(f.toggle('chatgptBehavior.showMessageStepper').getAttribute('aria-checked')).toBe('true');
+    f.toggle(path).click();
+    await vi.waitFor(() => expect(f.toggle(path).getAttribute('aria-checked')).toBe('false'));
+    expect(f.toggle('chatgptBehavior.showMessageStepper').getAttribute('aria-checked')).toBe('true');
+    expect(f.save).toHaveBeenCalledWith('chatgptBehavior', { showRefreshNavigationControl: false });
+});
+
 it('uses the complete production formula window for the typing sample',async()=>{
  const asset={source:'E=mc^2',displayMode:false,fontSizePx:36,width:90,height:30,viewBox:'0 0 90 30',svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><path d="M0 0"/></svg>'};
  const view=new ButtonsSettingsView(async()=>true,async()=>asset);views.push(view);document.body.append(view.root);const shadow=view.root.shadowRoot!;shadow.querySelector<HTMLButtonElement>('[data-group="Formula"]')!.click();(shadow.querySelectorAll<HTMLButtonElement>('.contexts button')[1]).click();await vi.waitFor(()=>expect(shadow.querySelector('.formula-assistant .formula-preview svg')).toBeTruthy());expect(shadow.querySelector('.formula-preview-header')).toBeTruthy();expect(shadow.querySelectorAll('.formula-assistant .formula-export-actions button')).toHaveLength(2);expect(shadow.querySelector('.math-hover')).toBeNull();

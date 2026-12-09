@@ -1,3 +1,4 @@
+import { getPreviewCreditCss, previewCreditHtml } from './previewCredit';
 import type { FormulaAssetActionSettings } from '../../../core/settings/formula';
 import type { LatexSnippetItem } from '../../../core/math/latexSnippets';
 import type { FormulaSvgAsset } from '../../../core/math/formulaAssetTypes';
@@ -30,7 +31,11 @@ import { getFlatWorkflowCss } from './styles/flatWorkflowCss';
 
 export type FormulaPreviewState =
     | { status: 'loading' }
-    | { status: 'error' }
+    | {
+        status: 'error';
+        reason?: 'renderer-unavailable' | 'invalid-result' | 'too-long';
+        onRetry?: () => void;
+    }
     | { status: 'ready'; asset: FormulaSvgAsset };
 
 export type FormulaComposerAssistantView = {
@@ -101,6 +106,11 @@ ${getFormulaAssetActionRowCss()}
 .formula-preview-status[data-state="error"] {
   color: var(--aimd-color-danger);
 }
+.formula-preview-retry {
+  margin-top: var(--aimd-space-2);
+  padding-inline: var(--aimd-space-2);
+  font-size: var(--aimd-font-size-xs);
+}
 .formula-suggestions {
   display: flex;
   flex-direction: column;
@@ -113,12 +123,19 @@ ${getFormulaAssetActionRowCss()}
 .formula-assistant[data-has-preview="1"] .formula-suggestions {
   border-top: 1px solid var(--aimd-workspace-border);
 }
+${getPreviewCreditCss('.formula-assistant')}
+.formula-suggestions .aimd-preview-credit-slot { margin-inline: var(--aimd-space-3); }
 ${COMPOSER_SUGGESTION_LIST_CSS}
 @media (prefers-reduced-motion: reduce) {
   .formula-assistant { transition: none; }
 }
 ${getSurfaceMaterialCss()}
 ${getFlatWorkflowCss()}
+.formula-assistant .formula-preview { border:0; box-shadow:none; background:transparent; }
+.formula-export-actions .annotation-action-button:not(:hover):not(:focus-visible) {
+    border-color:transparent; background:transparent; box-shadow:none;
+}
+.formula-export-actions [data-action^="copy_formula_"] + [data-action^="save_formula_"] { margin-inline-start:var(--aimd-space-2); }
 `;
 
 const RESPONSIVE_PROFILE: ResponsiveProfile = {
@@ -268,7 +285,10 @@ export class FormulaComposerAssistantPopover {
         if(!this.view)return;this.view={...this.view,suggestions,selectedIndex};
         this.root.querySelector('.formula-suggestions')?.remove();
         if(!suggestions.length)return;
-        const root=document.createElement('div');root.className='formula-suggestions';renderComposerSuggestionList({root,items:suggestions.map(item=>({title:item.label,content:item.detail,trailing:item.category})),selectedIndex,role:'formula-suggestion',rowClassName:'aimd-material-choice',onHover:index=>this.params.onHover?.(index),onSelect:this.params.onSelect});this.root.append(root);this.surfaceSession.position();
+        const root=document.createElement('div');root.className='formula-suggestions';renderComposerSuggestionList({root,items:suggestions.map(item=>({title:item.label,content:item.detail,trailing:item.category})),selectedIndex,role:'formula-suggestion',rowClassName:'aimd-material-choice',onHover:index=>this.params.onHover?.(index),onSelect:this.params.onSelect});
+        root.insertAdjacentHTML('beforeend', previewCreditHtml);
+        this.root.append(root);
+        this.surfaceSession.position();
     }
     isOpen(): boolean {
         return this.openState;
@@ -378,6 +398,16 @@ export type FormulaAssistantViewActions = {
     onExport?:(action:FormulaAssetAction,asset:FormulaSvgAsset)=>Promise<void>;
     assetActions?:FormulaAssetActionSettings;exportPending?:boolean;
 };
+
+function getFormulaPreviewErrorMessage(reason: Extract<FormulaPreviewState, { status: 'error' }>['reason']): string {
+    switch (reason) {
+        case 'renderer-unavailable': return t('chatgptFormulaPreviewRendererUnavailable');
+        case 'invalid-result': return t('chatgptFormulaPreviewInvalidResult');
+        case 'too-long': return t('chatgptFormulaPreviewTooLong');
+        default: return t('chatgptFormulaPreviewError');
+    }
+}
+
 /** Same view for the live caret popover and isolated Settings sample. */
 export function renderFormulaAssistantView(root:HTMLElement,view:FormulaComposerAssistantView,params:FormulaAssistantViewActions):void {
         root.replaceChildren();
@@ -410,10 +440,21 @@ export function renderFormulaAssistantView(root:HTMLElement,view:FormulaComposer
                 status.dataset.state = view.preview.status;
                 status.setAttribute('role', 'status');
                 status.setAttribute('aria-live', 'polite');
-                status.textContent = view.preview.status === 'loading'
+                const { preview: state } = view;
+                status.textContent = state.status === 'loading'
                     ? t('chatgptFormulaPreviewLoading')
-                    : t('chatgptFormulaPreviewError');
+                    : getFormulaPreviewErrorMessage(state.reason);
                 preview.appendChild(status);
+                if (state.status === 'error' && state.onRetry) {
+                    const retry = document.createElement('button');
+                    retry.type = 'button';
+                    retry.className = 'formula-preview-retry aimd-material-button';
+                    retry.dataset.action = 'retry-formula-preview';
+                    retry.textContent = t('retryAction');
+                    retry.addEventListener('pointerdown', event => event.preventDefault());
+                    retry.addEventListener('click', state.onRetry);
+                    preview.appendChild(retry);
+                }
             }
             root.append(header, preview);
             if (view.preview.status === 'ready' && params.onExport) {
@@ -441,6 +482,7 @@ export function renderFormulaAssistantView(root:HTMLElement,view:FormulaComposer
                 onHover: (index) => params.onHover?.(index),
                 onSelect: params.onSelect,
             });
+            suggestions.insertAdjacentHTML('beforeend', previewCreditHtml);
             root.appendChild(suggestions);
         }
 }

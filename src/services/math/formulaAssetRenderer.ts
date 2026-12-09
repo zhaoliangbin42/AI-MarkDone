@@ -101,7 +101,7 @@ export async function renderFormulaAsset(options: FormulaAssetRenderOptions): Pr
     }, renderOptions);
     const artifact = result.artifacts[0];
     if (!artifact || result.artifacts.length !== 1) {
-        throw new Error('Formula renderer returned an invalid artifact set.');
+        throw new ExportRenderHostError('PROTOCOL_ERROR', 'Formula renderer returned an invalid artifact set.');
     }
     return {
         blob: new Blob(artifact.chunks, { type: artifact.metadata.mimeType }),
@@ -121,7 +121,7 @@ export async function renderFormulaSvgAsset(options: FormulaRenderOptions): Prom
     const svg = await readBlobText(rendered.blob);
     const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
     if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'svg') {
-        throw new Error('Formula renderer returned invalid SVG.');
+        throw new ExportRenderHostError('PROTOCOL_ERROR', 'Formula renderer returned invalid SVG.');
     }
     const width = rendered.metadata.widthPx ?? 1;
     const height = rendered.metadata.heightPx ?? 1;

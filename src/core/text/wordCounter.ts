@@ -63,19 +63,6 @@ export class WordCounter {
         }
         return `${result.words} Words / ${result.chars} Chars`;
     }
-
-    countHTML(html: string): WordCountResult {
-        const text = (html || '')
-            .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-            .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/&nbsp;/g, ' ')
-            .replace(/&lt;/g, '<')
-            .replace(/&gt;/g, '>')
-            .replace(/&amp;/g, '&');
-
-        return this.count(text);
-    }
 }
 import { protectMarkdownCode } from '../content/markdownCodeProtection';
 

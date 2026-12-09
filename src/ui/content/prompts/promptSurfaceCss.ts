@@ -1,3 +1,4 @@
+import { getPreviewCreditCss } from '../components/previewCredit';
 import { COMPOSER_SUGGESTION_LIST_CSS } from '../components/ComposerSuggestionList';
 import { getFlatWorkflowCss } from '../components/styles/flatWorkflowCss';
 import { getSurfaceMaterialCss } from '../components/styles/surfaceMaterialCss';
@@ -30,11 +31,19 @@ ${COMPOSER_SUGGESTION_LIST_CSS}
   overscroll-behavior: contain;
   padding: var(--aimd-space-2);
 }
-.prompt-autocomplete-hint {
-  margin: 0;
+${getPreviewCreditCss('.prompt-popover')}
+.prompt-autocomplete-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   padding: var(--aimd-space-3) var(--aimd-space-4);
   border-top: 1px solid var(--aimd-workspace-border);
-  color: var(--aimd-text-tertiary);
+}
+.prompt-autocomplete-footer .aimd-preview-credit-slot { flex: 1 1 0; }
+.prompt-autocomplete-hint {
+  min-width: 0;
+  margin: 0;
+  color: var(--aimd-text-secondary);
   font-size: var(--aimd-font-size-xs);
   line-height: var(--aimd-leading-normal);
   overflow-wrap: anywhere;

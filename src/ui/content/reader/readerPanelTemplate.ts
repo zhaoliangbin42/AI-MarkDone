@@ -1,3 +1,4 @@
+import { getOutlineRailItemsCss, renderOutlineRailItems } from '../components/outlineRail';
 import readerStyleCss from './readerStyle.css?inline';
 import readerBaseCss from './readerPanelBase.css?inline';
 import readerLayoutCss from './readerPanelLayout.css?inline';
@@ -20,13 +21,10 @@ import { getPanelChromeCss } from '../components/styles/panelChromeCss';
 import { getSurfaceMaterialCss } from '../components/styles/surfaceMaterialCss';
 import { getHighlightSwatchesCss } from '../components/HighlightSwatches';
 import { getMarkdownThemeCss, getReaderStyleVariantsCss } from '../../../services/renderer/markdownTheme';
-import type { ReaderItem } from '../../../services/reader/types';
 import type { ReaderUserPromptDisplay } from '../../../services/reader/userPromptDisplay';
 import type { ReaderOutlineItem } from '../../../services/renderer/renderMarkdown';
 
 type ReaderTemplateState = {
-    items: readonly ReaderItem[];
-    index: number;
     fullscreen: boolean;
     panelSizeRatio: { widthRatio: number; heightRatio: number };
     contentMaxWidthPx: number;
@@ -85,16 +83,11 @@ function renderOutlineMarkup(params: {
     if (outlineItems.length < 2) return '';
 
     const label = getLabel('readerOutlineLabel', 'Heading outline');
-    const items = outlineItems.map((item) => {
-        const level = Math.max(1, Math.min(6, Math.round(item.level)));
-        const itemLabel = getLabel('readerOutlineGoToHeading', `Go to heading ${item.text}`, item.text);
-        return `
-          <button class="reader-outline-rail__item" type="button" data-action="reader-outline-jump" data-outline-id="${escapeHtml(item.id)}" data-level="${level}" data-active="${item.id === activeOutlineId ? '1' : '0'}" aria-label="${escapeHtml(itemLabel)}" title="${escapeHtml(item.text)}">
-            <span class="reader-outline-rail__index" aria-hidden="true">H${level}</span>
-            <span class="reader-outline-rail__label">${escapeHtml(item.text)}</span>
-          </button>
-        `;
-    }).join('');
+    const items = renderOutlineRailItems(outlineItems.map(item => ({
+        text:item.text, level:Math.max(1, Math.min(6, Math.round(item.level))), active:item.id === activeOutlineId,
+        action:'reader-outline-jump', id:item.id,
+        label:getLabel('readerOutlineGoToHeading', `Go to heading ${item.text}`, item.text),
+    })));
 
     return `
       <nav class="reader-outline-rail" aria-label="${escapeHtml(label)}">
@@ -154,7 +147,6 @@ export function getReaderPanelHtml(params: {
     getLabel: (key: string, fallback: string, substitutions?: string | string[]) => string;
 }): string {
     const { state, canOpenConversation, getLabel } = params;
-    const total = state.items.length;
     const hasOutline = state.showOutlineRail && state.outlineItems.length >= 2;
     const title = getLabel('btnReader', 'Reader panel');
     const openConversationLabel = getLabel('openConversationLabel', 'Open conversation');
@@ -168,14 +160,13 @@ export function getReaderPanelHtml(params: {
     const closeLabel = getLabel('btnClose', 'Close panel');
     const previousLabel = getLabel('previousMessage', 'Previous message');
     const nextLabel = getLabel('nextMessage', 'Next message');
-    const pagerHint = '';
 
     return `
 <div class="panel-window panel-window--reader" data-fullscreen="${state.fullscreen ? '1' : '0'}" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" style="--_reader-panel-width-ratio: ${Math.max(0.01, state.panelSizeRatio.widthRatio)}; --_reader-panel-height-ratio: ${Math.max(0.01, state.panelSizeRatio.heightRatio)}; --aimd-reader-markdown-body-size: ${Math.max(1, Math.round(state.bodyFontSizePx))}px;">
   <div class="panel-header">
     <div class="panel-header__meta panel-header__meta--reader">
       <h2>${escapeHtml(title)}</h2>
-      <div class="reader-header-page">${total > 0 ? `${state.index + 1}/${total}` : '0/0'}</div>
+      <div class="reader-header-page"></div>
     </div>
     <div class="panel-header__actions">
       <div class="panel-header__actions-group" data-role="header-custom-actions"></div>
@@ -225,15 +216,14 @@ export function getReaderPanelHtml(params: {
       <div class="reader-footer__actions" data-role="footer-left-actions"></div>
     </div>
     <div class="reader-footer__center">
-      <button class="nav-btn nav-btn--reader" data-action="reader-prev" aria-label="${escapeHtml(previousLabel)}" title="${escapeHtml(previousLabel)}" ${state.index <= 0 ? 'disabled' : ''}>${iconMarkup(chevronRightIcon)}</button>
+      <button class="nav-btn nav-btn--reader" data-action="reader-prev" aria-label="${escapeHtml(previousLabel)}" title="${escapeHtml(previousLabel)}">${iconMarkup(chevronRightIcon)}</button>
       <div class="reader-dots" aria-label="${escapeHtml(getLabel('paginationLabel', 'Pagination'))}"></div>
-      <button class="nav-btn nav-btn--next nav-btn--reader" data-action="reader-next" aria-label="${escapeHtml(nextLabel)}" title="${escapeHtml(nextLabel)}" ${state.index >= total - 1 ? 'disabled' : ''}>${iconMarkup(chevronRightIcon)}</button>
+      <button class="nav-btn nav-btn--next nav-btn--reader" data-action="reader-next" aria-label="${escapeHtml(nextLabel)}" title="${escapeHtml(nextLabel)}">${iconMarkup(chevronRightIcon)}</button>
     </div>
     <div class="reader-footer__meta">
-      <div class="hint">${escapeHtml(pagerHint)}</div>
-      <label class="reader-page-jump"><input data-role="reader-page-input" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="${escapeHtml(getLabel('readerPageJump', 'Page number · Enter to go'))}" value="${total > 0 ? state.index + 1 : 0}" ${total ? '' : 'disabled'} /><span>/ ${total}</span></label>
-      <div class="status-line" data-field="status">${escapeHtml(state.statusText)}</div>
+      <label class="reader-page-jump"><input data-role="reader-page-input" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="${escapeHtml(getLabel('readerPageJump', 'Page number · Enter to go'))}" /><span></span></label>
     </div>
+    <div class="status-line" data-field="status" role="status" aria-live="polite">${escapeHtml(state.statusText)}</div>
   </div>
   <div class="reader-panel-resize" data-action="reader-panel-resize" aria-hidden="true"></div>
 </div>
@@ -243,7 +233,7 @@ export function getReaderPanelHtml(params: {
 export function getReaderPanelCss(): string {
     // --aimd-font-family-sans and the scoped layout remain in the CSS sources.
     return getHighlightSwatchesCss() + readerBaseCss + getPanelChromeCss() + readerLayoutCss
-        + getMarkdownThemeCss('.reader-markdown') + getMarkdownThemeCss('.reader-sticky-block__content') + readerContentCss + getSurfaceMaterialCss() + getReaderStyleVariantsCss('.panel-window--reader') + readerStyleCss;
+        + getMarkdownThemeCss('.reader-markdown') + getMarkdownThemeCss('.reader-sticky-block__content') + readerContentCss + getSurfaceMaterialCss() + getReaderStyleVariantsCss('.panel-window--reader') + readerStyleCss + getOutlineRailItemsCss('.reader-outline-rail');
 }
 
 export function ensureShadowStylesheetLink(shadow: ShadowRoot, href: string, styleId: string): HTMLLinkElement {

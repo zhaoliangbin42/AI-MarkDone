@@ -1,3 +1,4 @@
+import { applyInputEnhancementPatch } from '../../core/settings/inputEnhancement';
 import { normalizeReaderReadingStyle } from '../../core/settings/readerStyle';
 import { DEFAULT_SETTINGS, isSettingsCategory, type AppSettings, type SettingsCategory } from '../../core/settings/types';
 import { normalizeExportSettings } from '../../core/settings/export';
@@ -173,12 +174,14 @@ export function planSetCategory(current: AppSettings, category: SettingsCategory
         }
         case 'chatgptBehavior': {
             const patch = isRecord(value) ? value : {};
+            const inputPatch = isRecord(patch.inputEnhancement) ? patch.inputEnhancement : {};
             const next: AppSettings = {
                 ...cur,
                 shortcuts: applyLegacyShortcutPreferences(cur.shortcuts, patch, cur.chatgptBehavior),
                 chatgptBehavior: normalizeChatGPTBehaviorSettings({
                     ...cur.chatgptBehavior,
                     ...patch,
+                    inputEnhancement: applyInputEnhancementPatch(cur.chatgptBehavior.inputEnhancement, inputPatch),
                 }),
             };
             return { next };

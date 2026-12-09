@@ -220,16 +220,8 @@ export class ChatGPTAtomicSelectionController {
 
     private resolveCurrentSelectionSnapshot(): PageMarkdownSelectionSnapshot | null {
         const frame = this.selectionCoordinator.refreshNow();
-        if (!frame) return null;
-        const snapshot = this.lastSelection;
-        if (snapshot && this.isSameFrame(frame, snapshot) && this.isSnapshotCurrent(snapshot)) {
-            this.applySelectedElements(snapshot.units);
-            return snapshot;
-        }
-        const next = this.markdownResolver.resolve(frame);
-        this.applySelectedElements(frame.renderedAtomicUnits);
-        this.lastSelection = next;
-        return next;
+        this.lastSelection = this.markdownResolver.resolve(frame);
+        return this.lastSelection;
     }
 
     private hasCanonicalSurfaceEvidence(): boolean {
@@ -241,19 +233,6 @@ export class ChatGPTAtomicSelectionController {
     private clearSelectionSnapshot(): void {
         this.lastSelection = null;
         this.pendingModCopy = false;
-    }
-
-    private isSameFrame(
-        frame: ChatGPTPageSelectionFrame,
-        snapshot: PageMarkdownSelectionSnapshot,
-    ): boolean {
-        const left = snapshot.range;
-        const right = frame.location.range;
-        return snapshot.root === frame.location.root
-            && left.startContainer === right.startContainer
-            && left.startOffset === right.startOffset
-            && left.endContainer === right.endContainer
-            && left.endOffset === right.endOffset;
     }
 
     private isSnapshotCurrent(snapshot: PageMarkdownSelectionSnapshot): boolean {

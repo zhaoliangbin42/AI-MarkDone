@@ -56,6 +56,7 @@ describe('reader annotation background handler', () => {
             ? { [readerAnnotationStorageKey(storedDocument)]: { schemaVersion: 1, document: storedDocument, annotations: [annotation] } }
             : { [highlightStorageKey(storedDocument)]: { schemaVersion: 1, document: storedDocument, highlights: [{ ...annotation, id: 'highlight-1', color: 'blue' }] } };
         const tabs = { create: vi.fn((_options, callback) => callback({ id: 77 })) };
+        vi.stubGlobal('chrome', { runtime: {}, tabs });
         vi.stubGlobal('browser', { runtime: { getManifest: () => ({ manifest_version: 3 }) }, tabs, storage: { local: createArea(store), session: createArea({}) } });
         const { handleReaderAnnotationRequest: handle, consumeReaderAnnotationNavigationIntent: consume } = await import('@/runtimes/background/handlers/annotations');
         expect((await handle(req('annotations:navigate', { document: storedDocument, annotationId: navigationId })))?.response.ok).toBe(true);
@@ -69,11 +70,24 @@ describe('reader annotation background handler', () => {
     it('canonicalizes a legacy stored source URL when opening a reliable message', async () => {
         const storedDocument = { ...document, conversationId: 'conv-12345678', lastKnownUrl: 'https://chat.openai.com/c/conv-12345678?model=auto#latest' };
         const store = { [readerAnnotationStorageKey(storedDocument)]: { schemaVersion: 1, document: storedDocument, annotations: [annotation] } };
-        const tabs = { create: vi.fn((_options, callback) => callback({ id: 77 })) };
+        const tabs = { create: vi.fn(async () => ({ id: 77 })) };
         vi.stubGlobal('browser', { runtime: { getManifest: () => ({ manifest_version: 3 }) }, tabs, storage: { local: createArea(store) } });
         const { handleReaderAnnotationRequest: handle } = await import('@/runtimes/background/handlers/annotations');
         expect((await handle(req('annotations:navigate', { document: storedDocument, annotationId: annotation.id })))?.response.ok).toBe(true);
-        expect(tabs.create).toHaveBeenCalledWith({ url: 'https://chatgpt.com/c/conv-12345678?model=auto&messageId=assistant-1' }, expect.any(Function));
+        expect(tabs.create).toHaveBeenCalledWith({ url: 'https://chatgpt.com/c/conv-12345678?model=auto&messageId=assistant-1' });
+    });
+
+    it('opens the conversation through the Promise-only Firefox tabs interface', async () => {
+        const tabs = { create: vi.fn(async (...args: unknown[]) => {
+            if (args.length !== 1) throw new TypeError('tabs.create expects one argument');
+            return { id: 79 };
+        }) };
+        vi.stubGlobal('browser', { runtime: { getManifest: () => ({ manifest_version: 2 }) }, tabs, storage: { local: createArea({}) } });
+        const { handleReaderAnnotationRequest: handle } = await import('@/runtimes/background/handlers/annotations');
+
+        expect(await handle(req('annotations:navigate', { document, annotationId: annotation.id })))
+            .toMatchObject({ response: { ok: true, data: { tabId: 79 } } });
+        expect(tabs.create).toHaveBeenCalledExactlyOnceWith({ url: 'https://chatgpt.com/c/conv-1' });
     });
 
     it.each([undefined, 'fallback-turn-0'])('opens the source normally without a reliable stored message ID: %s', async (assistantMessageId) => {
@@ -81,21 +95,21 @@ describe('reader annotation background handler', () => {
         const store = assistantMessageId
             ? { [readerAnnotationStorageKey(storedDocument)]: { schemaVersion: 1, document: storedDocument, annotations: [{ ...annotation, target: { ...annotation.target, assistantMessageId } }] } }
             : {};
-        const tabs = { create: vi.fn((_options, callback) => callback({ id: 77 })) };
+        const tabs = { create: vi.fn(async () => ({ id: 77 })) };
         vi.stubGlobal('browser', { runtime: { getManifest: () => ({ manifest_version: 3 }) }, tabs, storage: { local: createArea(store) } });
         const { handleReaderAnnotationRequest: handle } = await import('@/runtimes/background/handlers/annotations');
         expect((await handle(req('annotations:navigate', { document: storedDocument, annotationId: annotation.id })))?.response.ok).toBe(true);
-        expect(tabs.create).toHaveBeenCalledWith({ url: 'https://chatgpt.com/c/conv-12345678?branch=one' }, expect.any(Function));
+        expect(tabs.create).toHaveBeenCalledWith({ url: 'https://chatgpt.com/c/conv-12345678?branch=one' });
     });
 
     it('does not open a credential-bearing stored source URL', async () => {
         const storedDocument = { ...document, conversationId: 'conv-12345678', lastKnownUrl: 'https://user:password@chatgpt.com/c/conv-12345678' };
         const store = { [readerAnnotationStorageKey(storedDocument)]: { schemaVersion: 1, document: storedDocument, annotations: [annotation] } };
-        const tabs = { create: vi.fn((_options, callback) => callback({ id: 77 })) };
+        const tabs = { create: vi.fn(async () => ({ id: 77 })) };
         vi.stubGlobal('browser', { runtime: { getManifest: () => ({ manifest_version: 3 }) }, tabs, storage: { local: createArea(store) } });
         const { handleReaderAnnotationRequest: handle } = await import('@/runtimes/background/handlers/annotations');
         expect((await handle(req('annotations:navigate', { document: storedDocument, annotationId: annotation.id })))?.response.ok).toBe(true);
-        expect(tabs.create).toHaveBeenCalledWith({ url: 'https://chatgpt.com/c/conv-12345678?messageId=assistant-1' }, expect.any(Function));
+        expect(tabs.create).toHaveBeenCalledWith({ url: 'https://chatgpt.com/c/conv-12345678?messageId=assistant-1' });
     });
 
     it('fills a missing stored conversation title on save and preserves it on later untitled saves', async () => {
@@ -171,7 +185,7 @@ describe('reader annotation background handler', () => {
         const store: Record<string, unknown> = {};
         const local = createArea(store);
         const tabs = {
-            create: vi.fn((_details: { url: string }, callback?: (tab: { id: number }) => void) => callback?.({ id: 77 })),
+            create: vi.fn(async () => ({ id: 77 })),
         };
         vi.stubGlobal('browser', {
             runtime: { getManifest: () => ({ manifest_version: 3 }) },
@@ -184,7 +198,7 @@ describe('reader annotation background handler', () => {
             annotationId: annotation.id,
         }));
         expect(navigated?.response).toMatchObject({ ok: true, data: { tabId: 77 } });
-        expect(tabs.create).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://chatgpt.com/c/conv-1' }), expect.any(Function));
+        expect(tabs.create).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://chatgpt.com/c/conv-1' }));
         await expect(consumeReaderAnnotationNavigationIntent(77, 'https://chatgpt.com/c/other')).resolves.toBeNull();
 
         const navigatedAgain = await handleReaderAnnotationRequest(req('annotations:navigate', {
@@ -199,7 +213,7 @@ describe('reader annotation background handler', () => {
     it('keeps the opened conversation successful when optional focus persistence fails', async () => {
         const session = createArea({});
         session.set.mockRejectedValueOnce(new Error('Session unavailable'));
-        const tabs = { create: vi.fn((_details: { url: string }, callback?: (tab: { id: number }) => void) => callback?.({ id: 88 })) };
+        const tabs = { create: vi.fn(async () => ({ id: 88 })) };
         vi.stubGlobal('browser', {
             runtime: { getManifest: () => ({ manifest_version: 3 }) },
             storage: { local: createArea({}), session }, tabs,

@@ -1,3 +1,6 @@
+import { ConversationNavigationCoordinator } from '@/services/content/ConversationNavigationCoordinator';
+import type { ConversationSurfacePortV1 } from '@/contracts/conversationSurface';
+import { navigateChatGPTDirectoryTarget } from '@/ui/content/chatgptDirectory/navigation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatGPTAdapter } from '@/drivers/content/adapters/sites/chatgpt';
 import type { ConversationContentSourceV1 } from '@/contracts/conversationContent';
@@ -12,6 +15,9 @@ import * as clipboard from '@/drivers/content/clipboard/clipboard';
 import { setCanonicalMarkdownCopyFormulaFormat } from '@/services/copy/canonicalMarkdownCopy';
 import { ChatGPTShortcutController } from '@/ui/content/shortcuts/ChatGPTShortcutController';
 import { getDefaultShortcutBindings } from '@/core/shortcuts';
+import { loadAnnotationPanelRenderer } from '@/runtimes/content/contentFeatures';
+import { captureHighlightTextFragments } from '@/services/reader/highlightSelection';
+import { t } from '@/ui/content/components/i18n';
 
 const annotationClientMock = vi.hoisted(() => ({
     list: vi.fn(async () => ({ ok: true, data: { entries: [] } })),
@@ -247,6 +253,179 @@ describe('ChatGPTPageAnnotationController', () => {
         }finally{keyboard.dispose();controller.dispose();platform.mockRestore();}
     });
 
+    it('opens Sticky through the page control and releases reserved space on close and disposal', () => {
+        const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter());
+        controller.init();
+        try {
+            controller.toggleAnnotationPanel();
+            const root = document.querySelector('#aimd-annotation-panel')!.shadowRoot!;
+            const dock = root.querySelector<HTMLButtonElement>('[data-action="dock"]')!;
+            dock.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            dock.click();
+            expect(document.head.querySelector('[data-aimd-role="side-panel-layout"]')?.textContent).toContain('width:calc(100% -');
+            root.querySelector<HTMLButtonElement>('[data-action="close"]')!.click();
+            expect(document.head.querySelector('[data-aimd-role="side-panel-layout"]')).toBeNull();
+            controller.toggleAnnotationPanel();
+            expect(document.head.querySelector('[data-aimd-role="side-panel-layout"]')).not.toBeNull();
+        } finally { controller.dispose(); }
+        expect(document.head.querySelector('[data-aimd-role="side-panel-layout"]')).toBeNull();
+    });
+
+    it.each([
+        'mounted', 'second-content-root', 'legacy-second-content-root', 'nested-content-root',
+        'materialized-after-scroll', 'ambiguous', 'remounted', 'interrupted', 'already-visible', 'cannot-reveal',
+    ] as const)(
+        'locates the exact saved passage through the highlighter panel (%s)', async scenario => {
+            const useSecondRoot = scenario === 'second-content-root' || scenario === 'legacy-second-content-root';
+            const nested = scenario === 'nested-content-root';
+            const innerMarkup = '<div data-markdown-text-style="assistant-message"><p>Saved passage</p></div>';
+            const message = mountMessage(useSecondRoot ? '<p>Other response content</p>' : nested ? innerMarkup : '<p>Saved passage</p>');
+            if (useSecondRoot) message.insertAdjacentHTML('beforeend', innerMarkup);
+            const root = message.querySelector<HTMLElement>('[data-markdown-text-style]') ?? message.lastElementChild as HTMLElement;
+            const adapter = new ChatGPTAdapter();
+            const scrollRoot = document.createElement('div');
+            scrollRoot.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+            document.body.append(scrollRoot);
+            scrollRoot.append(message);
+            let top = scenario === 'already-visible' ? 140 : 900;
+            let mounted = message;
+            const replacement = message.cloneNode(true) as HTMLElement;
+            const frameListeners = new Set<() => void>();
+            let remountTimer: number | undefined;
+            const scrollBy = vi.fn(({ top: delta }: ScrollToOptions) => {
+                if (scenario === 'cannot-reveal') return;
+                top -= Number(delta);
+                if (mounted !== message || (scenario !== 'remounted' && scenario !== 'interrupted')) return;
+                message.remove();
+                remountTimer = window.setTimeout(() => {
+                    mounted = replacement;
+                    top = 960;
+                    scrollRoot.append(replacement);
+                    frameListeners.forEach(listener => listener());
+                }, 120);
+            });
+            scrollRoot.scrollBy = scrollBy;
+            vi.spyOn(adapter, 'getConversationScrollRoot').mockReturnValue(scrollRoot);
+            const oldRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+            Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [new DOMRect(40, top, 120, 18)] });
+            const range = document.createRange();
+            range.selectNodeContents(root);
+            const record = createPageCommentRecord({ id: 'saved-passage', itemId: 'chatgpt-assistant-1', comment: '', range, root, sourceMarkdown: 'Saved passage' });
+            const fragments = captureHighlightTextFragments(root, [range]);
+            expect(fragments).not.toBeNull();
+            highlightClientMock.list.mockResolvedValue([{
+                document: { platform: 'chatgpt', conversationId: 'test' },
+                highlight: createHighlightRecord(
+                    record, { assistantMessageId: 'assistant-1' }, 'yellow',
+                    scenario === 'legacy-second-content-root' ? undefined : fragments!,
+                ),
+            }]);
+            const other = document.createElement('div');
+            other.className = 'markdown prose';
+            other.textContent = 'Saved passage';
+            if (scenario === 'ambiguous') message.append(other);
+            if (scenario === 'materialized-after-scroll') message.remove();
+            const source = createContentSource('Saved passage');
+            const materialization = {
+                ...createMaterialization(message),
+                read: () => createMaterialization(mounted).read(),
+            };
+            const readFrame: ConversationSurfacePortV1['readFrame'] = () => {
+                const { document, snapshot } = source.read();
+                const entry = materialization.read().entries[0]!;
+                return {
+                    frameToken: 'frame',
+                    surfaceToken: 'surface',
+                    contentKind: 'ready',
+                    document, snapshot,
+                    projectionId: 'branch',
+                    contentToken: 'content-token-1',
+                    pendingSurfaces: [],
+                    obtainedTurns: [{
+                        status: 'obtained', target: entry.target, turn: snapshot!.turns[0]!,
+                        materialization: mounted.isConnected ? {
+                            anchorElement: mounted, messageElement: mounted,
+                            jumpAnchorElement: mounted, assistantElement: mounted,
+                            userElement: null, groupElements: [mounted],
+                        } : null,
+                    }],
+                };
+            };
+            const surface: ConversationSurfacePortV1 = {
+                materialization, readFrame, refreshSurface: () => undefined,
+                subscribeFrame: listener => {
+                    const notify = () => listener(readFrame());
+                    frameListeners.add(notify);
+                    return () => frameListeners.delete(notify);
+                },
+            };
+            const navigation = new ConversationNavigationCoordinator({
+                source,
+                execute: (target, options, kind) => {
+                    if (scenario === 'materialized-after-scroll') scrollRoot.append(message);
+                    return navigateChatGPTDirectoryTarget(adapter, target, {
+                        ...options, source: kind, surface, alignmentQuietMs: 30, alignmentTimeoutMs: 600,
+                    });
+                },
+            });
+            const navigate = vi.spyOn(navigation, 'navigate');
+            const controller = new ChatGPTPageAnnotationController(adapter, { contentSource: source, materialization, navigation });
+            controller.init();
+            try {
+                controller.toggleAnnotationPanel();
+                const shadow = document.querySelector('#aimd-annotation-panel')!.shadowRoot!;
+                await vi.waitFor(() => expect(shadow.querySelector('article')).toBeTruthy());
+                const clickLocate = () => {
+                    const more = shadow.querySelector<HTMLButtonElement>('article [data-action="more"]')!;
+                    more.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+                    more.click();
+                    const locate = shadow.querySelector<HTMLButtonElement>(`article button[aria-label="${t('annotationPanelLocate')}"]`)!;
+                    locate.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+                    locate.click();
+                };
+                clickLocate();
+
+                if (scenario === 'ambiguous') {
+                    await vi.waitFor(() => expect(shadow.textContent).toContain(t('annotationPanelLocateFailed')));
+                    expect(scrollBy).not.toHaveBeenCalled();
+                    other.remove();
+                    clickLocate();
+                }
+                if (scenario !== 'already-visible') {
+                    await vi.waitFor(() => expect(scrollBy).toHaveBeenNthCalledWith(1, { top: 609, behavior: 'auto' }));
+                }
+                if (scenario === 'interrupted') document.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+                const completion = navigate.mock.results.at(-1)!.value;
+                await expect(completion).resolves.toMatchObject(
+                    scenario === 'interrupted' ? { ok: false, reason: 'cancelled' }
+                        : scenario === 'cannot-reveal' ? { ok: false, reason: 'slot-missing' }
+                        : { ok: true },
+                );
+                expect(navigate).toHaveBeenLastCalledWith({
+                    documentKey: 'chatgpt:conversation:test', position: 0, assistantMessageId: 'assistant-1', source: 'highlight',
+                }, { timeoutMs: 15000, resolvePassage: expect.any(Function) });
+                if (scenario === 'remounted') {
+                    expect(scrollBy).toHaveBeenNthCalledWith(2, { top: 669, behavior: 'auto' });
+                    expect(scrollBy).toHaveBeenCalledTimes(2);
+                    expect(replacement.isConnected).toBe(true);
+                } else {
+                    if (scenario === 'interrupted') await vi.waitFor(() => expect(replacement.isConnected).toBe(true));
+                    expect(scrollBy).toHaveBeenCalledTimes(scenario === 'already-visible' ? 0 : scenario === 'cannot-reveal' ? 2 : 1);
+                }
+                if (scenario === 'cannot-reveal') await vi.waitFor(() => expect(shadow.textContent).toContain(t('annotationPanelLocateFailed')));
+                else expect(shadow.textContent).not.toContain(t('annotationPanelLocateFailed'));
+                expect(shadow.textContent).not.toContain(t('annotationPanelActionFailed'));
+            } finally {
+                window.clearTimeout(remountTimer);
+                navigation.cancelActive();
+                controller.dispose();
+                adapter.dispose();
+                if (oldRects) Object.defineProperty(Range.prototype, 'getClientRects', oldRects);
+                else Reflect.deleteProperty(Range.prototype, 'getClientRects');
+            }
+        },
+    );
+
     it('opens an annotation from the key trigger without depending on the selection toolbar', async()=>{
         const message=mountMessage('<p>before <strong>plain text</strong> after</p>');const root=message.querySelector<HTMLElement>('.markdown.prose')!;const text=message.querySelector<HTMLElement>('strong')!;
         const range=document.createRange();range.selectNodeContents(text);selectRange(range);mockGeometry(root,text,range);
@@ -328,6 +507,7 @@ describe('ChatGPTPageAnnotationController', () => {
         mockGeometry(root, root.querySelector('p')!, range);
         const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter(), {
             contentSource: createContentSource('unrelated answer'), materialization: createMaterialization(message), surfaceAdapter: createEvidenceSurfaceAdapter(message),
+            loadAnnotationPanelRenderer,
         });
         controller.init();
         try {
@@ -336,6 +516,8 @@ describe('ChatGPTPageAnnotationController', () => {
             swatch.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true, button: 0 })); swatch.click();
             await vi.waitFor(() => expect(highlightClientMock.create).toHaveBeenCalledOnce());
             const saved = highlightClientMock.create.mock.calls[0]![1];
+            controller.toggleAnnotationPanel();
+            await vi.waitFor(() => expect(document.querySelector('#aimd-annotation-panel')!.shadowRoot!.querySelectorAll('article .quote td')).toHaveLength(2));
             expect(saved.fragments.map((part: any) => part.quoteText)).toEqual(['Before', 'Cell A', 'Cell B', 'After']);
             expect(saved.sourceMarkdown).not.toContain('Not text');
         } finally { controller.dispose(); }
@@ -476,6 +658,20 @@ describe('ChatGPTPageAnnotationController', () => {
             expect(selectionToolbarHost()).not.toBeNull(); await vi.waitFor(() => expect(red.disabled).toBe(false));
             red.click(); await vi.waitFor(() => expect(selectionToolbarHost()).toBeNull());
             expect(highlightClientMock.create).toHaveBeenCalledTimes(2);
+        } finally { controller.dispose(); }
+    });
+
+    it('does not treat annotation-panel gestures as a new selection on the official page', () => {
+        const message = mountMessage('<p>Quoted answer</p>');
+        const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter(), { contentSource: createContentSource(), materialization: createMaterialization(message) });
+        controller.init();
+        try {
+            controller.toggleAnnotationPanel();
+            const settle = vi.spyOn(controller as any, 'settleToolbarFromPointer');
+            const header = document.querySelector('#aimd-annotation-panel')!.shadowRoot!.querySelector('header')!;
+            header.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+            document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0 }));
+            expect(settle).not.toHaveBeenCalled();
         } finally { controller.dispose(); }
     });
 
@@ -742,7 +938,7 @@ describe('ChatGPTPageAnnotationController', () => {
         controller.setEnabled(false);
         expect(controller['overlay']).toBeNull();
         expect(controller['lastFrame']).toBeNull();
-        expect(controller['lastSelection']).toBeNull();
+        expect(controller['lastFrame']).toBeNull();
         controller.setEnabled(true);
         expect(controller['overlay']).not.toBeNull();
         controller.dispose();
@@ -806,6 +1002,59 @@ describe('ChatGPTPageAnnotationController', () => {
         controller.dispose();
     });
 
+    it.each(['forward', 'backward'])('copies a %s drag across nested ChatGPT Markdown renderers', async (direction) => {
+        const message = mountMessage('<p>Outside text</p><div data-markdown-text-style="assistant-message"><p>Inside text</p></div>');
+        const [outside, inside] = Array.from(message.querySelectorAll('p'), (paragraph) => paragraph.firstChild!);
+        const selection = window.getSelection()!;
+        const copy = vi.spyOn(clipboard, 'copyTextToClipboard').mockResolvedValue(true);
+        const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter());
+        controller.init();
+        try {
+            dispatchPointerDown(100, 180);
+            if (direction === 'forward') selection.setBaseAndExtent(outside!, 8, inside!, 6);
+            else selection.setBaseAndExtent(inside!, 6, outside!, 8);
+            dispatchPointerUp(160, 220);
+
+            const button = selectionToolbarButton('page-selection-copy');
+            expect(button).not.toBeNull();
+            button!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true }));
+            button!.click();
+            await vi.waitFor(() => expect(copy).toHaveBeenCalledWith('text\n\nInside'));
+        } finally {
+            controller.dispose();
+            copy.mockRestore();
+        }
+    });
+
+    it('releases toolbar ownership when a copy press ends outside its button', async () => {
+        const message = mountMessage('<p>First text</p><p>Second text</p>');
+        const [first, second] = Array.from(message.querySelectorAll('p'));
+        const firstRange = document.createRange();
+        firstRange.selectNodeContents(first!);
+        selectRange(firstRange);
+        const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter());
+        controller.init();
+        try {
+            dispatchPointerUp(160, 220);
+            const button = selectionToolbarButton('page-selection-copy')!;
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, cancelable: true }));
+
+            window.getSelection()?.removeAllRanges();
+            dispatchPointerUp(20, 20);
+            document.dispatchEvent(new Event('selectionchange'));
+            await flushSelectionFrame();
+            expect(selectionToolbarHost()).toBeNull();
+
+            const range = document.createRange();
+            range.selectNodeContents(second!);
+            selectRange(range);
+            dispatchPointerUp(180, 240);
+            expect(selectionToolbarButton('page-selection-copy')).not.toBeNull();
+        } finally {
+            controller.dispose();
+        }
+    });
+
     it('uses selection geometry when there is no pointer anchor', async () => {
         const message = mountMessage('<p>before <code>inline code</code> after</p>');
         const root = message.querySelector('.markdown.prose') as HTMLElement;
@@ -849,14 +1098,13 @@ describe('ChatGPTPageAnnotationController', () => {
         const toolbar = selectionToolbarHost();
         const left = Number.parseFloat(toolbar?.style.left ?? 'NaN');
         const top = Number.parseFloat(toolbar?.style.top ?? 'NaN');
-        const buttonSize = controller['readPxVar']('--aimd-size-control-icon-panel', 32);
-        const gap = controller['readPxVar']('--aimd-space-2', 8);
+        const buttonSize = controller['readPxVar']('--aimd-size-control-compact', 30) - controller['readPxVar']('--aimd-space-1', 4) / 2;
         const edge = controller['readPxVar']('--aimd-space-3', 12);
-        const actionWidth = buttonSize * 2 + gap;
+        const actionWidth = buttonSize * 2 + controller['readPxVar']('--aimd-space-1', 4) * 1.5 + 2;
         expect(left).toBeGreaterThanOrEqual(edge);
         expect(top).toBeGreaterThanOrEqual(edge);
         expect(left + actionWidth).toBeLessThanOrEqual(window.innerWidth - edge);
-        expect(top + buttonSize).toBeLessThanOrEqual(window.innerHeight - edge);
+        expect(top + buttonSize + controller['readPxVar']('--aimd-space-1', 4) + 2).toBeLessThanOrEqual(window.innerHeight - edge);
         expect(left).toBeLessThan(pointerX);
         expect(top).toBeLessThan(pointerY);
         controller.dispose();

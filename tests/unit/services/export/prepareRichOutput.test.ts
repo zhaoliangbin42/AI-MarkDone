@@ -41,14 +41,17 @@ describe('prepareRichOutput', () => {
                 objectUrl: `blob:${window.location.origin}/asset-1`, widthPx: 100, heightPx: 80, filename: 'a1.png' }],
             failures: [], release,
         });
-        const turns = [{ user: '', assistant: body, richBlocks: [block], index: 7 }];
-        const result = await prepareRichOutput(turns, [0, 0, 50, -1], { target: 'archive', visuals: 'include' });
-        expect(result.turns[0]!.assistant).toContain('](assets/');
-        expect(result.turns[0]!.assistant).not.toContain('blob:');
-        expect(result.turns[0]!.assistant).not.toContain('aimd-rich:');
-        expect(result.files).toHaveLength(1);
-        expect(result.files[0]!.blob).toBe(blob);
-        expect(turns[0]!.assistant).toBe(body);
+        const turns = [
+            { user: '', assistant: 'Unchecked', index: 4 },
+            { user: '', assistant: body, richBlocks: [block], index: 7 },
+        ];
+        const result = await prepareRichOutput(turns, [1, 1, 50, -1], { target: 'archive', visuals: 'include' });
+        expect(result.turns[1]!.assistant).toContain('](assets/m2-b1-1.png)');
+        expect(result.turns[1]!.assistant).not.toContain('blob:');
+        expect(result.turns[1]!.assistant).not.toContain('aimd-rich:');
+        expect(result.files).toEqual([{ filename: 'assets/m2-b1-1.png', blob }]);
+        expect(result.manifest.blocks[0]?.sourceIndex).toBe(7);
+        expect(turns[1]!.assistant).toBe(body);
         expect(release).not.toHaveBeenCalled();
         result.release(); result.release();
         expect(release).toHaveBeenCalledTimes(1);

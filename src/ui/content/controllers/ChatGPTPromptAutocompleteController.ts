@@ -551,6 +551,7 @@ export class ChatGPTPromptAutocompleteController {
             statusMessage: state.statusMessage,
             dataState: state.dataState,
             manualAutocomplete: state.manualAutocomplete,
+            canComposeAnnotations: Boolean(this.annotationComposer),
             canInsert: Boolean(this.getComposerInput()),
             busy: this.managerInsertionPending,
         };

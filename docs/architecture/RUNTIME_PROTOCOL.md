@@ -76,6 +76,8 @@
 - 调用方应基于错误码决定降级或提示；是否重试必须同时考虑请求是否为只读、是否幂等，以及消息是否可能已经送达
 - 新增错误码时，必须同步更新本文档与代码契约
 
+Background 先校验消息，再按请求类别分发到唯一 handler。反向发送给 tab 的应用层 RPC 经过 `backgroundBrowser.requestTab`，同样要求回执的 `v`、`id` 和 `type` 匹配。Chrome 的 callback `runtime.lastError` 与 Firefox 的 Promise rejection 在该驱动内处理。
+
 ### 4.1 Transport failures are not protocol errors
 
 content/Reader 发起的 feature RPC 固定经过两层结果：
@@ -96,7 +98,7 @@ content/Reader 发起的 feature RPC 固定经过两层结果：
 
 重试规则：
 
-- shared RPC driver 不做默认自动重试。设置初始化/唤醒读取、detached Reader 会话读取、书签列表/位置读取显式启用 `recoverReadOnWake`：仅 allowlist 中的只读请求遇到 `RECEIVER_UNAVAILABLE` 时延迟 150ms 重试一次，仍共用原 deadline；不重试 timeout、无效响应、上下文失效或 mutation。
+- shared RPC driver 不做默认自动重试。设置初始化/唤醒读取、detached Reader 会话读取、书签列表/位置/文件夹列表读取显式启用 `recoverReadOnWake`：仅 allowlist 中的读取请求遇到确定未送达的 `RECEIVER_UNAVAILABLE` 时延迟 150ms 重试一次，仍共用原 deadline；不重试 timeout、无效响应、上下文失效或 mutation。
 - mutation（书签保存/删除/移动、设置写入、Prompt 写入、发送、备份/恢复等）在 `delivery: "unknown"` 时禁止自动重放；除非未来为该 family 增加 background 端 operation id 与幂等去重契约
 - 只读请求如需重试，必须由明确的用户动作或该 feature 的有界恢复策略触发；UI 不得递归重试或形成隐藏轮询
 - `CONTEXT_INVALIDATED` 不能通过同一旧 content context 内重试修复，presentation 必须要求用户刷新当前页面
@@ -128,7 +130,7 @@ ChatGPT 内容获取使用 Chrome/Firefox document-start 的 5.3-compatible page
 
 assistant message ID、非空正文、已连接的官方操作栏和非生成状态同时满足后，Monitor clone 正文一次并通过现有 Markdown Adapter 转换一次，再按 assistant message ID 写入 `ConversationContentRepository`。官方操作栏只是完成和挂载触发信号，不是正文来源。相同正文幂等忽略，变化正文覆盖；DOM 被虚拟化移除不删除已入池内容。
 
-Repository 在当前标签页内维护 `Map<conversationKey, ConversationPool>`，SPA 切换只切换 active pool，返回旧会话时恢复旧池并用当前 DOM 更新。页面刷新或 content Runtime 重建后池自然清空。内容以稳定 `assistantMessageId` 为键；已有 GET `mapping/current_node` 顺序是 provisional source order，DOM 提供的外层 stable-ID slot sequence（旧版 `data-turn-id-container` 或新版 `data-turn-key`）在 identity overlap 后成为最终顺序，不按 UUID 或会动态重编号的 `conversation-turn-N` 排序。完全无重叠的窗口先按 ID 暂存，出现冲突证据后拒绝该批次。普通 DOM capture 的 `historyStatus` 为 `partial`，GET seed 为 `get`；空 `?message=` 仅保留显式刷新兼容入口，当前宿主不保证创建旧官方导航骨架；不触发逐 slot sweep，新增槽位会降回 `get` 或 `partial`。内容链路没有主动 conversation 请求、轮询、逐消息计时器、Settings retry 或第二 Repository。
+Repository 在当前标签页内维护 `Map<conversationKey, ConversationPool>`，SPA 切换只切换 active pool，返回旧会话时恢复旧池并用当前 DOM 更新。页面刷新或 content Runtime 重建后池自然清空。内容以稳定 `assistantMessageId` 为键；已有 GET `mapping/current_node` 顺序是 provisional source order，DOM 提供的外层 stable-ID slot sequence（旧版 `data-turn-id-container` 或新版 `data-turn-key`）在 identity overlap 后成为最终顺序，不按 UUID 或会动态重编号的 `conversation-turn-N` 排序。完全无重叠的窗口先按 ID 暂存，出现冲突证据后拒绝该批次。普通 DOM capture 的 `historyStatus` 为 `partial`，GET seed 为 `get`；空 `?message=` 是目录刷新兼容入口，由页面手动刷新或符合条件的入页补载触发，当前宿主不保证创建旧官方导航骨架；不触发逐 slot sweep，新增槽位会降回 `get` 或 `partial`。内容链路没有主动 conversation 请求、轮询、逐消息计时器、Settings retry 或第二 Repository。
 
 目录、Stepper、Reader、书签统一通过 `ConversationNavigationPortV1` 按唯一 assistant message ID 重新解析；序号或 provisional turn/user 标签变化不否决同一消息，已知冲突仍拒绝。目录/Stepper 每次点击替换旧请求；Reader/书签仅复用同一 source、同一 target 的活动请求。一次请求的 source wait、materialization 和 alignment 共用至多 15 秒 absolute `deadlineMs` 与 AbortSignal，用户输入和 document/projection 变化取消旧工作。目录没有匹配消息时只重建当前列表，不按旧序号跳到其他消息。失败共用 UI 反馈及显式新标签链接，不自动刷新当前页。
 
@@ -153,13 +155,15 @@ Repository 在当前标签页内维护 `Map<conversationKey, ConversationPool>`�
 
 用途：
 
-- background action click 对 supported hosts 发送 `ping`；成功后才发送 `ui:toggle_toolbar` 通知 content 切换主面板入口
+- background action click 对 supported hosts 发送 `ping`；收到匹配且含 `pong: true` 的成功回执后才发送 `ui:toggle_toolbar` 通知 content 切换主面板入口
 - ChatGPT full runtime 处理该 intent 时打开完整 BookmarksPanel；Gemini、Claude、DeepSeek formula runtime 处理该 intent 时打开全局书签管理面板
 - 如果 tab 已关闭、discard/freeze 恢复中，或 content script 暂不可达，background 将该次点击视为生命周期竞态并静默跳过；页面恢复后由 `content:ready` 重新接回
 
 ### Detached Reader session
 
 Session store mutations share the background storage queue. Binding and refresh update only an existing record with the captured revision; they cannot resurrect a closed session or overwrite a newer refresh. Completed snapshots remain readable after a service-worker restart from `storage.session`; browser restart or extension reload may remove them and requires reopening from ChatGPT.
+
+Creation and refresh use the same Reader snapshot validator. A missing or mismatched source reply, an invalid snapshot, or an over-budget rich-content payload leaves the last accepted snapshot intact and returns `SOURCE_UNAVAILABLE` on refresh.
 
 Background tracks in-flight session creation until the Reader tab ID has been persisted. Requests for that session await this binding before reading storage and enforcing sender identity; waiting does not grant access to another tab. The barrier is released on both success and failure.
 
@@ -186,10 +190,14 @@ Late success after cancellation or session removal is released again safely.
 Snapshots limit rich descriptions to 512 blocks and 2 MiB in aggregate; bitmap
 data is never stored in `storage.session`. Loaded-image page URLs are redacted
 to non-authoritative live-image descriptions. Asset replies contain only bounded,
-white-list-copied extension-origin Blob refs. SVG/PNG bytes cross the lightweight
+white-list-copied extension-origin Blob refs, one primary per block. A primary
+SVG ref may carry one PNG fallback with the same block ID. Both capabilities
+count towards the same lease budgets; legacy single-ref replies remain valid.
+SVG/PNG bytes cross the lightweight
 extension iframe through the separate rich-asset relay V1 MessageChannel using
 begin/chunk/commit/release, sequential transfer buffers and byte/pixel/lease limits.
-Missing or undecodable assets leave readable placeholders. Cross-document Blob
+Reader falls back to the prepared PNG if the SVG image cannot decode. Missing
+or undecodable images leave readable placeholders. Cross-document Blob
 partition behavior must pass actual Chrome/Firefox installation acceptance.
 
 用途：
@@ -233,6 +241,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 - ChatGPT Reader 注释按已验证的 `conversationId` 分 bundle 写入 `browser.storage.local`；background 是唯一写入方，官网 Reader 与 detached Reader 复用同一协议客户端
 - `reader.persistAnnotations` 只 gate `annotations:create`：关闭时新建注释留在当前页面 runtime；`annotations:list` 仍读取并展示已有 durable 记录，已有记录的 `annotations:update` / `annotations:remove` 也不受该偏好影响
 - `annotations:list` 不建立持久化全局索引；省略 document 时由 background 扫描 annotation key 前缀，UI 在内存中完成搜索、会话分组与时间线排序
+- 同一扩展上下文内已订阅的页面批注和 Reader 共享同一文档正在进行的读取。存储变更使该请求失效并触发新读取，各视图仍独立处理文档切换、选区锚点和临时批注。
 - create/update/remove 每次只读写一个会话 bundle；update 携带 `expectedRevision`，版本不一致返回 `CONFLICT`，不做自动合并
 - `annotations:navigate` 只接受 ChatGPT exact-host document。`annotationId` 保留原注释 ID；资料库高亮复用已有 `highlight:<id>` anchor namespace，不改变存储 ID 或新增高亮私有导航通道。background 只读对应存储记录，解析真实 assistant ID，通过纯 `buildChatGPTMessageUrl` contract 创建带 `?messageId=<id>` 的源对话 tab，并把一次性 `{ document, annotationId, assistantMessageId? }` intent 放入 `storage.session`。网页自身加载目标回复，扩展不构造 conversation GET。无法取得可靠目标 ID 的旧调用保留原会话打开兼容行为。
 - 新页面通过 `content:ready` 校验当前 conversationId 后收到 `annotations:focus`。可选 `assistantMessageId` 必须为非空字符串；提供时先复用同一 ConversationNavigationCoordinator 的有界 source/materialization 等待，再打开 Reader 并聚焦精确注释或高亮。Reader 在高亮加载、切页和定位前后保留 document/assistant 校验；验证失败显示无法定位反馈，不把近似位置当作成功。
@@ -289,6 +298,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 - 快捷键分类写入严格校验命令、组合与作用范围冲突；冲突检查涵盖 Mac 与其他平台映射。设置文件白名单只接受 `shortcuts.enabled`、有界的整个 `shortcuts.overrides` 表和 `shortcuts.disabled`，导入合并后再次校验有效配置；普通分类写入与导入均在持久化前检查 sync quota。页面与独立 Reader 通过规范化 settings / storage change 同步配置，动作执行不引入新的跨 runtime 快捷键协议。
 - settings UI 只把成功读取的规范化结果视为 canonical state；断连时保留 last-good、锁定编辑并显示恢复动作，不能用默认值伪装成功，也不能在写入失败时保留 optimistic state
 - `chatgptBehavior` 是 ChatGPT page-behavior / input-behavior 类开关的 settings SSOT；普通设置更新通过 `settings:setCategory`，经确认的白名单配置导入通过 `settings:applyImport` 持久化该 category，content runtime 与 Reader runtime 读取规范化后的 settings，并把 `chatgptBehavior.promptAutocomplete` 与 `chatgptBehavior.showPageSelectionToolbar` 分别同步给对应的页面消费者
+- 全局设置与快捷面板通过 `settings:setCategory` 发送 `inputEnhancement` 的字段级变更。后台在当前设置上合并字段与 `lists` 子字段，再规范化和保存。这类写入的成功回执附带已保存的设置快照，当前标签页收到后同步输入框。并发更新时重新读取最新快照，其他标签页仍通过存储通知更新。完整配置导入仍走配置导入流程。
 - `chatgptBehavior.promptAutocomplete` 默认开启，只控制 ChatGPT composer 与 Reader SendPopover 输入 `\` 时是否自动显示候选；关闭后不读取或写入 Prompt Library，不改变 Prompt 启用状态、triggerText、排序或手动 Prompt manager 入口
 
 配置文件协议（formatVersion 1）：
@@ -430,6 +440,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 ## Highlights and passive message time (2026-09-12)
 
 - `highlights:list` accepts an optional ChatGPT annotation document and returns `{ entries: [{ document, highlight }] }`.
+- Concurrent reads for the same watched document share one in-flight response within a content runtime. An exact-key storage notification or a successful mutation invalidates that pending read for subsequent callers. Each view still validates the current document and rejects stale results before rendering.
 - `highlights:create` accepts `{ document, highlight }` and returns the canonical entry. A repeat for the same assistant identity and text selectors recolors the existing record; an identical-color retry is idempotent.
 - `highlights:update` requires `{ document, highlight, expectedRevision }`. The target/selectors cannot change; stale revisions return `CONFLICT`.
 - Selector equality compares field values, never JSON property order: Chrome
@@ -465,3 +476,39 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 - The UI reconciles unknown delivery through a fresh read before retrying. A matching acknowledged target is treated as complete; otherwise inputs and targets remain for correction. The UI never writes extension storage directly.
 
 Portable appearance colors are bounded six-digit hex values. Retired `showComposerInputEnhancementControl` / `showComposerAnnotationControl` fields are recognized for file compatibility, omitted from new exports and ignored on import; other unknown fields still reject the whole file.
+
+
+### Annotation panel view state
+
+`annotationPanel:get` and `annotationPanel:set` serve the ChatGPT annotation
+floating panel. The set payload has nullable `preferences` (version 1, normalized
+x/y/width/height and locked, optional mode floating/docked and dockWidth in (0, .5]) and `session` (open, documentKey, filters). Only
+ChatGPT tab senders are accepted. Background serializes writes, storing preferences
+in `aimd:annotation-panel:preferences:v1` in local extension storage and session
+state under `aimd:annotation-panel:tab:<tabId>` in session storage. Tab removal
+removes the session key. Geometry never travels through ChatGPT page localStorage
+or sync storage and contains no quote or annotation text. Runtime panel closure
+wins over a late preference load; failed preference writes retain the readable UI.
+
+The panel projects only the current `HighlightSession`; written notes remain in
+`PageAnnotationStore` and their original manager. Legacy session filters containing
+`notes` are stripped on read while preserving visibility and geometry.
+Record CRUD retains existing protocols and revision checks. Document identity is
+checked before actions and after navigation; stale loads cannot render records
+from the previous conversation. Partial load failure retains available content.
+
+
+### Settings compatibility for additive reading controls
+
+The app settings schema remains **6** and the portable settings file format remains
+**1**. Directory scales, outline visibility, px preview size and conversation-search
+shortcut overrides are additive preferences with defaults and explicit portable
+validation. No field type, interpretation or file envelope was changed, so a schema
+bump is unnecessary. Export/parse/merge roundtrips cover these fields, invalid ranges
+and older v6 objects missing them. Application-version guards still reject a file
+from a newer released app. Future incompatible structures or semantics require a
+schema migration rather than just a version-number edit.
+
+Floating-window geometry/lock are device-local view preferences, and visibility/
+color filters are tab-session state. They are intentionally outside portable app
+settings. Neither their exclusion nor hiding written notes deletes any Library data.

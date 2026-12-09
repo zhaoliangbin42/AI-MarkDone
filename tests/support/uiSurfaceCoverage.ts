@@ -43,6 +43,14 @@ function owners(owner: string): UiSurfaceCoverageEntry['lifecycleOwners'] {
 /** Executable mirror of the user-visible catalog in docs/design.md. */
 export const uiSurfaceCoverage = [
     {
+        id: 'annotation-panel', family: 'annotations', userEntry: 'Page tools drawer → Highlights panel',
+        ownerModule: 'src/ui/content/pageAnnotations/AnnotationPanel.ts', productionEntry: 'src/ui/content/controllers/ChatGPTPageAnnotationController.ts',
+        profiles: ['panel'], domScopes: ['shadow-root'], lifecycleOwners: owners('AnnotationPanel'),
+        responsive: 'Non-modal floating panel; width never exceeds half the visual viewport; geometry is clamped on restore and resize', browsers,
+        triggerTests: ['tests/unit/ui/pageAnnotations/annotationPanel.test.ts', 'tests/unit/ui/content/controllers/ChatGPTPageAnnotationController.test.ts', 'tests/unit/ui/content/controllers/ChatGPTMessageStepperController.test.ts'],
+        visualEvidence: { status: 'direct-mock', mockPath: 'mocks/components/annotation-panel' },
+    },
+    {
         id: 'buttons-settings', family: 'settings', userEntry: 'Settings → Buttons → group and row controls',
         ownerModule: 'src/ui/content/bookmarks/ui/tabs/ButtonsSettingsView.ts', productionEntry: 'src/ui/content/bookmarks/ui/tabs/SettingsTabView.ts',
         profiles: ['inline'], domScopes: ['shadow-root'], lifecycleOwners: owners('ButtonsSettingsView'),
@@ -202,6 +210,14 @@ export const uiSurfaceCoverage = [
             'tests/unit/ui/export/saveMessagesDialog.test.ts',
         ],
         visualEvidence: { status: 'direct-mock', mockPath: 'mocks/components/message-export' },
+    },
+    {
+        id: 'pdf-export-editor', family: 'export-save', userEntry: 'Save Messages → PDF → Preview & edit',
+        ownerModule: 'src/ui/content/export/PdfExportEditor.ts', productionEntry: 'src/ui/content/export/SaveMessagesDialog.ts',
+        profiles: ['modal'], domScopes: ['shadow-root'], lifecycleOwners: owners('SaveMessagesDialog / PdfExportEditor'),
+        responsive: 'Keep the toolbar reachable, resize the two desktop panes by pointer or keyboard, and stack at narrow widths', browsers,
+        triggerTests: ['tests/unit/ui/export/saveMessagesDialog.test.ts'],
+        visualEvidence: { status: 'direct-mock', mockPath: 'mocks/components/pdf-export-editor' },
     },
     {
         id: 'send-surfaces', family: 'sending', userEntry: 'Reader or detached Reader send action',

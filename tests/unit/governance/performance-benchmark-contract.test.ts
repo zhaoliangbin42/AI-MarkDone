@@ -1,8 +1,29 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 describe('ChatGPT performance benchmark contract', () => {
+    it('keeps the default fixture unchanged while opting into real obtained content and outline geometry', () => {
+        const source = readFileSync(resolve('scripts/benchmark-chatgpt-runtime.ts'), 'utf8');
+        const fixtureSource = source.slice(source.indexOf('function createFixtureHtml('), source.indexOf('async function installHarness('));
+        const compiled = transpileModule(fixtureSource, { compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.None } }).outputText;
+        const render = new Function(`${compiled}; return createFixtureHtml;`)() as (rounds: number, obtained?: boolean) => string;
+        expect(createHash('sha256').update(render(3)).digest('hex')).toBe('93c618c415533b2e883b1b328e331f33fb8fbfda0048aeceadaaedca82aaad33');
+        const obtained = new DOMParser().parseFromString(render(3, true), 'text/html');
+        expect(obtained.querySelectorAll('[data-turn-id-container]')).toHaveLength(6);
+        for (const reply of obtained.querySelectorAll('[data-turn="assistant"]')) {
+            expect(reply.querySelectorAll('h1,h2,h3,h4,h5,h6').length).toBeGreaterThanOrEqual(2);
+        }
+        expect(obtained.querySelector('aside')).not.toBeNull();
+        expect(source).toContain('--extension=');
+        expect(source).toContain('--obtained=');
+        expect(source).toContain('Obtained-content gate failed');
+        expect(source).toContain('runOutlineScrollBenchmark');
+        expect(source).toContain('page.mouse.wheel');
+        expect(source).toContain('settledGeometry');
+    });
     it('checks the selected atom before comment focus and closes the actual annotation editor', () => {
         const source = readFileSync(resolve('scripts/benchmark-chatgpt-runtime.ts'), 'utf8');
         const selected = source.indexOf('const selectedCount =');

@@ -199,22 +199,33 @@ export class LibraryBookmarkPresentation {
                 [t('moveFolder'), () => this.actions.moveFolder(path)],
                 [t('deleteFolder'), () => this.actions.deleteFolder(path)],
             );
-            row.append(this.menu(folderActions));
+            row.append(this.createMoreMenu(folderActions));
             inner.append(row);
         }
         this.folders.replaceChildren(inner);
     }
 
-    private menu(items: Array<[string, () => Promise<void> | void]>): HTMLElement {
+    createMoreMenu(items: Array<[string, () => Promise<void> | void, string?]>): HTMLDetailsElement {
         const menu = markTransientRoot(document.createElement('details')); menu.className = 'library-more';
         const trigger = document.createElement('summary'); trigger.setAttribute('aria-label', t('libraryMore'));
         trigger.append(createIcon(moreHorizontalIcon));
         const content = document.createElement('div'); content.className = 'library-menu-items';
-        for (const [label, action] of items) content.append(button(label, () => { menu.open = false; void action(); }));
+        for (const [label, action, id] of items) {
+            const item = button(label, () => {
+                menu.open = false;
+                trigger.focus({ preventScroll: true });
+                void action();
+            });
+            if (id) item.dataset.action = id;
+            content.append(item);
+        }
         menu.append(trigger, content);
         menu.addEventListener('toggle', () => {
             if (!menu.open) return;
-            for (const root of [this.root, this.navigation]) root.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((other) => { if (other !== menu) other.open = false; });
+            const scope = menu.closest('.panel-window') ?? menu.parentElement;
+            scope?.querySelectorAll<HTMLDetailsElement>('details.library-more[open]').forEach(other => {
+                if (other !== menu) other.open = false;
+            });
             const rect = trigger.getBoundingClientRect();
             // The translated panel establishes the fixed-position containing block.
             const bounds = trigger.closest('.aimd-panel')?.getBoundingClientRect() ?? {left:0,top:0,width:window.innerWidth,height:window.innerHeight};
@@ -224,6 +235,13 @@ export class LibraryBookmarkPresentation {
             content.style.top = `${Math.max(8, Math.min(rect.bottom - bounds.top, bounds.height - height - 8))}px`;
         });
         menu.addEventListener('click', (event) => event.stopPropagation());
+        menu.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || event.isComposing || !menu.open) return;
+            event.preventDefault();
+            event.stopPropagation();
+            menu.open = false;
+            trigger.focus({ preventScroll: true });
+        });
         return menu;
     }
 

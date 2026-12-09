@@ -1,3 +1,9 @@
+/** Dimensions of the compact selection row, including its border. */
+export function getSelectionToolbarSize(count: number, buttonSize: number, spacing: number): { width: number; height: number } {
+    const inset = spacing / 2;
+    return { width: count * buttonSize + Math.max(0, count - 1) * inset + inset * 2 + 2, height: buttonSize + inset * 2 + 2 };
+}
+
 /** Shared action-button appearance for selection and composer annotations. */
 export function getAnnotationActionButtonCss(): string {
     return `
@@ -16,6 +22,8 @@ export function getAnnotationActionButtonCss(): string {
   background: transparent;
   color: var(--aimd-text-secondary);
   cursor: pointer;
+  font: inherit;
+  line-height: 1;
   transition: background var(--aimd-duration-fast) var(--aimd-ease-in-out),
     border-color var(--aimd-duration-fast) var(--aimd-ease-in-out),
     color var(--aimd-duration-fast) var(--aimd-ease-in-out);
@@ -23,7 +31,7 @@ export function getAnnotationActionButtonCss(): string {
 
 .annotation-action-button:hover:not(:disabled) {
   background: var(--aimd-interactive-hover);
-  color: var(--aimd-text-primary);
+  color: var(--aimd-interactive-primary);
 }
 
 .annotation-action-button:active:not(:disabled) {
@@ -36,7 +44,7 @@ export function getAnnotationActionButtonCss(): string {
 }
 
 .annotation-action-button:disabled {
-  opacity: 0.5;
+  opacity: var(--aimd-opacity-disabled);
   cursor: not-allowed;
 }
 

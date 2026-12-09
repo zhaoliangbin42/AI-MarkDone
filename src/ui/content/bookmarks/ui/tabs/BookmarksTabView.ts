@@ -28,7 +28,6 @@ import {
     sortTimeAscIcon,
     sortTimeIcon,
     trashIcon,
-    uploadIcon,
 } from '../../../../../assets/workspaceIcons';
 
 type Refs = {
@@ -174,24 +173,17 @@ export class BookmarksTabView {
             onClick: () => void this.createFolder(),
         });
 
-        const importBtn = this.makeIconButton({
-            icon: uploadIcon,
-            label: t('importBookmarks'),
-            action: 'import-bookmarks',
-            onClick: () => this.refs.importFile.click(),
-        });
         const importFile = document.createElement('input');
         importFile.type = 'file';
         importFile.accept = 'application/json';
         importFile.style.display = 'none';
         importFile.dataset.role = 'import-file';
 
-        const exportBtn = this.makeIconButton({
-            icon: downloadIcon,
-            label: t('exportAllBookmarksLabel'),
-            action: 'export-all-bookmarks',
-            onClick: () => void this.exportAll(),
-        });
+        const transferMenu = this.treeViewport.createMoreMenu([
+            [t('importBookmarks'), () => importFile.click(), 'import-bookmarks'],
+            [t('exportAllBookmarksLabel'), () => this.exportAll(), 'export-all-bookmarks'],
+        ]);
+        transferMenu.classList.add('library-toolbar-menu');
         importFile.addEventListener('change', (event) => void this.importFromFile(event));
 
         const sortGroup = document.createElement('div');
@@ -200,11 +192,7 @@ export class BookmarksTabView {
 
         const actionsGroup = document.createElement('div');
         actionsGroup.className = 'toolbar-actions library-bookmark-actions';
-        actionsGroup.append(
-            folderCreateBtn,
-            importBtn,
-            exportBtn
-        );
+        actionsGroup.append(folderCreateBtn, transferMenu);
 
         const toolbarRight = document.createElement('div');
         toolbarRight.className = 'toolbar-actions library-bookmark-toolbar-actions';
@@ -300,6 +288,7 @@ export class BookmarksTabView {
     }
 
     dismissTransientUi(): void {
+        this.root.querySelector('.library-toolbar-menu[open]')?.removeAttribute('open');
         this.treeViewport.dismissTransientUi();
     }
 
@@ -545,7 +534,7 @@ export class BookmarksTabView {
     }
 
     private async moveBookmark(bookmark: Bookmark): Promise<void> {
-        await this.actions.pickFolder(bookmark.folderPath || this.controller.getDefaultFolderPath(), this.controller.getTheme(), {
+        await this.actions.pickFolder(bookmark.folderPath || null, this.controller.getTheme(), {
             excludeCurrent: true,
             onSubmit: this.mutationSubmit(
                 (target) => this.controller.moveBookmark(bookmark, target),

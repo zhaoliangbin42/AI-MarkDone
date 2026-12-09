@@ -62,4 +62,31 @@ describe('formulaSourceFormat', () => {
         expect(rewriteMarkdownFormulaSources(markdown, 'equation')).toContain('| \\(x_1 + y\\) | inline |');
         expect(rewriteMarkdownFormulaSources(markdown, 'equation')).not.toContain('\\begin{equation}');
     });
+
+    it('retains blockquote and list indentation when changing display formula wrappers', () => {
+        const markdown = [
+            '> - $$',
+            '>   x^2',
+            '>   $$',
+            '>',
+            '>   After the formula.',
+        ].join('\n');
+        const fenced = (opening: string, closing: string) => [
+            `> - ${opening}`,
+            '>   x^2',
+            `>   ${closing}`,
+            '>',
+            '>   After the formula.',
+        ].join('\n');
+
+        expect(rewriteMarkdownFormulaSources(markdown, 'markdown-dollar')).toBe(markdown);
+        expect(rewriteMarkdownFormulaSources(markdown, 'latex-brackets')).toBe(fenced('\\[', '\\]'));
+        expect(rewriteMarkdownFormulaSources(markdown, 'equation')).toBe(fenced('\\begin{equation}', '\\end{equation}'));
+        expect(rewriteMarkdownFormulaSources(markdown, 'raw')).toBe('> - x^2\n>\n>   After the formula.');
+    });
+
+    it('leaves a nested display formula untouched when its closing fence is missing', () => {
+        const markdown = '> $$\n> x^2';
+        expect(rewriteMarkdownFormulaSources(markdown, 'latex-brackets')).toBe(markdown);
+    });
 });

@@ -4,6 +4,9 @@ import {
     projectChatGPTMarkdown,
 } from '@/core/content/chatgptMarkdownCleanup';
 import { DEFAULT_CONTENT_CLEANUP_SETTINGS } from '@/core/settings/content';
+import { renderMarkdownForPdfExport } from '@/services/export/saveMessagesDocument';
+import { buildMarkdownExport } from '@/services/export/saveMessagesMarkdown';
+import { renderMarkdownForReader } from '@/services/renderer/renderMarkdown';
 
 const source = [
     'Read [paper](https://example.com/paper.pdf) and https://example.com/raw. citeturn0search0',
@@ -39,5 +42,33 @@ describe('shared ChatGPT Markdown cleanup', () => {
         expect(output).not.toContain('```');
         expect(output).toContain('`https://example.com/inside-code`');
         expect(output).toContain('Read paper');
+    });
+
+    it('preserves display formulas inside a quoted list through Reader and export', () => {
+        const markdown = [
+            '> - $$',
+            '>   \\frac{1}{2}',
+            '>   $$',
+            '>',
+            '>   Explanation.',
+        ].join('\n');
+
+        const normalized = normalizeChatGPTReaderMarkdown(markdown);
+        expect(normalized).toBe(markdown);
+        for (const html of [renderMarkdownForReader(normalized).html, renderMarkdownForPdfExport(normalized)]) {
+            const template = document.createElement('template');
+            template.innerHTML = html;
+            const item = template.content.querySelector('blockquote li');
+            expect(item?.querySelector('.katex-display annotation')?.textContent).toBe('\\frac{1}{2}');
+            expect(item?.textContent).toContain('Explanation.');
+        }
+        const exported = buildMarkdownExport(
+            [{ user: 'Question', assistant: normalized }],
+            [0],
+            { title: 'Fixture', platform: 'ChatGPT', exportedAt: 0, url: 'https://chatgpt.com/c/fixture' },
+            key => key,
+            { formulaFormat: 'latex-brackets' },
+        );
+        expect(exported?.markdown).toContain('> - \\[\n>   \\frac{1}{2}\n>   \\]\n>\n>   Explanation.');
     });
 });

@@ -33,7 +33,7 @@ export class SurfaceFocusLifecycle {
         selectors?: string[];
         delayMs?: number;
     }): void {
-        this.clearPendingFocus();
+        this.cancelPendingFocus();
         const surface = params.surface ?? null;
         if (!surface) return;
 
@@ -52,7 +52,7 @@ export class SurfaceFocusLifecycle {
     }
 
     restore(fallbackRoot?: ParentNode | null): void {
-        this.clearPendingFocus();
+        this.cancelPendingFocus();
 
         const opener = this.opener;
         this.opener = null;
@@ -66,11 +66,11 @@ export class SurfaceFocusLifecycle {
     }
 
     clear(): void {
-        this.clearPendingFocus();
+        this.cancelPendingFocus();
         this.opener = null;
     }
 
-    private clearPendingFocus(): void {
+    cancelPendingFocus(): void {
         if (this.focusTimer !== null) {
             window.clearTimeout(this.focusTimer);
             this.focusTimer = null;

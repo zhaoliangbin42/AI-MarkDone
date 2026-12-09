@@ -1,6 +1,6 @@
 import { READER_READING_STYLES } from './readerStyle';
-import { CHATGPT_PAGE_WIDTH_SCALE_STEP, MIN_CHATGPT_PAGE_WIDTH_SCALE, MAX_CHATGPT_PAGE_WIDTH_SCALE, MESSAGE_CONTROL_ACTIONS, PAGE_CONTROL_ACTIONS, type AppSettings } from './types';
-import { normalizeChatGPTPageWidthScale } from './migrations';
+import { CHATGPT_DIRECTORY_MODES, CHATGPT_PAGE_WIDTH_SCALE_STEP, MIN_CHATGPT_PAGE_WIDTH_SCALE, MAX_CHATGPT_PAGE_WIDTH_SCALE, MESSAGE_CONTROL_ACTIONS, PAGE_CONTROL_ACTIONS, type AppSettings } from './types';
+import { normalizeChatGPTDirectoryMode, normalizeChatGPTPageWidthScale } from './migrations';
 import { normalizeAccentHex } from './appearance';
 import { FORMULA_SOURCE_FORMATS } from '../math/formulaSourceFormat';
 import type { SettingsFile, SettingsPreferenceChange } from '../../contracts/settingsTransfer';
@@ -65,7 +65,7 @@ export const PORTABLE_SETTINGS_FIELDS: Readonly<Record<string, FieldRule>> = Obj
     'formula.assetFontSizePx': number(16, 72, 1),
     'export.pngWidthPreset': choice('mobile', 'tablet', 'desktop', 'custom'),
     'export.pngCustomWidth': number(360, 1200, 20), 'export.pngPixelRatio': number(1, 3, 0.5),
-    'chatgptDirectory.enabled': bool, 'chatgptDirectory.mode': choice('preview', 'expanded'),
+    'chatgptDirectory.enabled': bool, 'chatgptDirectory.mode': choice(...CHATGPT_DIRECTORY_MODES),
     'chatgptDirectory.promptLabelMode': choice('head', 'headTail'),
     'chatgptDirectory.hideOfficialNavigation': bool, 'chatgptDirectory.rightInsetPx': number(0, 40, 4),
     'chatgptDirectory.previewAssistant': bool,
@@ -75,10 +75,11 @@ export const PORTABLE_SETTINGS_FIELDS: Readonly<Record<string, FieldRule>> = Obj
     'chatgptDirectory.previewFontSizePx': number(10, 24, 1),
     'chatgptDirectory.previewMaxChars': number(200, 2000, 200),
     'chatgptBehavior.restorePositionAfterSend': bool,
+    'chatgptBehavior.autoLoadDirectoryOnOpen': bool,
     'chatgptBehavior.atomicMarkdownCopyShortcut': choice('none', 'mod-c', 'mod-shift-c'),
     ...Object.fromEntries(['available', 'enabled', 'enterKeyNewline', 'boldShortcut', 'formulaSuggestions', 'formulaPreview'].map(field => [`chatgptBehavior.inputEnhancement.${field}`, bool])),
     ...Object.fromEntries(['enabled', 'ordered', 'unordered'].map(field => [`chatgptBehavior.inputEnhancement.lists.${field}`, bool])),
-    ...Object.fromEntries(['showMessageStepper', 'showPageBookmarkControl', 'showDetachedReaderControl', 'showPromptControl', 'showInputEnhancementControl', 'showRefreshNavigationControl', 'showComposerInputEnhancementControl', 'showComposerAnnotationControl', 'promptAutocomplete', 'enableArrowKeyMessageNavigation', 'pageAnnotationsEnabled', 'showPageSelectionToolbar'].map(field => [`chatgptBehavior.${field}`, bool])),
+    ...Object.fromEntries(['showAnnotationPanelControl', 'showMessageStepper', 'showPageBookmarkControl', 'showDetachedReaderControl', 'showPromptControl', 'showInputEnhancementControl', 'showRefreshNavigationControl', 'showComposerInputEnhancementControl', 'showComposerAnnotationControl', 'promptAutocomplete', 'enableArrowKeyMessageNavigation', 'pageAnnotationsEnabled', 'showPageSelectionToolbar'].map(field => [`chatgptBehavior.${field}`, bool])),
     'chatgptBehavior.pinnedPageControls': { kind: 'actions', values: PAGE_CONTROL_ACTIONS },
     'chatgptBehavior.pageWidthScale': number(MIN_CHATGPT_PAGE_WIDTH_SCALE, MAX_CHATGPT_PAGE_WIDTH_SCALE, CHATGPT_PAGE_WIDTH_SCALE_STEP),
     'chatgptBehavior.navigationSeekStepPx': number(1000, 5000, 400),
@@ -121,7 +122,8 @@ function valid(value: unknown, rule: FieldRule): boolean {
 export function isPortablePreferenceValue(path: string, value: unknown): boolean {
     return Object.prototype.hasOwnProperty.call(PORTABLE_SETTINGS_FIELDS, path) && valid(value, PORTABLE_SETTINGS_FIELDS[path]);
 }
-function normalizeLegacyPageWidth(path: string, value: unknown): unknown {
+function normalizeLegacyPreference(path: string, value: unknown): unknown {
+    if (path === 'chatgptDirectory.mode' && value === 'preview') return normalizeChatGPTDirectoryMode(value);
     // Settings files exported before the 25% step used 5% increments from 100 to 200.
     if (path === 'chatgptBehavior.pageWidthScale' && typeof value === 'number'
         && value >= 100 && value <= 200 && value % 5 === 0) {
@@ -133,7 +135,7 @@ export function projectPortableSettings(settings: AppSettings): PortableSettings
     const result: PortableSettings = {};
     for (const [path, rule] of Object.entries(PORTABLE_SETTINGS_FIELDS)) {
         if (retiredComposerFields.has(path)) continue;
-        const value = normalizeLegacyPageWidth(path, readPreferencePath(settings, path));
+        const value = normalizeLegacyPreference(path, readPreferencePath(settings, path));
         if (value !== undefined && valid(value, rule))
             writePath(result, path, value);
     }
@@ -189,7 +191,7 @@ export function parseSettingsFile(text: string, currentAppVersion?: string): {
                 }
                 continue;
             }
-            const value = normalizeLegacyPageWidth(path, rawValue);
+            const value = normalizeLegacyPreference(path, rawValue);
             const rule = Object.prototype.hasOwnProperty.call(PORTABLE_SETTINGS_FIELDS, path) ? PORTABLE_SETTINGS_FIELDS[path] : undefined;
             if (rule) {
                 if (!valid(value, rule))

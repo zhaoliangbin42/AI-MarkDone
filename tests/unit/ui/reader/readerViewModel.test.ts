@@ -12,7 +12,7 @@ describe('ReaderViewModel', () => {
         ], 1, { profile: 'bookmark-preview' });
 
         const viewModel = createReaderPanelViewModel({
-            workflow: workflow.snapshot(),
+            options: workflow.options,
             display: {
                 fullscreen: false,
                 panelSizeRatio: { widthRatio: 0.72, heightRatio: 0.82 },
@@ -33,8 +33,6 @@ describe('ReaderViewModel', () => {
         });
 
         expect(viewModel).toMatchObject({
-            items: workflow.items,
-            index: 1,
             showCopy: true,
             showOpenConversation: true,
             canOpenConversation: true,

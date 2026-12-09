@@ -1,3 +1,5 @@
+import { applyInputEnhancementPatch, type InputEnhancementPatch } from '../../../core/settings/inputEnhancement';
+import { inputEditingFields, inputFormulaFields, inputListFields } from './inputEnhancementFields';
 import type { ChatGPTInputEnhancementSettings } from '../../../core/settings/types';
 import { DEFAULT_CHATGPT_INPUT_ENHANCEMENT_SETTINGS } from '../../../core/settings/types';
 import { AppearanceScope } from '../../../style/appearanceScope';
@@ -41,7 +43,7 @@ export class InputEnhancementPopover {
     private pending = false;
     private focusedRole: string | undefined;
 
-    constructor(private readonly onChange: (settings: ChatGPTInputEnhancementSettings) => Promise<boolean>) {
+    constructor(private readonly onChange: (patch: InputEnhancementPatch) => Promise<boolean>) {
         this.host.dataset.aimdRole = 'input-enhancement-popover';
         this.host.hidden = true;
         this.panel.className = 'input-enhancement flat-workflow';
@@ -84,16 +86,17 @@ export class InputEnhancementPopover {
         close.addEventListener('click', () => this.close());
         header.append(document.createTextNode(t('settingsInputEnhancementControl')), close); this.panel.append(header);
         const heading = (key: string) => { const el = document.createElement('h3'); el.textContent = t(key); this.panel.append(el); };
-        const toggle = (key: string, checked: boolean, change: (next: ChatGPTInputEnhancementSettings, value: boolean) => void, disabled = false) => {
+        const toggle = (key: string, checked: boolean, patch: (value: boolean) => InputEnhancementPatch, disabled = false) => {
             const row = document.createElement('label'); const input = document.createElement('input'); input.type = 'checkbox'; input.checked = checked;
             input.dataset.role = key; input.disabled = this.pending || disabled;
-            input.addEventListener('change', () => void this.save(next => change(next, input.checked)));
+            input.addEventListener('change', () => void this.save(patch(input.checked)));
             row.append(document.createTextNode(t(key)), input); this.panel.append(row);
         };
         const enabled = this.settings.available && this.settings.enabled;
-        toggle('chatgptInputEnhancementMasterLabel', enabled, (next, value) => { next.available = true; next.enabled = value; });
+        toggle('chatgptInputEnhancementMasterLabel', enabled, value => ({ available: true, enabled: value }));
         heading('settingsGroupEditing');
-        toggle('chatgptInputEnhancementEnterLabel', this.settings.enterKeyNewline, (next, value) => { next.enterKeyNewline = value; }, !enabled);
+        const [enter, bold] = inputEditingFields;
+        toggle(enter[1], this.settings[enter[0]], value => ({ [enter[0]]: value }), !enabled);
         const enterHint = document.createElement('p');
         enterHint.className = 'input-enhancement__hint';
         enterHint.id = 'aimd-input-enter-native-hint';
@@ -101,24 +104,26 @@ export class InputEnhancementPopover {
         enterHint.textContent = t('chatgptInputEnhancementEnterNativeHint');
         this.panel.append(enterHint);
         this.panel.querySelector<HTMLInputElement>('[data-role="chatgptInputEnhancementEnterLabel"]')?.setAttribute('aria-describedby', enterHint.id);
-        toggle('chatgptInputEnhancementBoldLabel', this.settings.boldShortcut, (next, value) => { next.boldShortcut = value; }, !enabled);
+        toggle(bold[1], this.settings[bold[0]], value => ({ [bold[0]]: value }), !enabled);
         heading('chatgptInputEnhancementListsLabel');
-        for (const [key, label] of [['enabled', 'chatgptInputEnhancementListsLabel'], ['ordered', 'chatgptInputEnhancementOrderedListLabel'], ['unordered', 'chatgptInputEnhancementUnorderedListLabel']] as const) {
-            toggle(label, this.settings.lists[key], (next, value) => { next.lists[key] = value; }, !enabled || (key !== 'enabled' && !this.settings.lists.enabled));
+        for (const [key, label] of inputListFields) {
+            toggle(label, this.settings.lists[key], value => ({ lists: { [key]: value } }), !enabled || (key !== 'enabled' && !this.settings.lists.enabled));
         }
         heading('settingsGroupFormulaAssistant');
-        toggle('chatgptInputEnhancementFormulaSuggestionsLabel', this.settings.formulaSuggestions, (next, value) => { next.formulaSuggestions = value; }, !enabled);
-        toggle('chatgptInputEnhancementFormulaPreviewLabel', this.settings.formulaPreview, (next, value) => { next.formulaPreview = value; }, !enabled);
+        for (const [field, label] of inputFormulaFields) {
+            toggle(label, this.settings[field], value => ({ [field]: value }), !enabled);
+        }
         if (!this.host.hidden && !this.pending && this.focusedRole) {
             this.panel.querySelector<HTMLInputElement>(`[data-role="${this.focusedRole}"]`)?.focus({ preventScroll: true });
         }
     }
-    private async save(change: (next: ChatGPTInputEnhancementSettings) => void): Promise<void> {
+    private async save(patch: InputEnhancementPatch): Promise<void> {
         if (this.pending) return;
-        const previous = clone(this.settings); const next = clone(previous); change(next);
+        const previous = this.settings;
+        const next = applyInputEnhancementPatch(previous, patch);
         this.settings = next; this.pending = true; this.render();
-        try { if (!await this.onChange(clone(next))) throw new Error('save'); }
-        catch { this.settings = previous; showToast({ text: t('settingsSaveFailed'), tone: 'error' }); }
+        try { if (!await this.onChange(patch)) throw new Error('save'); }
+        catch { if (this.settings === next) this.settings = previous; showToast({ text: t('settingsSaveFailed'), tone: 'error' }); }
         finally { this.pending = false; this.render(); }
     }
 }

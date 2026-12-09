@@ -1,3 +1,4 @@
+import { previewCreditHtml } from '../components/previewCredit';
 import { promptIcon } from '../../../assets/workspaceIcons';
 import type { PromptRecord } from '../../../core/prompts/promptLibrary';
 import { checkIcon, chevronDownIcon, plusIcon, trashIcon, xIcon } from '../../../assets/icons';
@@ -16,6 +17,7 @@ export type PromptSurfaceView = {
     statusMessage: string;
     dataState?: PromptDataState;
     manualAutocomplete?: boolean;
+    canComposeAnnotations?: boolean;
     canInsert?: boolean;
     busy?: boolean;
 };
@@ -174,16 +176,22 @@ export class PromptSurfaceRenderer {
             list.append(empty);
         }
         const hint = document.createElement('p');
-        hint.className = 'prompt-autocomplete-hint aimd-material-chrome';
+        hint.className = 'prompt-autocomplete-hint';
         hint.dataset.role = 'prompt-autocomplete-hint';
-        const hintKey = view.manualAutocomplete ? 'promptManualAutocompleteHint' : 'promptAutocompleteKeyboardHint';
+        const hintKey = view.manualAutocomplete ? 'promptManualAutocompleteHint'
+            : view.canComposeAnnotations ? 'promptAutocompleteKeyboardHint' : 'promptBasicAutocompleteHint';
         const localizedHint = t(hintKey);
         hint.textContent = localizedHint === hintKey
             ? view.manualAutocomplete
                 ? 'Type a title or trigger to filter; ↑ ↓ select, Enter/Tab insert, Esc close.'
-                : String.raw`Type \ + a trigger; ↑ ↓ select, Enter/Tab insert, → insert Prompt + current annotations when available, Esc close.`
+                : view.canComposeAnnotations ? '↑ ↓ select, Enter/Tab insert, → insert with annotations, Esc close.'
+                    : '↑ ↓ select, Enter/Tab insert, Esc close.'
             : localizedHint;
-        this.root.appendChild(hint);
+        const footer = document.createElement('div');
+        footer.className = 'prompt-autocomplete-footer aimd-material-chrome';
+        footer.append(hint);
+        footer.insertAdjacentHTML('beforeend', previewCreditHtml);
+        this.root.appendChild(footer);
     }
 
     private renderManager(view: PromptSurfaceView): void {

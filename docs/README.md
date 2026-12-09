@@ -25,11 +25,16 @@
 
 ### Refactor And Closeout Records
 
+- [Runtime performance and toolbar recovery](plans/2026-11-12-performance-implementation.md)
+  - implementation, paired synthetic benchmarks and installed-Chrome formula,
+    navigation and Library verification
+
 - [ChatGPT discovery and consumer alignment](plans/2026-10-20-content-discovery-consumer-alignment.md)
   - streaming placeholder admission, retained-owner transitions and shared consumer validation
 
 - [Composer preview and Library search investigation](plans/2026-10-16-composer-preview-and-bookmark-search.md)
-  - repaired Shadow DOM search input; installed formula renderer investigation remains open
+  - historical Shadow DOM search repair and formula diagnostics; later native
+    formula acceptance is recorded in the runtime performance closeout above
 
 - [Highlight recoloring and mixed selections](plans/2026-10-15-highlight-selection.md)
   - storage-order regression, shared text fragments, persistence and Chrome acceptance
