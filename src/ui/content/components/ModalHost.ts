@@ -2,6 +2,9 @@ import { alertTriangleIcon, xCircleIcon, infoIcon } from '../../../assets/icons'
 import { xIcon } from '../../../assets/workspaceIcons';
 import { ensureStyle } from '../../../style/shadow';
 import { t } from './i18n';
+import { wrapDialogTab } from './dialogKeyboardScope';
+import { isCompositionKey } from './inputEventBoundary';
+import { getDeepActiveElement } from './surfaceFocusLifecycle';
 import { beginSurfaceMotionClose, setSurfaceMotionOpening } from './motionLifecycle';
 import { getModalHostCss } from './styles/modalHostCss';
 import {
@@ -27,6 +30,7 @@ type ConfirmOptions = ModalBase & {
 
 type PromptOptions = ModalBase & {
     placeholder?: string;
+    inputRole?: string;
     defaultValue?: string;
     confirmText: string;
     cancelText: string;
@@ -48,13 +52,13 @@ type CustomOptions = {
 export class ModalHost {
     private root: ShadowRoot | HTMLElement;
     private container: HTMLElement;
-    private focusStack: Array<HTMLElement | null> = [];
+    private readonly openers = new WeakMap<Element, HTMLElement | null>();
 
-    constructor(root: ShadowRoot | HTMLElement) {
+    constructor(root: ShadowRoot | HTMLElement, styles: 'standalone' | 'in-panel' = 'standalone') {
         this.root = root;
         this.container = document.createElement('div');
         this.container.className = 'mock-modal-host';
-        this.ensureStyles();
+        if (styles === 'standalone') this.ensureStyles();
         this.root.appendChild(this.container);
         this.installLocalEventBoundary();
     }
@@ -83,7 +87,7 @@ export class ModalHost {
                 okBtn.dataset.action = 'modal-cancel';
                 okBtn.addEventListener('click', () => close());
                 footer.appendChild(okBtn);
-                window.setTimeout(() => okBtn.focus(), 0);
+                return okBtn;
             },
         });
     }
@@ -116,7 +120,7 @@ export class ModalHost {
                     });
 
                     footer.append(cancelBtn, confirmBtn);
-                    window.setTimeout(() => confirmBtn.focus(), 0);
+                    return opts.danger ? cancelBtn : confirmBtn;
                 },
                 onDismiss: () => resolve(false),
             });
@@ -134,15 +138,23 @@ export class ModalHost {
                     const input = document.createElement('input');
                     input.type = 'text';
                     input.className = 'mock-modal__input aimd-field-control aimd-field-control--standalone';
+                    if (opts.inputRole) input.dataset.role = opts.inputRole;
                     input.placeholder = opts.placeholder ?? '';
                     input.value = opts.defaultValue ?? '';
 
                     const error = document.createElement('div');
                     error.className = 'mock-modal__error';
+                    error.setAttribute('role', 'alert');
+                    const setError = (message: string) => {
+                        error.textContent = message;
+                        if (message) input.setAttribute('aria-invalid', 'true');
+                        else input.removeAttribute('aria-invalid');
+                    };
+                    input.addEventListener('input', () => setError(''));
 
                     body.append(input, error);
 
-                    return { input, error };
+                    return { input, error, setError };
                 },
                 footer: (footer, close, ctx) => {
                     const cancelBtn = document.createElement('button');
@@ -165,34 +177,46 @@ export class ModalHost {
                     const runValidate = (): boolean => {
                         if (!opts.validate || !ctx) return true;
                         const res = opts.validate(ctx.input.value);
-                        ctx.error.textContent = res.ok ? '' : (res.message ?? '');
+                        ctx.setError(res.ok ? '' : (res.message ?? ''));
+                        if (!res.ok) ctx.input.focus({ preventScroll: true });
                         return res.ok;
                     };
 
                     confirmBtn.addEventListener('click', async () => {
-                        if (!ctx || confirmBtn.disabled || !runValidate()) return;
+                        const dialog = confirmBtn.closest<HTMLElement>('.mock-modal');
+                        if (!ctx || !dialog || dialog.dataset.motionState === 'closing' || confirmBtn.disabled || !runValidate()) return;
                         const value = ctx.input.value;
+                        // Keep keyboard ownership while both editable controls are disabled.
+                        dialog.setAttribute('aria-busy', 'true');
+                        dialog.focus({ preventScroll: true });
                         confirmBtn.disabled = true;
                         ctx.input.disabled = true;
                         try {
                             const message = await opts.onSubmit?.(value);
-                            if (message) { ctx.error.textContent = message; return; }
+                            if (message) { ctx.setError(message); return; }
                             close();
                             resolve(value);
                         } catch (error) {
-                            ctx.error.textContent = error instanceof Error ? error.message : t('operationFailed');
+                            ctx.setError(error instanceof Error ? error.message : t('operationFailed'));
                         } finally {
+                            dialog.removeAttribute('aria-busy');
                             confirmBtn.disabled = false;
                             ctx.input.disabled = false;
+                            if (ctx.error.textContent && this.container.lastElementChild?.contains(ctx.input)
+                                && !ctx.input.closest('[data-motion-state="closing"]')) {
+                                ctx.input.focus({ preventScroll: true });
+                            }
                         }
                     });
 
                     footer.append(cancelBtn, confirmBtn);
                     if (ctx) {
                         ctx.input.addEventListener('keydown', (e) => {
-                            if (e.key === 'Enter') confirmBtn.click();
+                            if (e.key !== 'Enter' || e.defaultPrevented || isCompositionKey(e)) return;
+                            e.preventDefault();
+                            confirmBtn.click();
                         });
-                        window.setTimeout(() => ctx.input.focus(), 0);
+                        return ctx.input;
                     }
                 },
                 onDismiss: () => resolve(null),
@@ -219,7 +243,7 @@ export class ModalHost {
                     okBtn.dataset.action = 'modal-cancel';
                     okBtn.addEventListener('click', () => close());
                     footer.appendChild(okBtn);
-                    window.setTimeout(() => okBtn.focus(), 0);
+                    return okBtn;
                 }
             },
             onDismiss: opts.onDismiss,
@@ -232,24 +256,29 @@ export class ModalHost {
         kind: ModalKind;
         title: string;
         message?: string;
-        body?: (body: HTMLElement) => { input: HTMLInputElement; error: HTMLElement } | void;
-        footer: (footer: HTMLElement, close: () => void, ctx?: { input: HTMLInputElement; error: HTMLElement }) => void;
+        body?: (body: HTMLElement) => PromptContext | void;
+        footer: (footer: HTMLElement, close: () => void, ctx?: PromptContext) => HTMLElement | void;
         canDismiss?: () => boolean;
         onDismiss?: () => void;
         onClosed?: () => void;
         dialogClassName?: string;
     }): Promise<void> {
-        this.focusStack.push((document.activeElement as HTMLElement | null) ?? null);
-
         const overlay = document.createElement('div');
         overlay.className = 'mock-modal-overlay';
         overlay.dataset.kind = params.kind;
+        // Replacing a closing dialog must retain its opener even if its
+        // animation ends after the replacement has taken focus.
+        const previous = this.container.lastElementChild as HTMLElement | null;
+        const opener = previous?.dataset.motionState === 'closing'
+            ? this.openers.get(previous) ?? null : getDeepActiveElement(this.container.ownerDocument);
+        this.openers.set(overlay, opener);
 
         const dialog = markTransientRoot(document.createElement('div'));
         dialog.className = ['mock-modal', 'flat-workflow', params.dialogClassName].filter(Boolean).join(' ');
         dialog.dataset.kind = params.kind;
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
+        dialog.tabIndex = -1;
 
         const header = document.createElement('div');
         header.className = 'mock-modal__head';
@@ -263,6 +292,8 @@ export class ModalHost {
         const titleCopy = document.createElement('div');
         titleCopy.className = 'mock-modal__title-copy';
         const title = document.createElement('strong');
+        title.id = 'aimd-modal-title-' + crypto.randomUUID();
+        dialog.setAttribute('aria-labelledby', title.id);
         title.textContent = params.title;
         titleCopy.appendChild(title);
 
@@ -280,29 +311,32 @@ export class ModalHost {
         content.className = 'mock-modal__content flat-workflow__body';
         if (params.message) {
             const msg = document.createElement('p');
+            msg.id = title.id + '-message';
+            dialog.setAttribute('aria-describedby', msg.id);
             msg.className = 'mock-modal__message';
             msg.textContent = params.message;
             content.appendChild(msg);
         }
 
-        const ctx = params.body ? (params.body(content) as any) : undefined;
+        const ctx = params.body?.(content) || undefined;
+        if (ctx) {
+            ctx.input.setAttribute('aria-labelledby', title.id);
+            ctx.error.id = title.id + '-error';
+            ctx.input.setAttribute('aria-describedby', ctx.error.id);
+        }
 
         const footer = document.createElement('div');
         footer.className = 'mock-modal__footer';
         let outsideDismissBoundary: TransientOutsideDismissBoundaryHandle | null = null;
 
         const restoreFocus = () => {
-            const previous = this.focusStack.pop() ?? null;
-            if (previous?.isConnected) {
-                previous.focus({ preventScroll: true } as any);
+            const top = this.container.lastElementChild;
+            if (opener?.isConnected && (!top || top.contains(opener))) {
+                opener.focus({ preventScroll: true });
                 return;
             }
 
-            const topOverlay = this.container.lastElementChild as HTMLElement | null;
-            const fallback = topOverlay?.querySelector<HTMLElement>(
-                'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-            );
-            fallback?.focus?.({ preventScroll: true } as any);
+            top?.querySelector<HTMLButtonElement>('.mock-modal__close')?.focus({ preventScroll: true });
         };
 
         const dismiss = () => {
@@ -317,18 +351,14 @@ export class ModalHost {
                 shell: dialog,
                 backdrop: overlay,
                 onClosed: () => {
-                    cleanup();
+                    const wasTop = overlay.isConnected && this.container.lastElementChild === overlay;
+                    outsideDismissBoundary?.detach();
                     overlay.remove();
+                    if (wasTop) restoreFocus();
                     params.onClosed?.();
                 },
                 fallbackMs: 600,
             });
-        };
-
-        const cleanup = () => {
-            outsideDismissBoundary?.detach();
-            outsideDismissBoundary = null;
-            restoreFocus();
         };
 
         outsideDismissBoundary = installTransientOutsideDismissBoundary({
@@ -342,6 +372,7 @@ export class ModalHost {
         });
 
         dialog.addEventListener('keydown', (event) => {
+            if (event.defaultPrevented || isCompositionKey(event) || this.container.lastElementChild !== overlay) return;
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
@@ -349,46 +380,24 @@ export class ModalHost {
                 return;
             }
 
-            if (event.key !== 'Tab') return;
-            const focusables = getFocusableElements(dialog);
-            if (focusables.length === 0) {
-                event.preventDefault();
-                closeBtn.focus({ preventScroll: true } as any);
-                return;
-            }
-
-            const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            const first = focusables[0]!;
-            const last = focusables[focusables.length - 1]!;
-
-            if (!event.shiftKey && current === last) {
-                event.preventDefault();
-                first.focus({ preventScroll: true } as any);
-                return;
-            }
-
-            if (event.shiftKey && (current === first || current === dialog)) {
-                event.preventDefault();
-                last.focus({ preventScroll: true } as any);
-            }
+            if (event.key === 'Tab') wrapDialogTab(event, dialog);
         });
 
-        params.footer(footer, close, ctx);
+        const initialFocus = params.footer(footer, close, ctx) || closeBtn;
 
         dialog.append(header, content, footer);
         overlay.appendChild(dialog);
         this.container.appendChild(overlay);
         setSurfaceMotionOpening([overlay, dialog]);
 
-        window.setTimeout(() => {
-            getFocusableElements(dialog)[0]?.focus?.({ preventScroll: true } as any);
-        }, 0);
+        if (dialog.isConnected && this.container.lastElementChild === overlay) initialFocus.focus({ preventScroll: true });
     }
 
     private ensureStyles(): void {
         const cssText = getModalHostCss();
-        if (this.root instanceof ShadowRoot) {
-            ensureStyle(this.root, cssText, { id: 'aimd-modal-host-structure' });
+        const owner = this.root.getRootNode();
+        if (owner instanceof ShadowRoot) {
+            ensureStyle(owner, cssText, { id: 'aimd-modal-host-structure' });
             return;
         }
 
@@ -413,13 +422,7 @@ export class ModalHost {
     }
 }
 
-function getFocusableElements(root: HTMLElement): HTMLElement[] {
-    return Array.from(
-        root.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-    ).filter((element) => !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true');
-}
+type PromptContext = { input: HTMLInputElement; error: HTMLElement; setError: (message: string) => void };
 
 function getKindIcon(kind: ModalKind): string {
     if (kind === 'warning') return alertTriangleIcon;

@@ -36,6 +36,7 @@ import {
 } from '../prompts/PromptSurfaceRenderer';
 import { getPromptSurfaceCss } from '../prompts/promptSurfaceCss';
 import { ChatGPTComposerBindingSource, type ChatGPTComposerInput } from './ChatGPTComposerBindingSource';
+import { hostOwnsComposerKeys } from '../shortcuts/shortcutEventScope';
 
 type ComposerInput = ChatGPTComposerInput;
 type AnnotationComposer = (userPrompt: string) => string;
@@ -102,19 +103,13 @@ export class ChatGPTPromptAutocompleteController {
         this.initialized = true;
         this.ensureLocaleSubscription();
         this.bindGlobalKeydown();
-        this.bindComposer();
-        this.unsubscribeBinding = this.bindingSource.subscribe(() => this.bindComposer());
+        this.unsubscribeBinding = this.bindingSource.subscribe(input => this.bindComposer(input));
     }
 
     attachExternalComposer(input: ComposerInput): () => void {
         this.composerOverride = input;
-        if (!this.initialized) {
-            this.initialized = true;
-            this.ensureLocaleSubscription();
-            this.bindGlobalKeydown();
-            this.unsubscribeBinding = this.bindingSource.subscribe(() => this.bindComposer());
-        }
-        this.bindComposer();
+        if (this.initialized) this.bindComposer();
+        else this.init();
         return () => {
             if (this.composerOverride !== input) return;
             if (this.workflow.state.mode === 'autocomplete') this.close();
@@ -181,7 +176,7 @@ export class ChatGPTPromptAutocompleteController {
     }
 
     hasKeyboardFocus(event: KeyboardEvent): boolean {
-        return this.isEventFromActiveComposer(event);
+        return !this.composing && this.isEventFromActiveComposer(event);
     }
 
     canOpenSuggestions(event?: KeyboardEvent): boolean {
@@ -222,8 +217,8 @@ export class ChatGPTPromptAutocompleteController {
         this.teardownSurface(true);
     }
 
-    private bindComposer(): void {
-        const next = this.getComposerInput();
+    private bindComposer(discovered?: ComposerInput | null): void {
+        const next = this.getComposerInput(discovered);
         if (next === this.composer) return;
         this.detachComposer();
         if (!next) return;
@@ -247,6 +242,7 @@ export class ChatGPTPromptAutocompleteController {
         this.composer.removeEventListener('compositionend', this.onCompositionEnd);
         this.composer.removeEventListener('blur', this.clearHeldCommitKey);
         this.clearHeldCommitKey();
+        this.composing = false;
         this.composer = null;
     }
 
@@ -264,11 +260,12 @@ export class ChatGPTPromptAutocompleteController {
         this.clearHeldCommitKey();
     }
 
-    private getComposerInput(): ComposerInput | null {
+    private getComposerInput(discovered?: ComposerInput | null): ComposerInput | null {
         if (this.composerOverride) {
             if (this.composerOverride.isConnected) return this.composerOverride;
             this.composerOverride = null;
         }
+        if (discovered !== undefined) return discovered;
         try {
             return this.adapter.getComposerInputElement?.() ?? null;
         } catch {
@@ -344,10 +341,12 @@ export class ChatGPTPromptAutocompleteController {
 
     private isAutocompleteKeyEvent(event: KeyboardEvent): boolean {
         return !event.defaultPrevented
+            && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
             && !event.isComposing
             && !this.composing
             && event.keyCode !== 229
-            && this.workflow.state.mode === 'autocomplete';
+            && this.workflow.state.mode === 'autocomplete'
+            && (!this.composer || this.composerOverride === this.composer || !hostOwnsComposerKeys(this.composer));
     }
 
     private isEventFromActiveComposer(event: KeyboardEvent): boolean {
@@ -375,7 +374,7 @@ export class ChatGPTPromptAutocompleteController {
             this.renderer?.syncAutocompleteSelection(this.workflow.state.selectedIndex, true);
             return;
         }
-        if (event.key === 'ArrowRight' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (event.key === 'ArrowRight') {
             const prompt = state.suggestions[state.selectedIndex];
             const token = state.activeToken;
             if (!prompt || !token || !this.annotationComposer) return;

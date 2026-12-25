@@ -60,6 +60,7 @@ export async function showChangelogNoticeIfNeeded(params: ChangelogNoticePresent
 
     await params.modalHost.showCustom({
         kind: 'info',
+        dialogClassName: 'mock-modal--changelog',
         title: tr('changelogNoticeTitle', `What's new in AI-MarkDone ${latestEntry.version}`, [latestEntry.version]),
         body: buildChangelogNoticeBody(latestEntry, params.resolveAssetUrl),
         footer: (footer, close) => {
@@ -137,16 +138,22 @@ function buildChangelogNoticeBody(
 
 function getChangelogNoticeCss(): string {
     return `
+.mock-modal--changelog {
+  --_modal-content-max-width: 660px;
+}
 .changelog-notice-modal {
+  min-width: 0;
   display: grid;
   gap: var(--aimd-space-4);
+  overflow-wrap: anywhere;
 }
 
 .changelog-notice-modal__date {
   margin: 0;
-  color: color-mix(in srgb, var(--aimd-text-tertiary) 92%, transparent);
-  font-size: var(--aimd-text-xs);
-  line-height: 1.5;
+  color: var(--aimd-text-secondary);
+  font-size: var(--aimd-text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--aimd-leading-normal);
 }
 
 .changelog-notice-modal__content,
@@ -155,52 +162,45 @@ function getChangelogNoticeCss(): string {
   gap: var(--aimd-space-3);
 }
 
-.changelog-entry-section {
+.changelog-notice-modal .changelog-entry-section {
   display: grid;
   gap: var(--aimd-space-2);
 }
 
-.changelog-entry-section__title {
+.changelog-notice-modal .changelog-entry-section__title {
   margin: 0;
   color: var(--aimd-text-primary);
-  font-size: var(--aimd-text-base);
-  font-weight: var(--aimd-font-medium);
-  line-height: 1.35;
+  font-size: var(--aimd-text-lg);
+  font-weight: var(--aimd-font-semibold);
+  line-height: var(--aimd-leading-normal);
 }
 
-.changelog-entry-section__body,
-.info-copy-stack {
+.changelog-notice-modal .changelog-entry-section__body {
   display: grid;
   gap: var(--aimd-space-3);
 }
 
-.info-copy {
+.changelog-notice-modal .info-copy,
+.changelog-notice-modal .info-list li {
   margin: 0;
-  color: color-mix(in srgb, var(--aimd-text-secondary) 92%, transparent);
-  font-size: var(--aimd-text-sm);
-  line-height: 1.7;
+  color: var(--aimd-text-primary);
+  font-size: var(--aimd-text-item);
+  font-weight: var(--aimd-font-regular);
+  line-height: var(--aimd-leading-reading);
 }
 
-.info-copy a,
-.info-mark a,
-.info-list a {
-  color: var(--aimd-interactive-primary);
+.changelog-notice-modal .info-copy strong { font-weight: var(--aimd-font-semibold); }
+.changelog-notice-modal a, .changelog-notice-modal .info-mark {
+  color: var(--aimd-text-accent);
   text-decoration: none;
   font-weight: var(--aimd-font-semibold);
 }
 
-.info-copy a:hover,
-.info-mark a:hover,
-.info-list a:hover {
+.changelog-notice-modal a:hover {
   text-decoration: underline;
 }
 
-.info-mark {
-  color: var(--aimd-interactive-primary);
-  font-weight: var(--aimd-font-semibold);
-}
-
-.info-media {
+.changelog-notice-modal .info-media {
   margin: 0;
   padding: var(--aimd-space-3);
   border-radius: var(--aimd-radius-md);
@@ -208,7 +208,7 @@ function getChangelogNoticeCss(): string {
   background: color-mix(in srgb, var(--aimd-bg-primary) 96%, transparent);
 }
 
-.info-media__image {
+.changelog-notice-modal .info-media__image {
   display: block;
   width: 100%;
   max-width: 100%;
@@ -216,7 +216,7 @@ function getChangelogNoticeCss(): string {
   border-radius: calc(var(--aimd-radius-md) - var(--aimd-space-1));
 }
 
-.info-list {
+.changelog-notice-modal .info-list {
   margin: 0;
   padding-left: var(--aimd-space-5);
   display: grid;
@@ -224,10 +224,5 @@ function getChangelogNoticeCss(): string {
   color: var(--aimd-text-primary);
 }
 
-.info-list li {
-  color: color-mix(in srgb, var(--aimd-text-primary) 92%, transparent);
-  font-size: var(--aimd-text-sm);
-  line-height: 1.65;
-}
 `;
 }

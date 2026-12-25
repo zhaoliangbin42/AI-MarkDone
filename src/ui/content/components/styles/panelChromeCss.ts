@@ -1,11 +1,15 @@
-import { getSharedBackdropMotionCss } from './sharedBackdropMotionCss';
 import { getPanelMotionCss } from './panelMotionCss';
 
 /** Panel geometry; final appearance belongs to getSurfaceMaterialCss(). */
 export function getPanelChromeCss(): string {
     return `
-${getSharedBackdropMotionCss()}
 ${getPanelMotionCss()}
+.panel-stage__overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--aimd-workspace-scrim);
+}
+
 .panel-window {
   position: fixed;
   inset: 50% auto auto 50%;
@@ -170,7 +174,7 @@ ${getPanelMotionCss()}
   justify-content: center;
   gap: var(--aimd-space-2);
   font-size: var(--aimd-button-label-size);
-  line-height: 1;
+  line-height: var(--aimd-leading-label);
   font-weight: var(--aimd-font-medium);
 }
 
@@ -187,6 +191,10 @@ ${getPanelMotionCss()}
 }
 
 @media (max-width: 900px) {
+  .panel-header__title, .panel-header__meta h2, .aimd-panel-title {
+    font-size: var(--aimd-panel-title-size-compact);
+  }
+
   .panel-header {
     min-height: var(--aimd-panel-header-height-compact);
     padding: var(--aimd-panel-header-padding-block-compact) var(--aimd-panel-header-padding-inline-compact);

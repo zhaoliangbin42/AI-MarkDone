@@ -139,23 +139,28 @@ export class MarkFolderNavigation {
             return catalog.conversations.some(c => readerAnnotationDocumentKey(c.document) === readerAnnotationDocumentKey(operation.document) && c.customTitle === (operation.title?.trim() || null));
         return operation.documents.every(document => catalog.conversations.some(c => readerAnnotationDocumentKey(c.document) === readerAnnotationDocumentKey(document) && c.folderId === operation.folderId));
     }
-    async commit(operation: MarkLibraryOperation): Promise<void> {
-        if (this.pending || !this.available)
-            throw new Error(t('librarySaveFailed'));
+    failureMessage(revision: number): string {
+        return t(this.available && revision === this.catalog.revision ? 'libraryFolderSaveFailed' : 'libraryCatalogChanged');
+    }
+    async commit(operation: MarkLibraryOperation, revision: number): Promise<void> {
+        // A dialog carries its original name, parent and targets through retries.
+        // A storage notification must never silently rebase that intent.
+        if (this.pending || !this.available || revision !== this.catalog.revision)
+            throw new Error(this.failureMessage(revision));
         this.pending = true;
         this.setBusy(true);
         try {
             let next: MarkCatalog;
             try {
-                next = await markLibraryClient.mutate(operation, this.catalog.revision);
+                next = await markLibraryClient.mutate(operation, revision);
             }
             catch (error) {
                 // Unknown delivery is reconciled by reading; never blindly repeat a mutation.
                 next = await markLibraryClient.get();
                 this.update(next);
                 this.updated();
-                if (!this.satisfied(operation, next))
-                    throw error;
+                if (!this.satisfied(operation, next)) throw error;
+                return;
             }
             this.update(next);
             this.updated();
@@ -166,23 +171,25 @@ export class MarkFolderNavigation {
         }
     }
     private async renameFolder(folder?: MarkFolder): Promise<void> {
+        const revision = this.catalog.revision;
         const id = folder?.id ?? crypto.randomUUID();
         const parentId = folder ? folder.parentId : this.scope ?? null;
         await this.modal.prompt({ canDismiss: () => !this.pending, kind: 'info', title: t(folder ? 'renameFolder' : 'createFolder'), message: '', defaultValue: folder?.name ?? '', confirmText: t('btnSave'), cancelText: t('btnCancel'),
             validate: value => ({ ok: PathUtils.getFolderNameValidation(value).isValid, message: t('libraryFolderNameInvalid') }),
             onSubmit: async (name) => { try {
-                await this.commit({ type: 'folder-put', create: !folder, id, parentId, name });
+                await this.commit({ type: 'folder-put', create: !folder, id, parentId, name }, revision);
                 if (parentId)
                     this.expanded.add(parentId);
                 this.select(id);
                 return null;
             }
             catch {
-                return t('libraryFolderSaveFailed');
+                return this.failureMessage(revision);
             } },
         });
     }
     private async removeFolder(folder: MarkFolder): Promise<void> {
+        const revision = this.catalog.revision;
         const occupied = this.catalog.folders.some(f => f.parentId === folder.id) || this.catalog.conversations.some(c => c.folderId === folder.id);
         if (occupied) {
             await this.modal.alert({ kind: 'info', title: t('deleteFolder'), message: t('libraryFolderNotEmpty'), confirmText: t('btnOk') });
@@ -190,17 +197,17 @@ export class MarkFolderNavigation {
         }
         if (await this.modal.confirm({ kind: 'warning', title: t('deleteFolder'), message: folder.name, confirmText: t('btnDelete'), cancelText: t('btnCancel'), danger: true })) {
             try {
-                await this.commit({ type: 'folder-remove', id: folder.id });
+                await this.commit({ type: 'folder-remove', id: folder.id }, revision);
                 this.select(undefined);
             }
             catch {
-                await this.modal.alert({ kind: 'error', title: t('deleteFolder'), message: t('libraryFolderSaveFailed'), confirmText: t('btnOk') });
+                await this.modal.alert({ kind: 'error', title: t('deleteFolder'), message: this.failureMessage(revision), confirmText: t('btnOk') });
             }
         }
     }
     private async moveFolder(folder: MarkFolder): Promise<void> {
-        await this.chooseFolder(t('moveFolder'), folder.parentId, async target => {
-            await this.commit({ type: 'folder-put', id: folder.id, name: folder.name, parentId: target });
+        await this.chooseFolder(t('moveFolder'), folder.parentId, async (target, revision) => {
+            await this.commit({ type: 'folder-put', id: folder.id, name: folder.name, parentId: target }, revision);
             for (let parent = target; parent; parent = this.catalog.folders.find(f => f.id === parent)?.parentId ?? null)
                 this.expanded.add(parent);
             this.select(folder.id);
@@ -208,9 +215,10 @@ export class MarkFolderNavigation {
     }
     async moveConversations(documents: ReaderAnnotationDocument[]): Promise<void> {
         const current = documents.length === 1 ? this.folderFor(documents[0]) : undefined;
-        await this.chooseFolder(t('libraryMoveConversations'), current, target => this.commit({ type: 'move', documents, folderId: target }));
+        await this.chooseFolder(t('libraryMoveConversations'), current, (target, revision) => this.commit({ type: 'move', documents, folderId: target }, revision));
     }
-    private async chooseFolder(title: string, current: MarkFolderScope, save: (target: string | null) => Promise<void>, exclude?: string): Promise<void> {
+    private async chooseFolder(title: string, current: MarkFolderScope, save: (target: string | null, revision: number) => Promise<void>, exclude?: string): Promise<void> {
+        const revision = this.catalog.revision;
         const body = document.createElement('div');
         body.className = 'library-folder-picker';
         const note = document.createElement('p');
@@ -306,10 +314,10 @@ export class MarkFolderNavigation {
             error.textContent = '';
             sync();
             try {
-                await save(selectedValue === '' ? null : selectedValue);
+                await save(selectedValue === '' ? null : selectedValue, revision);
                 close();
             } catch {
-                error.textContent = t('libraryFolderSaveFailed');
+                error.textContent = this.failureMessage(revision);
             } finally {
                 submitting = false;
                 sync();

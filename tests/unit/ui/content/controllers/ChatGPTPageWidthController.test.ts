@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatGPTPageWidthController } from '@/ui/content/controllers/ChatGPTPageWidthController';
 
 const currentLayoutControllers: ChatGPTPageWidthController[] = [];
@@ -129,6 +129,57 @@ describe('ChatGPTPageWidthController', () => {
         await Promise.resolve();
 
         expect(document.getElementById('aimd-chatgpt-page-width-style')?.textContent).toContain('max-width: 1350px');
+    });
+
+    it('limits late discovery to newly mounted subtrees instead of rescanning the page while replies stream', async () => {
+        const controller = new ChatGPTPageWidthController();
+        currentLayoutControllers.push(controller);
+        const stream = document.createElement('article');
+        document.body.append(stream);
+        controller.setScale(150);
+        const scans = vi.spyOn(document, 'querySelectorAll');
+        const measures = vi.spyOn(window, 'getComputedStyle');
+        for (let i = 0; i < 20; i++) {
+            stream.append(document.createElement('span'));
+            await Promise.resolve();
+        }
+        expect(scans).not.toHaveBeenCalled();
+        expect(measures).not.toHaveBeenCalled();
+
+        appendConversationNode('740px');
+        await Promise.resolve();
+        expect(document.getElementById('aimd-chatgpt-page-width-style')?.textContent).toContain('max-width: 1110px');
+        expect(scans).not.toHaveBeenCalled();
+        expect(measures).toHaveBeenCalledOnce();
+    });
+
+    it('ignores detached additions, picks up the live limiter itself and leaves identical settings untouched', async () => {
+        const controller = new ChatGPTPageWidthController();
+        currentLayoutControllers.push(controller);
+        controller.setScale(125);
+        appendComposerWidthNode('888px').remove();
+        appendComposerWidthNode('800px');
+        await Promise.resolve();
+        const style = document.getElementById('aimd-chatgpt-page-width-style')!;
+        expect(style.textContent).toContain('max-width: 1000px');
+        const rendered = style.firstChild;
+        controller.setScale(125);
+        expect(style.firstChild).toBe(rendered);
+    });
+
+    it.each([false, true])('recognizes a late limiter when ChatGPT populates a shell (nested: %s)', async nested => {
+        const shell = document.createElement('div');
+        const child = document.createElement('div');
+        shell.append(child);
+        document.body.append(shell);
+        const controller = new ChatGPTPageWidthController();
+        currentLayoutControllers.push(controller);
+        controller.setScale(125);
+        shell.className = 'max-w-(--thread-body-max-width)';
+        shell.style.maxWidth = '720px';
+        (nested ? child : shell).append(document.createElement('article'));
+        await Promise.resolve();
+        expect(document.getElementById('aimd-chatgpt-page-width-style')?.textContent).toContain('max-width: 900px');
     });
 
     it('removes injected state on dispose', () => {

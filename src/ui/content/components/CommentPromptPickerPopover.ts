@@ -2,6 +2,7 @@ import { xIcon } from '../../../assets/icons';
 import { createIcon } from './Icon';
 import { ensureStyle } from '../../../style/shadow';
 import { markTransientRoot } from './transientUi';
+import { isCompositionKey } from './inputEventBoundary';
 import type { Theme } from '../../../core/types/theme';
 import { getSurfaceMaterialCss } from './styles/surfaceMaterialCss';
 import { getFlatWorkflowCss } from './styles/flatWorkflowCss';
@@ -68,9 +69,9 @@ function getCss(): string {
 
 .comment-prompt-picker__title {
   margin: 0;
-  font-size: var(--aimd-text-sm);
-  line-height: 1.4;
-  font-weight: var(--aimd-font-medium);
+  font-size: var(--aimd-text-lg);
+  line-height: var(--aimd-panel-title-line-height);
+  font-weight: var(--aimd-font-semibold);
   color: var(--aimd-text-primary);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -102,8 +103,8 @@ function getCss(): string {
 
 .comment-prompt-picker__item-title {
   display: block;
-  font-size: var(--aimd-text-sm);
-  line-height: 1.3;
+  font-size: var(--aimd-text-item);
+  line-height: var(--aimd-leading-normal);
   font-weight: var(--aimd-font-medium);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -114,8 +115,8 @@ function getCss(): string {
 .comment-prompt-picker__item-content {
   display: block;
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-xs);
-  line-height: 1.35;
+  font-size: var(--aimd-text-sm);
+  line-height: var(--aimd-leading-normal);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -124,8 +125,8 @@ function getCss(): string {
 .comment-prompt-picker__empty {
   margin: 0;
   padding: var(--aimd-space-3);
-  font-size: var(--aimd-text-xs);
-  line-height: 1.45;
+  font-size: var(--aimd-text-sm);
+  line-height: var(--aimd-leading-normal);
   color: var(--aimd-text-secondary);
 }
 
@@ -247,6 +248,14 @@ export class CommentPromptPickerPopover {
 
         popover.querySelector<HTMLButtonElement>('[data-action="close"]')?.addEventListener('click', () => {
             this.close(params.shadow, params.onClose);
+        });
+        layer.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            if (event.defaultPrevented || isCompositionKey(event)) return;
+            event.preventDefault();
+            this.close(params.shadow, params.onClose);
+            if (params.anchorEl.isConnected) params.anchorEl.focus({ preventScroll: true });
         });
 
         this.onShadowPointerDown = (event: Event) => {

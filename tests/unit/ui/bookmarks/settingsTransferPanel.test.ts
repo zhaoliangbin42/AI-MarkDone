@@ -28,6 +28,31 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 describe('Settings transfer confirmation flow', () => {
+    it('uses the visible Directory and Reader choices in the restore preview', async () => {
+        const f = fixture();
+        f.preview.changes = [
+            { path: 'chatgptDirectory.promptLabelMode', before: 'head', after: 'headTail' },
+            { path: 'reader.commentExport.sortMode', before: 'created', after: 'position' },
+            { path: 'reader.commentExport.promptPosition', before: 'top', after: 'bottom' },
+            { path: 'chatgptDirectory.outlinePosition', before: 'page', after: 'reply' },
+            { path: 'chatgptDirectory.outlineLevels', before: 'all', after: 'one' },
+            { path: 'chatgptDirectory.outlineCollapsed', before: false, after: true },
+            { path: 'chatgptDirectory.outlineTrigger', before: 'hover', after: 'click' },
+        ];
+        f.click('settingsRestore');
+        await vi.waitFor(() => expect(f.shadow.querySelector('[data-action="settingsImportConfirm"]')).toBeTruthy());
+        const details = Array.from(f.shadow.querySelectorAll('.settings-transfer__category'), item => item.textContent).join(' ');
+        expect(details).toContain('readerSortTime → readerSortPosition');
+        expect(details).toContain('chatgptDirectoryTitleStart → chatgptDirectoryTitleBothEnds');
+        expect(details).toContain('readerPromptFirst → readerPromptLast');
+        expect(details).toContain('settingsTransferDirectory');
+        expect(details).toContain('outlinePositionPage → outlinePositionReply');
+        expect(details).toContain('outlineLevelsAll → outlineLevelsOne');
+        expect(details).toContain('outlineCollapsedLabel');
+        expect(details).toContain('outlineTriggerHover → outlineTriggerClick');
+        expect(f.panel.root.dataset.searchText).toContain('settingsImport');
+    });
+
     it('shows the includes/excludes notice before exporting and cancel performs no export', () => {
         const f = fixture();
         f.click('settingsExport');

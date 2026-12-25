@@ -11,22 +11,26 @@ import { getAnchoredMotionCss } from './styles/anchoredMotionCss';
 import { markTransientRoot } from './transientUi';
 import { showToast } from '../../../utils/toast';
 import { getFlatWorkflowCss } from './styles/flatWorkflowCss';
+import { getSurfaceFrameCss } from './styles/surfaceMaterialCss';
 
 const clone = (value: ChatGPTInputEnhancementSettings) => ({ ...value, lists: { ...value.lists } });
 const CSS = `
-:host { position: fixed; right: var(--aimd-space-3); bottom: calc(var(--aimd-size-control-icon-panel) + var(--aimd-space-5)); z-index: var(--aimd-z-tooltip); font-family: var(--aimd-font-family-sans); color: var(--aimd-text-primary); }
+:host { position: fixed; right: calc(var(--aimd-space-3) + var(--_aimd-page-right-reserved, 0px)); bottom: calc(var(--aimd-size-control-icon-panel) + var(--aimd-space-5)); z-index: var(--aimd-z-tooltip); font-family: var(--aimd-font-family-sans); color: var(--aimd-text-primary); }
 :host([hidden]) { display: none; }
 * { box-sizing: border-box; }
-.input-enhancement { width: min(340px, calc(100vw - var(--aimd-space-3) * 2)); max-height: calc(100dvh - var(--aimd-size-control-icon-panel) - var(--aimd-space-6) * 2); overflow: auto; padding: var(--aimd-space-4); border: 1px solid var(--aimd-workspace-border); border-radius: var(--aimd-radius-2xl); background: var(--aimd-workspace-card); box-shadow: var(--aimd-workspace-raised); }
+.input-enhancement { width: min(340px, calc(100vw - var(--_aimd-page-right-reserved, 0px) - var(--aimd-space-3) * 2)); max-height: calc(100dvh - var(--aimd-size-control-icon-panel) - var(--aimd-space-6) * 2); overflow: auto; padding: var(--aimd-space-4); }
 header, label { display: flex; align-items: center; justify-content: space-between; gap: var(--aimd-space-3); }
-header { margin-bottom: var(--aimd-space-2); font-weight: var(--aimd-font-semibold); }
-header button { font: inherit; color: var(--aimd-text-secondary); background: var(--aimd-button-icon-bg); border: none; border-radius: var(--aimd-radius-full); width: var(--aimd-size-control-icon-panel); height: var(--aimd-size-control-icon-panel); cursor: pointer; }
-h3 { font-size: var(--aimd-text-xs); color: var(--aimd-text-secondary); margin: var(--aimd-space-3) 0 var(--aimd-space-1); }
-label { font-size: var(--aimd-text-sm); padding-block: var(--aimd-space-2); cursor: pointer; }
-.input-enhancement__hint { margin: 0 0 var(--aimd-space-2); color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); line-height: var(--aimd-leading-normal); overflow-wrap: anywhere; }
+header { margin-bottom: var(--aimd-space-2); font-size: var(--aimd-text-lg); font-weight: var(--aimd-font-semibold); line-height: var(--aimd-panel-title-line-height); }
+header button { flex: none; font: inherit; color: var(--aimd-text-secondary); background: var(--aimd-button-icon-bg); border: none; border-radius: var(--aimd-radius-full); width: var(--aimd-size-control-icon-panel); height: var(--aimd-size-control-icon-panel); cursor: pointer; }
+header button:hover { color: var(--aimd-text-primary); background: var(--aimd-button-icon-hover); }
+h3 { font-size: var(--aimd-text-sm); font-weight: var(--aimd-font-semibold); color: var(--aimd-text-accent); margin: var(--aimd-space-3) 0 var(--aimd-space-1); }
+label { font-size: var(--aimd-text-item); line-height: var(--aimd-leading-normal); overflow-wrap: anywhere; cursor: pointer; }
+label:first-of-type { font-weight: var(--aimd-font-medium); }
+.input-enhancement__hint { margin: 0 0 var(--aimd-space-2); color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-normal); overflow-wrap: anywhere; }
 input { accent-color: var(--aimd-interactive-primary); width: var(--aimd-space-4); height: var(--aimd-space-4); flex: none; }
 :focus-visible { outline: 2px solid var(--aimd-focus-ring); outline-offset: 2px; }
-label:has(input:disabled) { opacity: .5; cursor: default; }
+label:has(input:disabled) { opacity: var(--aimd-opacity-disabled); cursor: default; }
+${getSurfaceFrameCss()}
 ${getFlatWorkflowCss()}
 .flat-workflow > label { padding-block: var(--aimd-space-3); }
 .flat-workflow > label + label { border-top: 1px solid var(--aimd-border-subtle); }
@@ -46,7 +50,7 @@ export class InputEnhancementPopover {
     constructor(private readonly onChange: (patch: InputEnhancementPatch) => Promise<boolean>) {
         this.host.dataset.aimdRole = 'input-enhancement-popover';
         this.host.hidden = true;
-        this.panel.className = 'input-enhancement flat-workflow';
+        this.panel.className = 'input-enhancement aimd-material-surface flat-workflow';
         this.panel.dataset.aimdSurfaceProfile = 'anchored';
         this.panel.setAttribute('role', 'dialog');
         this.shadow.append(this.panel);
@@ -67,7 +71,10 @@ export class InputEnhancementPopover {
         this.render();
         this.session.captureFocus(anchor);
         this.session.syncOutsideDismiss({ eventTarget: document, roots: [this.host, anchor], onDismiss: () => this.close(false) });
-        this.session.syncEscapeScope({ root: this.host, keydownTarget: this.shadow, trapTabWithin: this.panel, onEscape: () => this.close() });
+        this.session.syncEscapeScope({
+            root: this.host, keydownTarget: this.host, trapTabWithin: this.panel, onEscape: () => this.close(),
+            focusFallback: () => this.panel.querySelector<HTMLInputElement>('input:not(:disabled)') ?? this.panel.querySelector<HTMLButtonElement>('header button'),
+        });
         this.session.open({ surface: this.panel });
         this.session.scheduleInitialFocus({ surface: this.panel, selectors: ['input'] });
     }

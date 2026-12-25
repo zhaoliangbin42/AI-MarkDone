@@ -106,11 +106,7 @@ export function planSetCategory(current: AppSettings, category: SettingsCategory
                         ?? cur.reader.defaultOpenMode
                         ?? DEFAULT_SETTINGS.reader.defaultOpenMode
                     ),
-                    panelSizeRatio: normalizeReaderPanelSizeRatio(
-                        patch.panelSizeRatio
-                        ?? cur.reader.panelSizeRatio
-                        ?? DEFAULT_SETTINGS.reader.panelSizeRatio
-                    ),
+                    panelSizeRatio: normalizeReaderPanelSizeRatio(mergeObject(cur.reader.panelSizeRatio, patch.panelSizeRatio)),
                     bodyFontSizePx: normalizeReaderBodyFontSizePx(
                         patch.bodyFontSizePx
                         ?? cur.reader.bodyFontSizePx

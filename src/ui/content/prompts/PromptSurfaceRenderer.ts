@@ -4,7 +4,7 @@ import type { PromptRecord } from '../../../core/prompts/promptLibrary';
 import { checkIcon, chevronDownIcon, plusIcon, trashIcon, xIcon } from '../../../assets/icons';
 import { installInputEventBoundary } from '../components/inputEventBoundary';
 import { t } from '../components/i18n';
-import { renderComposerSuggestionList } from '../components/ComposerSuggestionList';
+import { renderComposerSuggestionList, revealComposerSuggestion } from '../components/ComposerSuggestionList';
 import type { PromptDataState, PromptEditorDraft, PromptWorkflowMode } from './PromptWorkflow';
 
 export type PromptSurfaceView = {
@@ -116,19 +116,7 @@ export class PromptSurfaceRenderer {
             if (active) selected = row;
         });
         const list = this.root.querySelector<HTMLElement>('.prompt-list');
-        if (!ensureVisible || !selected || !list || list.clientHeight <= 0) return;
-        const bounds = list.getBoundingClientRect();
-        const rowBounds = (selected as HTMLElement).getBoundingClientRect();
-        // Scroll this list explicitly: scrollIntoView can also move ChatGPT or
-        // the Reader beneath an anchored candidate surface.
-        const visibleTop = bounds.top + list.clientTop;
-        const visibleBottom = visibleTop + list.clientHeight;
-        const oversized = rowBounds.bottom - rowBounds.top > list.clientHeight;
-        const adjustment = oversized || rowBounds.top < visibleTop ? rowBounds.top - visibleTop
-            : rowBounds.bottom > visibleBottom ? rowBounds.bottom - visibleBottom : 0;
-        // A row taller than the viewport cannot fit both edges. Anchor its top
-        // once, leaving the rest available to normal internal scrolling.
-        if (Math.abs(adjustment) > 0.5) list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, list.scrollTop + adjustment));
+        if (ensureVisible && selected && list) revealComposerSuggestion(list, selected);
     }
 
     destroy(): void {

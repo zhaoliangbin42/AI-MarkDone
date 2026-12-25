@@ -1,4 +1,5 @@
 import type { ReaderReadingStyle } from './readerStyle';
+import { DEFAULT_ACCENT_PREVIEW } from './appearance';
 /**
  * Settings schema (legacy-compatible).
  *
@@ -64,6 +65,10 @@ export type ChatGPTDirectorySettings = {
     railScale: number;
     outlineEnabled: boolean;
     outlineScale: number;
+    outlinePosition: 'page' | 'reply';
+    outlineTrigger: 'hover' | 'click';
+    outlineCollapsed: boolean;
+    outlineLevels: 'one' | 'two' | 'all';
     previewFontSizePx: number;
     previewMaxChars: number;
     previewAssistant: boolean;
@@ -94,7 +99,6 @@ export type ChatGPTBehaviorSettings = {
     showPromptControl: boolean;
     showInputEnhancementControl: boolean;
     showRefreshNavigationControl: boolean;
-    autoLoadDirectoryOnOpen: boolean;
     showComposerInputEnhancementControl: boolean;
     showComposerAnnotationControl: boolean;
     pinnedPageControls: PageControlAction[];
@@ -144,7 +148,8 @@ export const MIN_GLOBAL_FONT_SIZE_PX = 12;
 export const MAX_GLOBAL_FONT_SIZE_PX = 20;
 export const GLOBAL_FONT_SIZE_STEP_PX = 1;
 export const THEME_ACCENT_SWATCHES = [
-    { value: '#3b5bdb', labelKey: 'themeAccentDefaultBlue' },
+    { value: DEFAULT_ACCENT_PREVIEW, labelKey: 'themeAccentDefaultBlue' },
+    { value: '#006d61', labelKey: 'themeAccentTeal' },
     { value: '#059669', labelKey: 'themeAccentEmerald' },
     { value: '#7c3aed', labelKey: 'themeAccentViolet' },
     { value: '#e11d48', labelKey: 'themeAccentRose' },
@@ -209,6 +214,10 @@ export type AppSettings = {
 
 export type SettingsCategory = Exclude<keyof AppSettings, 'version'>;
 
+export type ReaderSettingsPatch = Partial<Omit<AppSettings['reader'], 'commentExport'>> & {
+    commentExport?: Partial<ReaderCommentExportSettings>;
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
     version: 6,
     shortcuts: normalizeShortcutSettings(undefined),
@@ -251,6 +260,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
         railScale: 100,
         outlineEnabled: true,
         outlineScale: 100,
+        outlinePosition: 'page',
+        outlineTrigger: 'hover',
+        outlineCollapsed: false,
+        outlineLevels: 'all',
         previewFontSizePx: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
         previewMaxChars: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS,
         previewAssistant: true,
@@ -269,7 +282,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
         showPromptControl: true,
         showInputEnhancementControl: true,
         showRefreshNavigationControl: true,
-        autoLoadDirectoryOnOpen: true,
         showComposerInputEnhancementControl: true,
         showComposerAnnotationControl: true,
         pinnedPageControls: [],

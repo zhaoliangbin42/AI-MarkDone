@@ -3,7 +3,7 @@ import type {
     ImportMergeEntry,
     ImportMergeStatus,
 } from './types';
-import { buildBookmarkDedupeKey, buildBookmarkIdentityKeyForBookmark } from './keys';
+import { buildBookmarkDedupeKey, buildBookmarkIdentityKeyForBookmark, buildBookmarkStorageKey, buildBookmarkStorageKeyForBookmark } from './keys';
 
 type MergeResult = {
     entries: ImportMergeEntry[];
@@ -15,6 +15,36 @@ type MergeResult = {
 
 function normalizeTitle(title: string): string {
     return title.trim().toLocaleLowerCase();
+}
+
+/** Different replies may share a position. Historical copies of one reply may occupy different positions. */
+function importIdentity(bookmark: Bookmark): string {
+    return JSON.stringify([buildBookmarkDedupeKey(bookmark), buildBookmarkIdentityKeyForBookmark(bookmark)]);
+}
+
+/** Reserve actual destinations before either previewing or applying an import. */
+export function planImportDestinations(bookmarks: readonly Bookmark[], occupiedKeys: readonly string[]) {
+    const unique = new Map<string, Bookmark>();
+    const counts = new Map<string, number>();
+    for (const bookmark of bookmarks) {
+        const key = importIdentity(bookmark);
+        if (unique.has(key)) continue;
+        unique.set(key, bookmark);
+        const identity = buildBookmarkDedupeKey(bookmark);
+        counts.set(identity, (counts.get(identity) ?? 0) + 1);
+    }
+    const occupied = new Set(occupiedKeys);
+    const accepted: Array<{ bookmark: Bookmark; key: string }> = [];
+    for (const bookmark of unique.values()) {
+        const primary = buildBookmarkStorageKeyForBookmark(bookmark);
+        const historical = (counts.get(buildBookmarkDedupeKey(bookmark)) ?? 0) > 1;
+        const key = historical ? buildBookmarkStorageKey(bookmark.url, bookmark.position ?? 0) : primary;
+        // A surviving singleton may return to its primary key when the plan is parsed again.
+        if (occupied.has(primary) || occupied.has(key)) continue;
+        occupied.add(key);
+        accepted.push({ bookmark, key });
+    }
+    return { accepted, conflicts: unique.size - accepted.length, duplicates: bookmarks.length - unique.size };
 }
 
 function generateUniqueTitle(baseTitle: string, usedTitles: Set<string>): string {
@@ -71,7 +101,7 @@ export function planImportMerge(params: {
         let existingTitle: string | undefined;
         let existingFolderPath: string | undefined;
 
-        const coordinate = buildBookmarkIdentityKeyForBookmark(bookmark);
+        const coordinate = importIdentity(bookmark);
         const existingDuplicate = existingByIdentity.get(identity) ?? acceptedByCoordinate.get(coordinate);
         if (existingDuplicate) {
             status = 'duplicate';

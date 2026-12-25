@@ -30,13 +30,22 @@ export function conversationSearchText(turn: ConversationTurnV1, role: 'user' | 
     return cached.assistant;
 }
 
-function* scanConversationSearchHits(turns: readonly ConversationTurnV1[], query: string, displayLimit: number): Generator<void, ConversationSearchResults> {
+function makeHit(turn: ConversationTurnV1, role: ConversationSearchHit['role'], sourceText: string, start: number, end: number): ConversationSearchHit {
+    let left = Math.max(0, start - 70), right = Math.min(sourceText.length, end + 150);
+    if (left && /[\uDC00-\uDFFF]/.test(sourceText.charAt(left))) left--;
+    if (/[\uDC00-\uDFFF]/.test(sourceText.charAt(right))) right++;
+    return { turn, role, sourceText, start, end, match: sourceText.slice(start, end),
+        snippet: `${left ? '…' : ''}${sourceText.slice(left, right)}${right < sourceText.length ? '…' : ''}`,
+        snippetMatchStart: start - left + Number(left > 0) };
+}
+
+function* scanConversationSearchHits(turns: readonly ConversationTurnV1[], query: string, displayLimit: number, overflow?: number[]): Generator<void, ConversationSearchResults> {
     const needle = query.trim();
     if (!needle) return { hits: [], total: 0, truncated: false };
     const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
     const hits: ConversationSearchHit[] = [];
     let total = 0;
-    for (const turn of turns) {
+    for (const [index, turn] of turns.entries()) {
         for (const role of ['user', 'assistant'] as const) {
             const sourceText = conversationSearchText(turn, role);
             // A body projection remains atomic; yielding between sources prevents a cold
@@ -47,11 +56,8 @@ function* scanConversationSearchHits(turns: readonly ConversationTurnV1[], query
                 if (total === MAX_CONVERSATION_SEARCH_MATCHES) return { hits, total, truncated: true };
                 const start = result.index, end = start + result[0].length;
                 if (hits.length < displayLimit) {
-                    const left = Math.max(0, start - 70), right = Math.min(sourceText.length, end + 150);
-                    hits.push({ turn, role, sourceText, start, end, match: result[0],
-                        snippet: `${left ? '…' : ''}${sourceText.slice(left, right)}${right < sourceText.length ? '…' : ''}`,
-                        snippetMatchStart: start - left + Number(left > 0) });
-                }
+                    hits.push(makeHit(turn, role, sourceText, start, end));
+                } else overflow?.push(index * 2 + Number(role === 'assistant'), start, end);
                 total++;
                 if (total % 64 === 0) yield;
             }
@@ -62,13 +68,28 @@ function* scanConversationSearchHits(turns: readonly ConversationTurnV1[], query
 
 export type ConversationSearchTask = {
     runSlice(budgetMs: number): ConversationSearchResults | null;
+    takeMore(): ConversationSearchHit[];
 };
 
 /** Results are published only when the exact ordered scan is complete. */
 export function createConversationSearchTask(turns: readonly ConversationTurnV1[], query: string, displayLimit: number): ConversationSearchTask {
-    const scan = scanConversationSearchHits(turns, query, displayLimit);
+    // Only retain source indices and UTF-16 offsets for later pages of this snapshot.
+    const overflow: number[] = [];
+    const scan = scanConversationSearchHits(turns, query, displayLimit, overflow);
+    let cursor = 0;
     let completed: ConversationSearchResults | null = null;
     return {
+        takeMore() {
+            const hits: ConversationSearchHit[] = [];
+            if (!completed) return hits;
+            while (cursor < overflow.length && hits.length < displayLimit) {
+                const source = overflow[cursor++]!;
+                const turn = turns[Math.floor(source / 2)]!;
+                const role = source % 2 ? 'assistant' : 'user';
+                hits.push(makeHit(turn, role, conversationSearchText(turn, role), overflow[cursor++]!, overflow[cursor++]!));
+            }
+            return hits;
+        },
         runSlice(budgetMs) {
             if (completed) return completed;
             const deadline = performance.now() + Math.max(0, budgetMs);

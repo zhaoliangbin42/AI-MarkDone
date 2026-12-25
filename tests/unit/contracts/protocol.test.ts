@@ -7,6 +7,16 @@ import {
 } from '@/contracts/protocol';
 
 describe('protocol', () => {
+    it.each(['bookmarks:bulkMove', 'bookmarks:bulkRemove', 'bookmarks:exportSelected', 'bookmarks:save', 'bookmarks:page:save'])(
+        'rejects malformed selection hashes but accepts reviewed and unversioned %s requests', type => {
+            const payload = { items: [], url: 'https://chatgpt.com/c/sample', options: { updateExisting: true } };
+            const req = { v: PROTOCOL_VERSION, id: createRequestId(), type, payload };
+            expect(isExtRequest(req)).toBe(true);
+            expect(isExtRequest({ ...req, payload: { ...payload, expectedSelectionHash: 'sha256:' + 'a'.repeat(64) } })).toBe(true);
+            expect(isExtRequest({ ...req, payload: { ...payload, expectedSelectionHash: 'wrong' } })).toBe(false);
+        },
+    );
+
     it('createRequestId returns stable prefix', () => {
         const id = createRequestId();
         expect(id.startsWith('req_')).toBe(true);
@@ -90,6 +100,12 @@ describe('protocol', () => {
             type: 'cloudBackup:diagnostics',
             payload: { provider: 'googleDrive' },
         })).toBe(true);
+    });
+
+    it('rejects obsolete automatic-backup requests from an older tab', () => {
+        const request = { v: PROTOCOL_VERSION, id: createRequestId(), type: 'cloudBackup:setAutomatic' };
+        expect(isExtRequest({ ...request, payload: { provider: 'googleDrive', enabled: true, connectedAt: '2026-12-12T10:00:00.000Z' } })).toBe(false);
+        expect(isExtRequest({ ...request, payload: { provider: 'googleDrive', enabled: false } })).toBe(false);
     });
 
     it('requires the previewed payload hash for a cloud restore request', () => {

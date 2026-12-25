@@ -42,7 +42,7 @@ AI-MarkDone 是一个免费、开源的 ChatGPT 浏览器扩展，用来阅读�
 | [注释与高亮](https://zhaoliangbin42.github.io/ai-markdone/manual/annotations/) | 对着原文写意见、标记重点；在 Sticky 高亮栏中查看和定位当前对话的高亮。 |
 | [书签与资料库](https://zhaoliangbin42.github.io/ai-markdone/manual/bookmarks/) | 保存对话链接或提问和回复，用文件夹、搜索和批量操作整理内容。 |
 | [消息导出](https://zhaoliangbin42.github.io/ai-markdone/manual/export/) | 选择回复导出 Markdown、PDF、PNG，或带图片附件的离线 Markdown ZIP。 |
-| [提示词、按钮与设置](https://zhaoliangbin42.github.io/ai-markdone/manual/settings/) | 复用提示词，调整输入方式、按钮、字号、主题和主色；资料库可手动备份。 |
+| [提示词、按钮与设置](https://zhaoliangbin42.github.io/ai-markdone/manual/settings/) | 复用提示词，调整输入方式、按钮、字号、主题和主色，管理资料库备份。 |
 
 <details>
 <summary>查看设置界面</summary>
@@ -71,7 +71,9 @@ AI-MarkDone 是一个免费、开源的 ChatGPT 浏览器扩展，用来阅读�
 - 注释在点击“保存”后才会提交。点击框外不会关闭窗口；主动关闭或刷新页面会丢弃未保存的修改。
 - 摘录区是当前页面的临时内容，刷新后清空。
 
-资料库备份包含已保存的书签、高亮、注释及其文件夹，不包含提示词、设置或草稿。设置偏好可以单独导出；[Google Drive 备份](https://zhaoliangbin42.github.io/ai-markdone/manual/google-drive-backup/)是手动操作，不是自动同步。
+资料库备份包含已保存的书签、高亮、注释及其文件夹，不包含提示词、设置或草稿。设置偏好可以单独导出。
+
+[Google Drive 备份](https://zhaoliangbin42.github.io/ai-markdone/manual/google-drive-backup/)由你手动触发。在「设置 → 数据与备份」连接账号，每次备份都会新建文件。要带回其他浏览器的内容，选择对应的备份，预览后确认合并。遇到冲突时保留本地版本。
 
 </details>
 
@@ -95,14 +97,14 @@ PDF 通过浏览器打印窗口保存。PNG 将所选回复合成一张长图，
 
 ## 更新日志
 
-### 6.5.0
+### 6.5.5
 
-6.5.0 正在准备发布。各商店上线时间可能不同。
+6.5.5 正在准备发布。各商店上线时间可能不同。
 
-- 目录条按日期聚合较早的消息，最近 20 轮直接显示，可切回展开模式。
-- 自行选择是否在打开对话时尝试加载历史，以及是否显示手动刷新目录按钮。
-- 导出 PDF 前可预览并编辑正文、公式和图片，也可调整主题、纸张和页边距。
-- 修复部分 PDF 公式显示成源码的问题，改善目录跳转、文字选中和大资料库搜索。
+- 左侧回复大纲可调整位置、展开方式和标题层级，也可以默认折叠为图标。
+- 注释支持逐条或批量插入和删除，导出文件名加入消息编号。
+- 调整阅读器、资料库和设置界面，输入长公式时可以预览完整内容。
+- 切换对话不再自动刷新页面，仍可手动刷新消息目录。修复新回复偶尔排到目录最前面的问题。
 
 [本次更新说明](./RELEASE_NOTES.md) · [完整更新日志](./CHANGELOG.md)
 

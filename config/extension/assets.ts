@@ -3,6 +3,8 @@ const contentRuntimeEntry = 'content-runtime.js';
 
 const sharedNonIconWebAccessibleResources = [
     '_locales/*/messages.json',
+    'history/changelog.en.md',
+    'history/changelog.zh.md',
     'vendor/katex/*.css',
     'vendor/katex/fonts/*',
     'vendor/latex-workshop/formula-snippets.json',

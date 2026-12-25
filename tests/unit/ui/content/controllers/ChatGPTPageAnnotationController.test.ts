@@ -253,12 +253,28 @@ describe('ChatGPTPageAnnotationController', () => {
         }finally{keyboard.dispose();controller.dispose();platform.mockRestore();}
     });
 
+    it('keeps the floating highlight panel above the page controls in short windows', () => {
+        const height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(240);
+        const drawer = document.createElement('div');
+        drawer.id = 'aimd-chatgpt-message-stepper';
+        drawer.getBoundingClientRect = () => new DOMRect(90, 206, 182, 28);
+        document.body.append(drawer);
+        const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter());
+        controller.init();
+        try {
+            controller.toggleAnnotationPanel();
+            const host = document.getElementById('aimd-annotation-panel')!;
+            expect(parseFloat(host.style.top) + parseFloat(host.style.height)).toBeLessThan(206);
+        } finally { controller.dispose(); drawer.remove(); height.mockRestore(); }
+    });
+
     it('opens Sticky through the page control and releases reserved space on close and disposal', () => {
         const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter());
         controller.init();
         try {
             controller.toggleAnnotationPanel();
             const root = document.querySelector('#aimd-annotation-panel')!.shadowRoot!;
+            expect(root.textContent).toMatch(/@container sticky-panel .*?\{\s*\.panel\s*\{[^}]*overflow-y:\s*auto/);
             const dock = root.querySelector<HTMLButtonElement>('[data-action="dock"]')!;
             dock.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
             dock.click();
@@ -789,6 +805,86 @@ describe('ChatGPTPageAnnotationController', () => {
         } finally { controller.dispose(); }
     });
 
+    function clickManagerElement(element: HTMLElement): void {
+        element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        element.click();
+    }
+
+    async function openComposerAnnotations() {
+        const message = mountMessage('<p>Quoted answer</p>');
+        const root = message.querySelector<HTMLElement>('.markdown.prose')!;
+        document.body.insertAdjacentHTML('beforeend', '<form><div><button type="button" id="composer-plus-btn">+</button></div><textarea name="prompt-textarea">Existing draft</textarea></form>');
+        const source = createContentSource();
+        const controller = new ChatGPTPageAnnotationController(new ChatGPTAdapter(), {
+            contentSource: source, materialization: createMaterialization(message),
+        });
+        controller.init();
+        const store = controller['store'];
+        await vi.waitFor(() => expect(store.getDocument()).not.toBeNull());
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        for (const id of ['a', 'b', 'c']) {
+            await store.create(createPageCommentRecord({
+                id, itemId: 'chatgpt-assistant-1', comment: `Note ${id}`, range, root, sourceMarkdown: 'Quoted answer',
+            }), { assistantMessageId: 'assistant-1' });
+        }
+        const chip = document.querySelector('[data-aimd-role="page-annotation-composer-chip"]')!.shadowRoot!;
+        clickManagerElement(chip.querySelector<HTMLButtonElement>('button')!);
+        const shadow = document.querySelector('#aimd-chatgpt-page-annotation-manager-host')!.shadowRoot!;
+        const click = (name: string, index = 0) => clickManagerElement(shadow.querySelectorAll<HTMLElement>(`[data-action="page-annotation-${name}"]`)[index]!);
+        return { controller, source, store, chip, shadow, click, textarea: document.querySelector('textarea')! };
+    }
+
+    it('appends only the requested row through the composer chip without deleting or sending', async () => {
+        const { controller, click, textarea, store } = await openComposerAnnotations();
+        try {
+            const submit = vi.fn();
+            textarea.form!.addEventListener('submit', submit);
+            click('insert-one', 1);
+            await vi.waitFor(() => expect(textarea.value).toContain('Note b'));
+            expect(textarea.value).toMatch(/^Existing draft/);
+            expect(textarea.value).not.toMatch(/Note [ac]/);
+            expect(store.listForConversation()).toHaveLength(3);
+            expect(submit).not.toHaveBeenCalled();
+        } finally { controller.dispose(); }
+    });
+
+    it('deletes only the checked notes after confirmation and updates the composer chip', async () => {
+        const { controller, click, textarea, store, chip, shadow } = await openComposerAnnotations();
+        try {
+            const remove = vi.spyOn(store, 'removeMany');
+            click('select', 2);
+            click('select', 0);
+            click('delete-selected');
+            expect(remove).not.toHaveBeenCalled();
+            click('confirm');
+            await vi.waitFor(() => expect(store.listForConversation().map(record => record.id)).toEqual(['b']));
+            expect(remove.mock.calls[0]![0].map(record => record.id)).toEqual(['a', 'c']);
+            expect(chip.querySelector('.chip-count')!.textContent).toBe('1');
+            await vi.waitFor(() => expect(shadow.querySelector('[data-action="page-annotation-confirm"]')).toBeNull());
+            click('delete-one');
+            shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-confirm"]')!.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+            );
+            expect(store.listForConversation()).toHaveLength(1);
+            click('delete-one');
+            click('confirm');
+            await vi.waitFor(() => expect(chip.host.isConnected).toBe(false));
+            expect(store.listForConversation()).toEqual([]);
+            expect(textarea.value).toBe('Existing draft');
+        } finally { controller.dispose(); }
+    });
+
+    it('never inserts a stale chip selection after the source changes before the next paint', async () => {
+        const { controller, source, click, textarea, shadow } = await openComposerAnnotations();
+        try {
+            vi.spyOn(source, 'read').mockReturnValue({ kind: 'idle', document: null, snapshot: null });
+            click('insert-all');
+            await vi.waitFor(() => expect(shadow.querySelector('.mock-modal--page-annotation-manager')).toBeNull());
+            expect(textarea.value).toBe('Existing draft');
+        } finally { controller.dispose(); }
+    });
+
     it.each(['success', 'missing-composer'])('inserts without deleting through the annotation chip and manager (%s)', async (scenario) => {
         const message = mountMessage('<p>Quoted answer</p>');
         const root = message.querySelector('.markdown.prose') as HTMLElement;
@@ -842,6 +938,8 @@ describe('ChatGPTPageAnnotationController', () => {
             const button = shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-insert-and-delete"]')!;
             expect(button).not.toBeNull();
             button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true })); button.click();
+            expect(removeMany).not.toHaveBeenCalled();
+            clickManagerElement(shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-confirm"]')!);
             if (scenario === 'missing-composer') {
                 await vi.waitFor(() => expect(document.querySelector('.aimd-toast')?.textContent).toContain('Could not insert annotations'));
                 expect(removeMany).not.toHaveBeenCalled();

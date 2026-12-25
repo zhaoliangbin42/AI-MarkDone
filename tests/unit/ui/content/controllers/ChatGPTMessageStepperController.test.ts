@@ -1,7 +1,9 @@
+import { InputEnhancementPopover } from '@/ui/content/components/InputEnhancementPopover';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ChatGPTMessageStepperController as ProductionChatGPTMessageStepperController } from '@/ui/content/controllers/ChatGPTMessageStepperController';
+import { ChatGPTConversationSearchController } from '@/ui/content/controllers/ChatGPTConversationSearchController';
 import { ChatGPTDirectoryRail } from '@/ui/content/chatgptDirectory/ChatGPTDirectoryRail';
 import { setLocale } from '@/ui/content/components/i18n';
 
@@ -298,6 +300,29 @@ describe('ChatGPTMessageStepperController', () => {
         expect(host.querySelectorAll('[data-action="open-input-enhancement"]')).toHaveLength(1);
     });
 
+    it('lets Escape close input enhancement immediately after opening it through the drawer', async () => {
+        const popover = new InputEnhancementPopover(async () => true);
+        const controller = new ChatGPTMessageStepperController(adapter, {
+            onOpenInputEnhancement: (anchor: HTMLElement) => popover.toggle(anchor),
+        });
+        controllers.push(controller);
+        controller.init();
+        try {
+            const drawer = document.getElementById('aimd-chatgpt-message-stepper')!;
+            drawer.querySelector<HTMLButtonElement>('[data-action="open-bookmarks-panel"]')!.focus();
+            const button = drawer.querySelector<HTMLButtonElement>('[data-action="open-input-enhancement"]')!;
+            button.focus();
+            button.click();
+            await Promise.resolve();
+            const active = popover.host.shadowRoot!.activeElement;
+            expect(active).toBeInstanceOf(HTMLInputElement);
+            active!.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, composed:true}));
+            expect(popover.host.hidden).toBe(true);
+            expect(document.activeElement).toBe(drawer.querySelector('[data-action="open-bookmarks-panel"]'));
+            expect(drawer.dataset.expanded).toBe('0');
+        } finally { popover.dispose(); }
+    });
+
     it('shows the effective enhancement state without changing its settings trigger or pinned node', () => {
         const onOpenInputEnhancement = vi.fn();
         const controller = new ChatGPTMessageStepperController(adapter, { onOpenInputEnhancement });
@@ -373,6 +398,37 @@ describe('ChatGPTMessageStepperController', () => {
         expect(trigger.getAttribute('aria-expanded')).toBe('true');
         document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
         expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('returns from search to the visible drawer trigger without reopening the drawer', () => {
+        const search = new ChatGPTConversationSearchController(
+            { ...activeSurface, subscribeFrame: () => () => undefined },
+            { navigate: navigationMocks.navigate, cancelActive: vi.fn() },
+            { showSearchPreview: vi.fn(), hideSearchPreview: vi.fn() },
+        );
+        const controller = new ChatGPTMessageStepperController(adapter, {
+            onOpenConversationSearch: (opener: HTMLElement) => search.open(opener),
+        });
+        controllers.push(controller);
+        controller.init();
+        const host = document.getElementById('aimd-chatgpt-message-stepper')!;
+        const trigger = host.querySelector<HTMLButtonElement>('[data-action="open-bookmarks-panel"]')!;
+        const action = host.querySelector<HTMLButtonElement>('[data-action="search-conversation"]')!;
+        try {
+            trigger.focus();
+            action.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            action.focus();
+            action.click();
+            const input = document.getElementById('aimd-conversation-search')!.shadowRoot!.querySelector('input')!;
+            const css = input.getRootNode().textContent ?? '';
+            expect(css).not.toContain('max-height:35vh');
+            expect(css).toContain('.dialog:has(.hit)');
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+            expect(document.activeElement === trigger).toBe(true);
+            expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        } finally {
+            search.dispose();
+        }
     });
 
     it('allows Sticky to be pinned and hidden using page control settings', () => {
@@ -509,6 +565,9 @@ describe('ChatGPTMessageStepperController', () => {
 
             const buttons = Array.from(rail.getElement().shadowRoot!.querySelectorAll<HTMLButtonElement>('.rail__navigation-controls button'));
             expect(buttons.map(button => button.dataset.action)).toEqual(['chatgpt-refresh-message-navigation', 'previous-message', 'next-message']);
+            const css = Array.from(rail.getElement().shadowRoot!.querySelectorAll('style'), node => node.textContent).join('');
+            expect(css).toMatch(/@media \(max-height: 420px\)[\s\S]*?\.rail__navigation-controls\s*\{[^}]*flex-direction: row/);
+            expect(css).toContain('var(--_directory-reserve)');
             const [refresh, previous, next] = buttons;
             expect(refresh!.dataset.tooltip).toBe('Refresh message directory');
 

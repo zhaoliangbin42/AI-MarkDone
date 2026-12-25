@@ -101,6 +101,13 @@
         </article>
       </section>
     </main>
-    <script type="module" src="./main.ts"></script>
+    <script type="module">
+      if (new URLSearchParams(location.search).get('live') === '1') {
+        document.querySelector('main').remove();
+        await import('./live.ts');
+      } else {
+        await import('./main.ts');
+      }
+    </script>
   </body>
 </html>

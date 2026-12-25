@@ -1,0 +1,44 @@
+body[data-formula-live] {
+    background: #fafafa;
+    color: #18181b;
+    min-height: 100dvh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+body[data-formula-live][data-theme="dark"] { background: #202020; color: #f4f4f5; color-scheme: dark; }
+#composer-form {
+    position: fixed;
+    inset-inline: 0;
+    bottom: min(var(--composer-bottom), 85dvh);
+    width: min(760px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 12px 18px;
+    border: 1px solid #dedede;
+    border-radius: 22px;
+    background: white;
+    box-shadow: 0 2px 12px rgb(0 0 0 / 5%);
+}
+body[data-theme="dark"] #composer-form { background: #303030; border-color: #444; }
+#prompt-textarea {
+    display: block;
+    width: 100%;
+    height: var(--composer-height);
+    min-height: 24px;
+    max-height: calc(100dvh - min(var(--composer-bottom), 85dvh) - 48px);
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    resize: none;
+    border: none;
+    outline: none;
+    color: inherit;
+    background: transparent;
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#prompt-textarea[contenteditable]:empty::before {
+    content: attr(data-placeholder);
+    color: currentColor;
+    opacity: 0.6;
+    pointer-events: none;
+}

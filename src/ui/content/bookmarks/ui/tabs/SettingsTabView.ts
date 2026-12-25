@@ -8,8 +8,8 @@ import { KeyboardSettingsView } from './KeyboardSettingsView';
 import { getKeyboardSettingsTabsCss } from './keyboardSettingsCss';
 import { normalizeShortcutSettings, type ShortcutSettings } from '../../../../../core/shortcuts';
 import { SettingsTransferPanel, type SettingsTransferActions } from './SettingsTransferPanel';
-import { SettingsCatalog, type SettingsCategoryId } from './SettingsCatalog';
-import type { AppSettings } from '../../../../../core/settings/types';
+import { SettingsCatalog, type SettingsRows } from './SettingsCatalog';
+import type { AppSettings, ReaderSettingsPatch } from '../../../../../core/settings/types';
 import {
     CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP,
     MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
@@ -35,8 +35,6 @@ import {
     type ThemeAccentColor,
 } from '../../../../../core/settings/types';
 import {
-    normalizeChatGPTAtomicMarkdownCopyShortcut,
-    normalizeChatGPTDirectoryMode,
     normalizeChatGPTDirectoryRightInsetPx,
     normalizeChatGPTDirectoryPreviewFontSizePx,
     normalizeChatGPTDirectoryPreviewMaxChars,
@@ -75,7 +73,7 @@ import type { ModalHost } from '../../../components/ModalHost';
 import { getLocale, setLocale, t } from '../../../components/i18n';
 import { createIcon } from '../../../components/Icon';
 import { chatgptIcon } from '../../../../../assets/icons';
-import { downloadIcon, settingsIcon } from '../../../../../assets/workspaceIcons';
+import { checkIcon, chevronRightIcon, downloadIcon, plusIcon, settingsIcon } from '../../../../../assets/workspaceIcons';
 import {
     installTransientOutsideDismissBoundary,
     type TransientOutsideDismissBoundaryHandle,
@@ -110,7 +108,7 @@ export type SettingsTabViewActions = {
     setPlatforms?: (patch: Partial<AppSettings['platforms']>) => Promise<boolean | void> | boolean | void;
     setBehaviorSettings?: (patch: Partial<AppSettings['behavior']>) => Promise<boolean | void> | boolean | void;
     setShortcutSettings?: (settings: ShortcutSettings) => Promise<boolean | void> | boolean | void;
-    setReaderSettings?: (patch: Partial<AppSettings['reader']>) => Promise<boolean | void> | boolean | void;
+    setReaderSettings?: (patch: ReaderSettingsPatch) => Promise<boolean | void> | boolean | void;
     setContentSettings?: (patch: Partial<AppSettings['content']>) => Promise<boolean | void> | boolean | void;
     setFormulaSettings?: (patch: Partial<AppSettings['formula']>) => Promise<boolean | void> | boolean | void;
     setExportSettings?: (patch: Partial<AppSettings['export']>) => Promise<boolean | void> | boolean | void;
@@ -156,9 +154,6 @@ type NumberStepperFieldRef = StepperFieldRef & { input: HTMLInputElement };
 type Refs = {
     platforms: Pick<Record<keyof AppSettings['platforms'], HTMLInputElement>, 'chatgpt'>;
     behavior: {
-        showMessageToolbar: HTMLInputElement;
-        showSaveMessages: HTMLInputElement;
-        showWordCount: HTMLInputElement;
         saveContextOnly: HTMLInputElement;
     };
     formula: {
@@ -168,9 +163,8 @@ type Refs = {
         assetFontSize: SliderFieldRef;
     };
     advanced: {
-        root: HTMLElement;
-        body: HTMLElement;
-        fontSize?: StepperFieldRef;
+        fontSize: StepperFieldRef;
+        accent: HTMLElement;
     };
     export: {
         pngWidthPreset: SelectRef;
@@ -179,21 +173,12 @@ type Refs = {
     };
     chatgptDirectory: {
         restorePositionAfterSend: HTMLInputElement;
-        atomicMarkdownCopyShortcut: SelectRef;
         inputEnhancement: HTMLInputElement;
         promptAutocomplete: HTMLInputElement;
         pageAnnotationsEnabled: HTMLInputElement;
-        showPageSelectionToolbar: HTMLInputElement;
-        showMessageStepper: HTMLInputElement;
-        showPageBookmarkControl: HTMLInputElement;
-        showDetachedReaderControl: HTMLInputElement;
-        showPromptControl: HTMLInputElement;
-        arrowKeyMessageNavigation: HTMLInputElement;
         pageWidthScale: NumberStepperFieldRef;
         navigationSeekStep: SliderFieldRef;
         enabled: HTMLInputElement;
-        mode: SelectRef;
-        promptLabelMode: HTMLInputElement;
         rightInset: SliderFieldRef;
         previewFontSizePx: SliderFieldRef;
         previewMaxChars: SliderFieldRef;
@@ -226,6 +211,7 @@ export class SettingsTabView {
     private runtimeNoticeAction: HTMLButtonElement;
     private scrollRoot: HTMLElement;
     private refs: Refs;
+    private toggleLabelIndex = 0;
     private selectRefs: SelectRef[] = [];
     private readonly readerCommentTemplateSettingsPopover = new ReaderCommentTemplateSettingsPopover();
     private readonly outsideDismissBoundary: TransientOutsideDismissBoundaryHandle;
@@ -294,50 +280,20 @@ export class SettingsTabView {
             chatgpt: this.createToggle(platformsGroup.body, `${chatgptIcon} ChatGPT`, t('enableOnChatGPT')),
         };
 
-        const buttonsGroup = this.createGroup();
-        const showMessageToolbar = this.createToggle(buttonsGroup.body, t('messageToolbarLabel'), t('messageToolbarDesc'));
-        const showSaveMessages = this.createToggle(buttonsGroup.body, t('saveMessagesLabel'), t('saveMessagesDesc'));
-        const showWordCount = this.createToggle(buttonsGroup.body, t('wordCountLabel'), t('wordCountDesc'));
-        const chatGptShowPageBookmarkControl = this.createToggle(
-            buttonsGroup.body,
-            t('chatgptShowPageBookmarkControlLabel'),
-            t('chatgptShowPageBookmarkControlDesc'),
-        );
-        const chatGptShowDetachedReaderControl = this.createToggle(
-            buttonsGroup.body,
-            t('chatgptShowDetachedReaderControlLabel'),
-            t('chatgptShowDetachedReaderControlDesc'),
-        );
-        const chatGptShowPromptControl = this.createToggle(
-            buttonsGroup.body,
-            t('chatgptShowPromptControlLabel'),
-            t('chatgptShowPromptControlDesc'),
-        );
-        const chatGptShowMessageStepper = this.createToggle(
-            buttonsGroup.body,
-            t('chatgptShowMessageStepperLabel'),
-            t('chatgptShowMessageStepperDesc'),
-        );
         const chatGptDirectoryGroup = this.createGroup();
         const chatGptDirectoryEnabled = this.createToggle(
             chatGptDirectoryGroup.body,
             t('chatgptDirectoryEnabledLabel'),
-            t('chatgptDirectoryEnabledDesc'),
+            '',
         );
-        const chatGptDirectoryMode = this.createSelect(
-            chatGptDirectoryGroup.body,
-            t('chatgptDirectoryModeLabel'),
+        const chatGptDirectoryMode = this.createDirectoryChoice(
+            'mode', 'chatgpt-directory-mode', t('chatgptDirectoryModeLabel'),
+            [['grouped', t('chatgptDirectoryModeGrouped')], ['expanded', t('chatgptDirectoryModeExpanded')]],
             t('chatgptDirectoryModeDesc'),
-            [
-                { value: 'grouped', label: t('chatgptDirectoryModeGrouped') },
-                { value: 'expanded', label: t('chatgptDirectoryModeExpanded') },
-            ],
-            'chatgpt-directory-mode',
         );
-        const chatGptDirectoryPromptLabelMode = this.createToggle(
-            chatGptDirectoryGroup.body,
-            t('chatgptDirectoryPromptLabelModeLabel'),
-            t('chatgptDirectoryPromptLabelModeDesc'),
+        const chatGptDirectoryPromptLabelMode = this.createDirectoryChoice(
+            'promptLabelMode', 'chatgpt-directory-prompt-label-mode', t('chatgptDirectoryPromptLabelModeLabel'),
+            [['head', t('chatgptDirectoryTitleStart')], ['headTail', t('chatgptDirectoryTitleBothEnds')]],
         );
         const chatGptDirectoryRightInset = this.createSliderRow(
             chatGptDirectoryGroup.body,
@@ -355,7 +311,7 @@ export class SettingsTabView {
         const chatGptDirectoryPreviewFontSizePx = this.createSliderRow(
             chatGptDirectoryGroup.body,
             t('chatgptDirectoryPreviewFontSizePxLabel'),
-            t('chatgptDirectoryPreviewFontSizePxDesc'),
+            '',
             MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
             MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
             CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX_STEP,
@@ -377,17 +333,6 @@ export class SettingsTabView {
             t('chatgptRestorePositionAfterSendLabel'),
             t('chatgptRestorePositionAfterSendDesc'),
         );
-        const chatGptAtomicMarkdownCopyShortcut = this.createSelect(
-            chatGptDirectoryGroup.body,
-            t('chatgptAtomicMarkdownCopyLabel'),
-            t('chatgptAtomicMarkdownCopyDesc'),
-            [
-                { value: 'none', label: t('chatgptAtomicMarkdownCopyNone') },
-                { value: 'mod-c', label: t('chatgptAtomicMarkdownCopyModC') },
-                { value: 'mod-shift-c', label: t('chatgptAtomicMarkdownCopyModShiftC') },
-            ],
-            'chatgpt-atomic-markdown-copy-shortcut',
-        );
         const chatGptInputEnhancement = this.createToggle(
             chatGptDirectoryGroup.body,
             t('chatgptInputEnhancementLabel'),
@@ -402,16 +347,6 @@ export class SettingsTabView {
             chatGptDirectoryGroup.body,
             t('chatgptPageAnnotationsLabel'),
             t('chatgptPageAnnotationsDesc'),
-        );
-        const chatGptShowPageSelectionToolbar = this.createToggle(
-            chatGptDirectoryGroup.body,
-            t('chatgptShowPageSelectionToolbarLabel'),
-            t('chatgptShowPageSelectionToolbarDesc'),
-        );
-        const chatGptArrowKeyMessageNavigation = this.createToggle(
-            chatGptDirectoryGroup.body,
-            t('chatgptArrowKeyMessageNavigationLabel'),
-            t('chatgptArrowKeyMessageNavigationDesc'),
         );
         const chatGptPageWidthScale = this.createPageWidthStepper(
             chatGptDirectoryGroup.body,
@@ -560,11 +495,9 @@ export class SettingsTabView {
         backup.dataset.role = 'settings-local-backup-row';
         const backupInfo = document.createElement('div');
         backupInfo.className = 'settings-label settings-item-info';
-        const backupLabel = document.createElement('strong');
-        backupLabel.textContent = t('localBackupTitle');
         const backupDesc = document.createElement('p');
         backupDesc.textContent = t('backupWarning');
-        backupInfo.append(backupLabel, backupDesc);
+        backupInfo.append(backupDesc);
         const exportBtn = document.createElement('button');
         exportBtn.type = 'button';
         exportBtn.className = 'secondary-btn';
@@ -575,7 +508,7 @@ export class SettingsTabView {
         backupCard.appendChild(backup);
         storageGroup.body.appendChild(backupCard);
 
-        const advancedGroup = this.createAdvancedSettingsGroup();
+        const appearance = this.createAppearanceRows(content);
 
         const diagnosticsGroup = this.createGroup();
         const diagnosticsItem = document.createElement('div');
@@ -602,13 +535,11 @@ export class SettingsTabView {
 
         content.append(
             platformsGroup.root,
-            buttonsGroup.root,
             chatGptDirectoryGroup.root,
             readerGroup.root,
             copyExportGroup.root,
             languageGroup.root,
             storageGroup.root,
-            advancedGroup.root,
             diagnosticsGroup.root,
         );
         scroll.append(content);
@@ -621,9 +552,6 @@ export class SettingsTabView {
                 chatgpt: platforms.chatgpt.input,
             },
             behavior: {
-                showMessageToolbar: showMessageToolbar.input,
-                showSaveMessages: showSaveMessages.input,
-                showWordCount: showWordCount.input,
                 saveContextOnly: saveContextOnly.input,
             },
             formula: {
@@ -632,7 +560,7 @@ export class SettingsTabView {
                 markdownCopyFormulaFormat: formulaMarkdownCopyFormulaFormat,
                 assetFontSize: formulaAssetFontSize,
             },
-            advanced: advancedGroup,
+            advanced: appearance,
             export: {
                 pngWidthPreset: pngExportWidth.preset,
                 pngWidth: pngExportWidth.width,
@@ -640,21 +568,12 @@ export class SettingsTabView {
             },
             chatgptDirectory: {
                 restorePositionAfterSend: chatGptRestorePositionAfterSend.input,
-                atomicMarkdownCopyShortcut: chatGptAtomicMarkdownCopyShortcut,
                 inputEnhancement: chatGptInputEnhancement.input,
                 promptAutocomplete: chatGptPromptAutocomplete.input,
                 pageAnnotationsEnabled: chatGptPageAnnotationsEnabled.input,
-                showPageSelectionToolbar: chatGptShowPageSelectionToolbar.input,
-                showMessageStepper: chatGptShowMessageStepper.input,
-                showPageBookmarkControl: chatGptShowPageBookmarkControl.input,
-                showDetachedReaderControl: chatGptShowDetachedReaderControl.input,
-                showPromptControl: chatGptShowPromptControl.input,
-                arrowKeyMessageNavigation: chatGptArrowKeyMessageNavigation.input,
                 pageWidthScale: chatGptPageWidthScale,
                 navigationSeekStep: chatGptNavigationSeekStep,
                 enabled: chatGptDirectoryEnabled.input,
-                mode: chatGptDirectoryMode,
-                promptLabelMode: chatGptDirectoryPromptLabelMode.input,
                 rightInset: chatGptDirectoryRightInset,
                 previewFontSizePx: chatGptDirectoryPreviewFontSizePx,
                 previewMaxChars: chatGptDirectoryPreviewMaxChars,
@@ -674,9 +593,6 @@ export class SettingsTabView {
             storageText,
         };
         this.refs.platforms.chatgpt.dataset.role = 'settings-platform-chatgpt';
-        this.refs.behavior.showMessageToolbar.dataset.role = 'settings-show-message-toolbar';
-        this.refs.behavior.showSaveMessages.dataset.role = 'settings-show-save-messages';
-        this.refs.behavior.showWordCount.dataset.role = 'settings-show-word-count';
         this.refs.behavior.saveContextOnly.dataset.role = 'settings-save-context-only';
         this.refs.formula.clickCopyMarkdown.dataset.role = 'settings-formula-click-copy-markdown';
         this.refs.formula.clickCopyFormulaFormat.trigger.dataset.role = 'settings-formula-click-copy-format';
@@ -686,21 +602,12 @@ export class SettingsTabView {
         this.refs.export.pngWidth.input.dataset.role = 'settings-export-png-width';
         this.refs.export.pngPixelRatio.input.dataset.role = 'settings-export-png-pixel-ratio';
         this.refs.chatgptDirectory.restorePositionAfterSend.dataset.role = 'settings-chatgpt-restore-position-after-send';
-        this.refs.chatgptDirectory.atomicMarkdownCopyShortcut.trigger.dataset.role = 'settings-chatgpt-atomic-markdown-copy-shortcut';
         this.refs.chatgptDirectory.inputEnhancement.dataset.role = 'settings-chatgpt-input-enhancement';
         this.refs.chatgptDirectory.promptAutocomplete.dataset.role = 'settings-chatgpt-prompt-autocomplete';
         this.refs.chatgptDirectory.pageAnnotationsEnabled.dataset.role = 'settings-chatgpt-page-annotations';
-        this.refs.chatgptDirectory.showPageSelectionToolbar.dataset.role = 'settings-chatgpt-show-page-selection-toolbar';
-        this.refs.chatgptDirectory.showMessageStepper.dataset.role = 'settings-chatgpt-show-message-stepper';
-        this.refs.chatgptDirectory.showPageBookmarkControl.dataset.role = 'settings-chatgpt-show-page-bookmark-control';
-        this.refs.chatgptDirectory.showDetachedReaderControl.dataset.role = 'settings-chatgpt-show-detached-reader-control';
-        this.refs.chatgptDirectory.showPromptControl.dataset.role = 'settings-chatgpt-show-prompt-control';
-        this.refs.chatgptDirectory.arrowKeyMessageNavigation.dataset.role = 'settings-chatgpt-arrow-key-message-navigation';
         this.refs.chatgptDirectory.pageWidthScale.input.dataset.role = 'settings-chatgpt-page-width-scale';
         this.refs.chatgptDirectory.navigationSeekStep.input.dataset.role = 'settings-chatgpt-navigation-seek-step';
         this.refs.chatgptDirectory.enabled.dataset.role = 'settings-chatgpt-directory-enabled';
-        this.refs.chatgptDirectory.mode.trigger.dataset.role = 'settings-chatgpt-directory-mode';
-        this.refs.chatgptDirectory.promptLabelMode.dataset.role = 'settings-chatgpt-directory-prompt-label-mode';
         this.refs.chatgptDirectory.rightInset.input.dataset.role = 'settings-chatgpt-directory-right-inset';
         this.refs.chatgptDirectory.previewAssistant.dataset.role = 'settings-chatgpt-directory-preview-assistant';
         this.refs.chatgptDirectory.previewFontSizePx.input.dataset.role = 'settings-chatgpt-directory-preview-font-size-px';
@@ -714,7 +621,32 @@ export class SettingsTabView {
 
         this.bindHandlers();
         this.applySettingsToDom();
-        this.buildCatalog();
+        this.buildCatalog({
+            Theme: [appearance.accent],
+            Interface: [appearance.fontSize.root, language.root],
+            Page: [chatGptPageWidthScale.root],
+            Directory: [chatGptDirectoryEnabled.root, chatGptDirectoryMode, chatGptDirectoryPromptLabelMode, chatGptDirectoryRightInset.root],
+            Outline: [],
+            DirectoryPreview: [chatGptDirectoryPreviewAssistant.root, chatGptDirectoryPreviewMaxChars.root, chatGptDirectoryPreviewFontSizePx.root],
+            ContentRules: [],
+            Position: [chatGptRestorePositionAfterSend.root],
+            Editing: [chatGptInputEnhancement.root],
+            Lists: [],
+            FormulaAssistant: [],
+            Prompts: [chatGptPromptAutocomplete.root, readerPrompts.root],
+            Marks: [chatGptPageAnnotationsEnabled.root],
+            MarkTools: [],
+            Markdown: [formulaClickCopyMarkdown.root, formulaClickCopyFormulaFormat.root, formulaMarkdownCopyFormulaFormat.root],
+            FormulaImages: [formulaAssetFontSize.root],
+            MessageImages: [pngExportWidth.root, pngPixelRatio.root],
+            Controls: [],
+            Configuration: [],
+            LibraryData: [saveContextOnly.root],
+            CloudBackup: [googleDriveBackupCard],
+            LocalBackup: [backupCard],
+            Platform: [platforms.chatgpt.root],
+            Advanced: [chatGptNavigationSeekStep.root, diagnosticsItem],
+        });
         this.extraSync.forEach(sync => sync());
     }
 
@@ -815,53 +747,11 @@ export class SettingsTabView {
         }
     }
 
-    private buildCatalog(): void {
-        const groups: Record<SettingsCategoryId, HTMLElement[]> = { appearance: [], reading: [], input: [], marks: [], export: [], controls: [], data: [], advanced: [] };
-        const add = (category: SettingsCategoryId, ...controls: HTMLElement[]) => {
-            for (const control of controls) {
-                const row = control.closest<HTMLElement>('.settings-item') ?? control;
-                if (!groups[category].includes(row)) groups[category].push(row);
-            }
-        };
+    private buildCatalog(groups: SettingsRows): void {
         const staging = document.createElement('div');
-        const r = this.refs;
-        add('appearance', r.advanced.fontSize!.root, this.root.querySelector<HTMLElement>('.settings-color-row')!, r.language.root, r.chatgptDirectory.pageWidthScale.root);
-        const autoLoadLabel = t('chatgptDirectoryAutoLoadLabel');
-        const { root: autoLoadRow, input: autoLoad } = this.createToggle(staging, autoLoadLabel, t('chatgptDirectoryAutoLoadDesc'));
-        autoLoad.dataset.role = 'settings-directory-auto-load';
-        autoLoad.setAttribute('aria-label', autoLoadLabel);
-        const autoLoadDescription = autoLoadRow.querySelector('p')!;
-        autoLoadDescription.id = 'aimd-settings-directory-auto-load-description';
-        autoLoad.setAttribute('aria-describedby', autoLoadDescription.id);
-        const syncAutoLoad = () => {
-            autoLoad.checked = this.settings.chatgptBehavior.autoLoadDirectoryOnOpen;
-            this.syncToggle(autoLoad);
-        };
-        this.extraSync.push(syncAutoLoad);
-        autoLoad.disabled = !this.actions.setChatGptBehaviorSettings;
-        autoLoad.addEventListener('change', async () => {
-            const persist = this.actions.setChatGptBehaviorSettings;
-            if (!persist || autoLoad.disabled) return;
-            const next = autoLoad.checked;
-            autoLoad.disabled = true;
-            try {
-                if (await persist({ autoLoadDirectoryOnOpen: next }) !== false) {
-                    this.settings.chatgptBehavior.autoLoadDirectoryOnOpen = next;
-                }
-            } catch {
-                // Retain the last confirmed value if the settings channel closes.
-            } finally {
-                autoLoad.disabled = false;
-                syncAutoLoad();
-            }
-        });
-        add('reading', r.chatgptDirectory.enabled, autoLoadRow, r.chatgptDirectory.mode.root, r.chatgptDirectory.promptLabelMode, r.chatgptDirectory.rightInset.root, r.chatgptDirectory.previewMaxChars.root, r.chatgptDirectory.previewFontSizePx.root, r.chatgptDirectory.previewAssistant, r.chatgptDirectory.restorePositionAfterSend);
         const contentCleanup = this.createActionRow(staging, t('settingsContentCleanupTitle'), t('settingsContentCleanupDesc'), 'settings-content-cleanup');
         contentCleanup.button.addEventListener('click', () => this.openContentCleanupSettings());
-        add('reading', contentCleanup.root);
-        add('input', r.chatgptDirectory.inputEnhancement, r.chatgptDirectory.promptAutocomplete, r.reader.promptsButton);
-        add('marks', r.chatgptDirectory.pageAnnotationsEnabled);
-        add('export', r.formula.clickCopyMarkdown, r.formula.clickCopyFormulaFormat.root, r.formula.markdownCopyFormulaFormat.root, r.formula.assetFontSize.root, r.export.pngWidthPreset.trigger, r.export.pngPixelRatio.root);
+        groups.ContentRules.push(contentCleanup.root);
         this.buttonsView = new ButtonsSettingsView(async (category, patch) => {
             let saved: boolean | void;
             switch(category) {
@@ -882,14 +772,11 @@ export class SettingsTabView {
                 this.settings.shortcuts = next;
                 return true;
             },
-            setAutomatic: async promptAutocomplete => {
-                if (!this.actions.setChatGptBehaviorSettings) return false;
-                const saved = await this.actions.setChatGptBehaviorSettings({ promptAutocomplete });
-                if (saved === false) return false;
-                this.settings.chatgptBehavior.promptAutocomplete = promptAutocomplete;
-                this.refs.chatgptDirectory.promptAutocomplete.checked = promptAutocomplete;
-                this.syncToggle(this.refs.chatgptDirectory.promptAutocomplete);
-                return true;
+            openAutomaticSettings: () => {
+                this.catalog?.showCategory('input');
+                const input = this.refs.chatgptDirectory.promptAutocomplete;
+                input.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+                input.focus({ preventScroll: true });
             },
         });
         const controls = document.createElement('div'); controls.className = 'settings-controls';
@@ -912,49 +799,70 @@ export class SettingsTabView {
             panel.id = `aimd-settings-${id}-panel`; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
         }
         controls.append(tabsStyle, tabs, this.buttonsView.root, this.keyboardView.root);
-        groups.controls.push(controls);
+        groups.Controls.push(controls);
         this.selectControlsTab(this.controlsTab);
-        if (this.actions.settingsTransfer) { this.transferPanel = new SettingsTransferPanel(this.actions.settingsTransfer, { showHeading: false }); groups.data.push(this.transferPanel.root); }
-        add('data', r.behavior.saveContextOnly, ...this.root.querySelectorAll<HTMLElement>('.settings-data-card'));
-        add('advanced', r.platforms.chatgpt, r.chatgptDirectory.navigationSeekStep.root, this.diagnosticsCopyButton);
-        const toggle = (category: SettingsCategoryId, role: string, label: string, description: string, read: () => boolean, write: (value: boolean) => void) => {
+        if (this.actions.settingsTransfer) {
+            this.transferPanel = new SettingsTransferPanel(this.actions.settingsTransfer, { showHeading: false });
+            groups.Configuration.push(this.transferPanel.root);
+        }
+        const toggle = (rows: HTMLElement[], role: string, label: string, description: string, read: () => boolean, write: (value: boolean) => void) => {
             const ref = this.createToggle(staging, label, description); ref.input.dataset.role = role;
             ref.input.addEventListener('change', () => { write(ref.input.checked); this.syncToggle(ref.input); });
-            this.extraSync.push(() => { ref.input.checked = read(); this.syncToggle(ref.input); }); add(category, ref.root);
+            this.extraSync.push(() => { ref.input.checked = read(); this.syncToggle(ref.input); });
+            rows.push(ref.root);
             return ref;
         };
-        const select = (category: SettingsCategoryId, role: string, label: string, options: Array<{value: string; label: string}>, read: () => string, write: (value: string) => void) => {
+        const select = (role: string, label: string, options: Array<{value: string; label: string}>, read: () => string, write: (value: string) => void) => {
             const ref = this.createSelect(staging, label, '', options, role); ref.trigger.dataset.role = role;
-            ref.onChange(write); this.extraSync.push(() => ref.setValue(read())); add(category, ref.root);
+            ref.onChange(write); this.extraSync.push(() => ref.setValue(read())); return ref.root;
         };
-        select('appearance', 'settings-theme-mode', t('settingsThemeMode'), [
-            { value: 'auto', label: t('settingsThemeAuto') }, { value: 'light', label: t('settingsThemeLight') }, { value: 'dark', label: t('settingsThemeDark') },
-        ], () => this.settings.appearance.themeMode ?? 'auto', value => {
-            const themeMode = value === 'light' || value === 'dark' ? value : 'auto';
-            this.settings.appearance.themeMode = themeMode; void this.actions.setAppearanceSettings?.({ themeMode });
-        });
-        toggle('reading', 'settings-directory-outline-enabled', t('replyOutlineLabel'), t('replyOutlineDesc'), () => this.settings.chatgptDirectory.outlineEnabled, value => {
-            this.settings.chatgptDirectory.outlineEnabled = value;
-            void this.actions.setChatGptDirectorySettings?.({ outlineEnabled: value });
-        });
+        groups.Theme.unshift(this.createChoice(
+            'theme-mode', t('settingsThemeMode'),
+            [['auto', t('settingsThemeAuto')], ['light', t('settingsThemeLight')], ['dark', t('settingsThemeDark')]],
+            () => this.settings.appearance.themeMode ?? 'auto',
+            (themeMode, sync) => {
+                const save = this.actions.setAppearanceSettings;
+                return this.saveChoice('themeMode', () => save ? save({ themeMode }) : false,
+                    () => { this.settings.appearance.themeMode = themeMode; }, sync);
+            },
+        ));
+        const outlineSwitch = (key: 'outlineEnabled' | 'outlineCollapsed', role: string, title: string, hint: string) => {
+            const ref = this.createToggle(staging, title, hint);
+            ref.input.dataset.role = role;
+            const sync = () => {
+                ref.input.checked = this.settings.chatgptDirectory[key];
+                this.syncToggle(ref.input);
+            };
+            ref.input.addEventListener('change', () => void this.saveNavigationSetting(key, ref.input.checked, sync));
+            this.extraSync.push(sync);
+            return ref.root;
+        };
+        groups.Outline.push(
+            outlineSwitch('outlineEnabled', 'settings-directory-outline-enabled', t('settingsOutlineEnabled'), t('replyOutlineDesc')),
+            outlineSwitch('outlineCollapsed', 'settings-directory-outline-collapsed', t('outlineCollapsedLabel'), t('outlineCollapsedHint')),
+            this.createDirectoryChoice('outlineLevels', 'outlineLevels', t('outlineLevelsLabel'),
+                [['one', t('outlineLevelsOne')], ['two', t('outlineLevelsTwo')], ['all', t('outlineLevelsAll')]], t('outlineLevelsHint')),
+            this.createDirectoryChoice('outlinePosition', 'outlinePosition', t('outlinePositionLabel'),
+                [['page', t('outlinePositionPage')], ['reply', t('outlinePositionReply')]], t('outlinePositionHint')),
+            this.createDirectoryChoice('outlineTrigger', 'outlineTrigger', t('outlineTriggerLabel'),
+                [['hover', t('outlineTriggerHover')], ['click', t('outlineTriggerClick')]], t('outlineTriggerHint')),
+        );
         for (const [field, label] of [['railScale', 'directoryScaleLabel'], ['outlineScale', 'replyOutlineScaleLabel']] as const) {
             const slider = this.createSliderRow(staging, t(label), '', 50, 200, 10, `settings-directory-${field}-value`, value => `${value}%`);
             slider.input.dataset.role = `settings-directory-${field}`;
             slider.input.addEventListener('input', () => this.syncSliderValue(slider));
             slider.input.addEventListener('change', () => {
                 const next = normalizeNavigationScale(slider.input.value);
-                this.settings.chatgptDirectory[field] = next;
-                this.syncSliderValue(slider, next);
-                void this.actions.setChatGptDirectorySettings?.({ [field]: next });
+                void this.saveNavigationSetting(field, next, () => this.syncSliderValue(slider, this.settings.chatgptDirectory[field]));
             });
             this.extraSync.push(() => this.syncSliderValue(slider, this.settings.chatgptDirectory[field]));
-            add('reading', slider.root);
+            (field === 'railScale' ? groups.Directory : groups.Outline).push(slider.root);
         }
-        toggle('reading', 'settings-hide-official-navigation', t('settingsHideOfficialNavigation'), t('settingsHideOfficialNavigationDesc'), () => this.settings.chatgptDirectory.hideOfficialNavigation, value => {
+        toggle(groups.Directory, 'settings-hide-official-navigation', t('settingsHideOfficialNavigation'), t('settingsHideOfficialNavigationDesc'), () => this.settings.chatgptDirectory.hideOfficialNavigation, value => {
             this.settings.chatgptDirectory.hideOfficialNavigation = value; void this.actions.setChatGptDirectorySettings?.({ hideOfficialNavigation: value });
         });
-        for (const [field, label, description] of [...inputEditingFields, ...inputFormulaFields]) {
-            const ref = toggle('input', `settings-input-${field}`, t(label), t(description), () => this.settings.chatgptBehavior.inputEnhancement[field],
+        for (const [field, label, description] of inputEditingFields) {
+            const ref = toggle(groups.Editing, `settings-input-${field}`, t(label), t(description), () => this.settings.chatgptBehavior.inputEnhancement[field],
                 value => void this.saveInputEnhancement({ [field]: value }));
             if (field === 'enterKeyNewline') {
                 const hint = document.createElement('p');
@@ -965,8 +873,12 @@ export class SettingsTabView {
                 ref.input.setAttribute('aria-describedby', hint.id);
             }
         }
+        for (const [field, label, description] of inputFormulaFields) {
+            toggle(groups.FormulaAssistant, `settings-input-${field}`, t(label), t(description), () => this.settings.chatgptBehavior.inputEnhancement[field],
+                value => void this.saveInputEnhancement({ [field]: value }));
+        }
         for (const [field, label] of inputListFields) {
-            toggle('input', `settings-input-lists-${field}`, t(label), '', () => this.settings.chatgptBehavior.inputEnhancement.lists[field],
+            toggle(groups.Lists, `settings-input-lists-${field}`, t(label), '', () => this.settings.chatgptBehavior.inputEnhancement.lists[field],
                 value => void this.saveInputEnhancement({ lists: { [field]: value } }));
         }
         const guide = this.createActionRow(staging, t('chatgptInputEnhancementGuideTitle'), '', 'settings-input-guide');
@@ -974,61 +886,127 @@ export class SettingsTabView {
             const body = createInputEnhancementGuideContent();
             const style = document.createElement('style'); style.textContent = INPUT_ENHANCEMENT_GUIDE_CSS; body.prepend(style);
             void this.modal.showCustom({kind: 'info', title: t('chatgptInputEnhancementGuideTitle'), body});
-        }); add('input', guide.root);
-        select('data', 'settings-bookmark-sort', t('settingsDefaultBookmarkSort'), [
+        });
+        groups.Editing.push(guide.root);
+        groups.LibraryData.push(select('settings-bookmark-sort', t('settingsDefaultBookmarkSort'), [
             { value: 'time-desc', label: t('sortTimeDesc') }, { value: 'time-asc', label: t('sortTimeAsc') },
             { value: 'alpha-asc', label: t('sortAlphaAsc') }, { value: 'alpha-desc', label: t('sortAlphaDesc') },
         ], () => this.settings.bookmarks.sortMode, value => {
             const sortMode = value as AppSettings['bookmarks']['sortMode'];
             this.settings.bookmarks.sortMode = sortMode; void this.actions.setBookmarksSettings?.({ sortMode });
-        });
-        groups.appearance.unshift(groups.appearance.pop()!);
-        const promptRows = groups.input.splice(1, 2); groups.input.push(...promptRows);
-        for (const [category, rows] of Object.entries(groups)) {
-            for (const row of rows) {
-                const roles = Array.from(row.querySelectorAll<HTMLElement>('[data-role]')).map(el => el.dataset.role).join(' ');
-                let key = ({ appearance: 'Interface', reading: 'Reader', input: 'Editing', marks: 'AnnotationOutput', export: 'Markdown', controls: 'Drawer', data: 'Data', advanced: 'Advanced' } as Record<string, string>)[category];
-                if (category === 'appearance' && roles.includes('page-width')) key = 'Page';
-                if (category === 'reading') {
-                    if (/directory|hide-official|show-message-stepper/.test(roles) || row.contains(r.chatgptDirectory.previewAssistant)) key = 'Directory';
-                    if (roles.includes('restore-position')) key = 'Position';
-                }
-                if (category === 'input') {
-                    if (/formula/i.test(roles)) key = 'FormulaAssistant';
-                    else if (/prompt/.test(roles)) key = 'Prompts';
-                }
-                if (category === 'marks' && /persist|page-annotations/.test(roles)) key = 'Marks';
-                if (category === 'export') {
-                    if (roles.includes('formula-asset-action')) key = 'FormulaButtons';
-                    else if (roles.includes('formula-asset-font')) key = 'FormulaImages';
-                    else if (roles.includes('export-png')) key = 'MessageImages';
-                }
-                if (category === 'controls') {
-                    if (/atomic-markdown|arrow-key/.test(roles)) key = 'Keyboard';
-                    else if (/selection/.test(roles)) key = 'Selection';
-                    else if (/show-message-toolbar|show-save-messages|show-word-count/.test(roles)) key = 'MessageButtons';
-                }
-                if (category === 'data') {
-                    key = row.dataset.role === 'settings-transfer' ? 'Configuration'
-                        : row.dataset.role === 'settings-google-drive-backup-card' ? 'CloudBackup'
-                        : row.dataset.role === 'settings-data-backup-card' ? 'LocalBackup' : 'LibraryData';
-                }
-                row.dataset.settingsGroup = `settingsGroup${key}`;
-            }
+        }));
+        for (const [tab, key] of [['buttons', 'settingsOpenSelectionTools'], ['keyboard', 'settingsOpenMarkShortcuts']] as const) {
+            const link = document.createElement('button');
+            link.type = 'button';
+            link.className = 'settings-item settings-destination';
+            link.dataset.destination = tab;
+            link.append(t(key), createIcon(chevronRightIcon));
+            link.addEventListener('click', () => {
+                this.catalog?.showCategory('controls');
+                this.selectControlsTab(tab);
+                if (tab === 'buttons') this.buttonsView?.showGroup('Selection');
+                else this.keyboardView?.focusSelection();
+            });
+            groups.MarkTools.push(link);
         }
-        controls.dataset.settingsGroup = '';
         controls.dataset.searchText = `${this.buttonsView.getSearchText()} ${this.keyboardView.getSearchText()}`;
         this.catalog = new SettingsCatalog(groups, () => {
             this.dismissTransientUi(); this.scrollRoot.scrollTop = 0;
             const query = this.catalog?.search.value ?? '';
-            this.buttonsView?.search(query);
+            const matchesButtons = this.buttonsView?.search(query);
             const matchesKeyboard = this.keyboardView?.search(query);
-            if (query && matchesKeyboard) this.selectControlsTab('keyboard');
+            if (query && matchesKeyboard !== matchesButtons) this.selectControlsTab(matchesKeyboard ? 'keyboard' : 'buttons');
         });
         this.scrollRoot.replaceChildren(this.catalog.content);
         this.root.insertBefore(this.catalog.header, this.scrollRoot);
     }
 
+
+    private readonly choiceRevisions = new Map<string, number>();
+
+    private async saveChoice(
+        key: string, save: () => Promise<boolean | void> | boolean | void, confirm: () => void, sync: () => void,
+    ): Promise<void> {
+        const revision = (this.choiceRevisions.get(key) ?? 0) + 1;
+        this.choiceRevisions.set(key, revision);
+        try {
+            if (await save() !== false && this.choiceRevisions.get(key) === revision) confirm();
+        } catch {
+            // Keep the last confirmed choice if the settings channel closes.
+        } finally {
+            if (this.choiceRevisions.get(key) === revision) sync();
+        }
+    }
+
+    private saveNavigationSetting<K extends keyof AppSettings['chatgptDirectory']>(
+        key: K, value: AppSettings['chatgptDirectory'][K], sync: () => void,
+    ): Promise<void> {
+        const save = this.actions.setChatGptDirectorySettings;
+        return this.saveChoice(key, () => save ? save({ [key]: value }) : false,
+            () => { this.settings.chatgptDirectory[key] = value; }, sync);
+    }
+
+    private createDirectoryChoice<K extends 'mode' | 'promptLabelMode' | 'outlinePosition' | 'outlineTrigger' | 'outlineLevels'>(
+        key: K, name: string, title: string, options: [AppSettings['chatgptDirectory'][K], string][], description?: string,
+    ): HTMLElement {
+        return this.createChoice(name, title, options, () => this.settings.chatgptDirectory[key],
+            (value, sync) => this.saveNavigationSetting(key, value, sync), description);
+    }
+
+    private createChoice<V extends string>(
+        name: string, title: string, options: [V, string][], read: () => V,
+        write: (value: V, sync: () => void) => Promise<void>, description?: string,
+    ): HTMLElement {
+        const row = document.createElement('div');
+        row.className = 'settings-item settings-row';
+        const info = document.createElement('div');
+        info.className = 'settings-label';
+        const label = document.createElement('strong');
+        label.textContent = title;
+        label.id = `aimd-${name}-label`;
+        info.append(label);
+        const choices = document.createElement('div');
+        choices.className = 'settings-choices aimd-material-segmented';
+        choices.dataset.role = `settings-${name}`;
+        choices.setAttribute('role', 'radiogroup');
+        choices.setAttribute('aria-labelledby', label.id);
+        if (description) {
+            const hint = document.createElement('p');
+            hint.textContent = description;
+            hint.id = `aimd-${name}-hint`;
+            info.append(hint);
+            choices.setAttribute('aria-describedby', hint.id);
+        }
+        const sync = () => {
+            const selected = read();
+            for (const input of choices.querySelectorAll('input')) input.checked = input.value === selected;
+        };
+        this.extraSync.push(sync);
+        for (const [value, text] of options) {
+            const option = document.createElement('label');
+            const radio = document.createElement('input');
+            option.className = 'aimd-material-choice';
+            radio.type = 'radio';
+            radio.name = name;
+            radio.value = value;
+            radio.dataset.role = `settings-${name}-${value}`;
+            option.append(radio);
+            if (name === 'outlinePosition') {
+                const example = document.createElement('span');
+                example.className = 'settings-outline-example';
+                example.dataset.position = value;
+                example.setAttribute('aria-hidden', 'true');
+                option.append(example);
+            }
+            option.append(text);
+            radio.addEventListener('change', () => {
+                if (radio.checked) void write(value, sync);
+            });
+            choices.append(option);
+        }
+        row.append(info, choices);
+        return row;
+    }
 
     private selectControlsTab(tab: 'buttons' | 'keyboard'): void {
         this.controlsTab = tab;
@@ -1169,22 +1147,6 @@ export class SettingsTabView {
             });
         }
 
-        // Behavior + reader
-        this.refs.behavior.showMessageToolbar.addEventListener('change', () => {
-            const next = this.refs.behavior.showMessageToolbar.checked;
-            this.settings.behavior.showMessageToolbar = next;
-            void this.actions.setBehaviorSettings?.({ showMessageToolbar: next });
-        });
-        this.refs.behavior.showSaveMessages.addEventListener('change', () => {
-            const next = this.refs.behavior.showSaveMessages.checked;
-            this.settings.behavior.showSaveMessages = next;
-            void this.actions.setBehaviorSettings?.({ showSaveMessages: next });
-        });
-        this.refs.behavior.showWordCount.addEventListener('change', () => {
-            const next = this.refs.behavior.showWordCount.checked;
-            this.settings.behavior.showWordCount = next;
-            void this.actions.setBehaviorSettings?.({ showWordCount: next });
-        });
         this.refs.behavior.saveContextOnly.addEventListener('change', async () => {
             const wantOn = this.refs.behavior.saveContextOnly.checked;
             if (wantOn && !this.settings.behavior._contextOnlyConfirmed) {
@@ -1275,55 +1237,34 @@ export class SettingsTabView {
             this.settings.chatgptBehavior.restorePositionAfterSend = next;
             void this.actions.setChatGptBehaviorSettings?.({ restorePositionAfterSend: next });
         });
-        this.refs.chatgptDirectory.atomicMarkdownCopyShortcut.onChange((value) => {
-            const next = normalizeChatGPTAtomicMarkdownCopyShortcut(value);
-            this.settings.chatgptBehavior.atomicMarkdownCopyShortcut = next;
-            void this.actions.setChatGptBehaviorSettings?.({ atomicMarkdownCopyShortcut: next });
-        });
         this.refs.chatgptDirectory.inputEnhancement.addEventListener('change', () => {
             const available = this.refs.chatgptDirectory.inputEnhancement.checked;
             void this.saveInputEnhancement(available ? { available, enabled: true } : { available });
         });
-        this.refs.chatgptDirectory.promptAutocomplete.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.promptAutocomplete.checked;
-            this.settings.chatgptBehavior.promptAutocomplete = next;
-            this.keyboardView?.setState(this.settings);
-            void this.actions.setChatGptBehaviorSettings?.({ promptAutocomplete: next });
+        const automatic = this.refs.chatgptDirectory.promptAutocomplete;
+        automatic.disabled = !this.actions.setChatGptBehaviorSettings;
+        automatic.addEventListener('change', async () => {
+            const persist = this.actions.setChatGptBehaviorSettings;
+            if (!persist || automatic.disabled) return;
+            const next = automatic.checked;
+            automatic.disabled = true;
+            try {
+                if (await persist({ promptAutocomplete: next }) !== false) {
+                    this.settings.chatgptBehavior.promptAutocomplete = next;
+                    this.keyboardView?.setState(this.settings);
+                }
+            } catch {
+                // The keyboard status and the editable checkbox share the last confirmed value.
+            } finally {
+                automatic.disabled = false;
+                automatic.checked = this.settings.chatgptBehavior.promptAutocomplete;
+                this.syncToggle(automatic);
+            }
         });
         this.refs.chatgptDirectory.pageAnnotationsEnabled.addEventListener('change', () => {
             const next = this.refs.chatgptDirectory.pageAnnotationsEnabled.checked;
             this.settings.chatgptBehavior.pageAnnotationsEnabled = next;
             void this.actions.setChatGptBehaviorSettings?.({ pageAnnotationsEnabled: next });
-        });
-        this.refs.chatgptDirectory.showPageSelectionToolbar.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.showPageSelectionToolbar.checked;
-            this.settings.chatgptBehavior.showPageSelectionToolbar = next;
-            void this.actions.setChatGptBehaviorSettings?.({ showPageSelectionToolbar: next });
-        });
-        this.refs.chatgptDirectory.showMessageStepper.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.showMessageStepper.checked;
-            this.settings.chatgptBehavior.showMessageStepper = next;
-            void this.actions.setChatGptBehaviorSettings?.({ showMessageStepper: next });
-        });
-        this.refs.chatgptDirectory.showPageBookmarkControl.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.showPageBookmarkControl.checked;
-            this.settings.chatgptBehavior.showPageBookmarkControl = next;
-            void this.actions.setChatGptBehaviorSettings?.({ showPageBookmarkControl: next });
-        });
-        this.refs.chatgptDirectory.showDetachedReaderControl.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.showDetachedReaderControl.checked;
-            this.settings.chatgptBehavior.showDetachedReaderControl = next;
-            void this.actions.setChatGptBehaviorSettings?.({ showDetachedReaderControl: next });
-        });
-        this.refs.chatgptDirectory.showPromptControl.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.showPromptControl.checked;
-            this.settings.chatgptBehavior.showPromptControl = next;
-            void this.actions.setChatGptBehaviorSettings?.({ showPromptControl: next });
-        });
-        this.refs.chatgptDirectory.arrowKeyMessageNavigation.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.arrowKeyMessageNavigation.checked;
-            this.settings.chatgptBehavior.enableArrowKeyMessageNavigation = next;
-            void this.actions.setChatGptBehaviorSettings?.({ enableArrowKeyMessageNavigation: next });
         });
         const pageWidth = this.refs.chatgptDirectory.pageWidthScale;
         let composingPageWidth = false;
@@ -1361,16 +1302,6 @@ export class SettingsTabView {
             const next = this.refs.chatgptDirectory.enabled.checked;
             this.settings.chatgptDirectory.enabled = next;
             void this.actions.setChatGptDirectorySettings?.({ enabled: next });
-        });
-        this.refs.chatgptDirectory.mode.onChange((value) => {
-            const next = normalizeChatGPTDirectoryMode(value);
-            this.settings.chatgptDirectory.mode = next;
-            void this.actions.setChatGptDirectorySettings?.({ mode: next });
-        });
-        this.refs.chatgptDirectory.promptLabelMode.addEventListener('change', () => {
-            const next = this.refs.chatgptDirectory.promptLabelMode.checked ? 'headTail' : 'head';
-            this.settings.chatgptDirectory.promptLabelMode = next;
-            void this.actions.setChatGptDirectorySettings?.({ promptLabelMode: next });
         });
         this.refs.chatgptDirectory.rightInset.input.addEventListener('input', () => {
             this.syncSliderValue(this.refs.chatgptDirectory.rightInset);
@@ -1426,7 +1357,7 @@ export class SettingsTabView {
             });
             this.settings.reader.commentExport = commentExport;
             this.applySettingsToDom();
-            void this.actions.setReaderSettings?.({ commentExport });
+            void this.actions.setReaderSettings?.({ commentExport: { promptPosition: commentExport.promptPosition } });
         });
         this.refs.reader.promptsButton.addEventListener('click', () => {
             void this.onOpenPromptManager?.(this.refs.reader.promptsButton);
@@ -1477,9 +1408,6 @@ export class SettingsTabView {
         const usagePercent = this.formatPercent(this.storageUsage?.usedPercentage);
         this.refs.platforms.chatgpt.checked = Boolean(s.platforms.chatgpt);
 
-        this.refs.behavior.showMessageToolbar.checked = Boolean(s.behavior.showMessageToolbar);
-        this.refs.behavior.showSaveMessages.checked = Boolean(s.behavior.showSaveMessages);
-        this.refs.behavior.showWordCount.checked = Boolean(s.behavior.showWordCount);
         this.refs.behavior.saveContextOnly.checked = Boolean(s.behavior.saveContextOnly);
         this.refs.formula.clickCopyMarkdown.checked = Boolean(s.formula.clickCopyMarkdown);
         this.refs.formula.clickCopyFormulaFormat.setValue(s.formula.clickCopyFormulaFormat);
@@ -1491,23 +1419,12 @@ export class SettingsTabView {
         this.refs.export.pngWidth.field.dataset.disabled = this.refs.export.pngWidth.input.disabled ? '1' : '0';
         this.syncSliderValue(this.refs.export.pngPixelRatio, resolvePngExportPixelRatio(s.export));
         this.refs.chatgptDirectory.restorePositionAfterSend.checked = Boolean(s.chatgptBehavior.restorePositionAfterSend);
-        this.refs.chatgptDirectory.atomicMarkdownCopyShortcut.setValue(
-            normalizeChatGPTAtomicMarkdownCopyShortcut(s.chatgptBehavior.atomicMarkdownCopyShortcut),
-        );
         this.refs.chatgptDirectory.inputEnhancement.checked = Boolean(s.chatgptBehavior.inputEnhancement.available && s.chatgptBehavior.inputEnhancement.enabled);
         this.refs.chatgptDirectory.promptAutocomplete.checked = Boolean(s.chatgptBehavior.promptAutocomplete);
         this.refs.chatgptDirectory.pageAnnotationsEnabled.checked = Boolean(s.chatgptBehavior.pageAnnotationsEnabled);
-        this.refs.chatgptDirectory.showPageSelectionToolbar.checked = Boolean(s.chatgptBehavior.showPageSelectionToolbar);
-        this.refs.chatgptDirectory.showMessageStepper.checked = Boolean(s.chatgptBehavior.showMessageStepper);
-        this.refs.chatgptDirectory.showPageBookmarkControl.checked = Boolean(s.chatgptBehavior.showPageBookmarkControl);
-        this.refs.chatgptDirectory.showDetachedReaderControl.checked = Boolean(s.chatgptBehavior.showDetachedReaderControl);
-        this.refs.chatgptDirectory.showPromptControl.checked = Boolean(s.chatgptBehavior.showPromptControl);
-        this.refs.chatgptDirectory.arrowKeyMessageNavigation.checked = Boolean(s.chatgptBehavior.enableArrowKeyMessageNavigation);
         this.syncPageWidthStepper();
         this.syncSliderValue(this.refs.chatgptDirectory.navigationSeekStep, normalizeChatGPTNavigationSeekStepPx(s.chatgptBehavior.navigationSeekStepPx));
         this.refs.chatgptDirectory.enabled.checked = Boolean(s.chatgptDirectory.enabled);
-        this.refs.chatgptDirectory.mode.setValue(s.chatgptDirectory.mode);
-        this.refs.chatgptDirectory.promptLabelMode.checked = s.chatgptDirectory.promptLabelMode === 'headTail';
         this.syncSliderValue(this.refs.chatgptDirectory.rightInset, normalizeChatGPTDirectoryRightInsetPx(s.chatgptDirectory.rightInsetPx));
         this.syncSliderValue(this.refs.chatgptDirectory.previewFontSizePx, normalizeChatGPTDirectoryPreviewFontSizePx(s.chatgptDirectory.previewFontSizePx));
         this.syncSliderValue(this.refs.chatgptDirectory.previewMaxChars, normalizeChatGPTDirectoryPreviewMaxChars(s.chatgptDirectory.previewMaxChars));
@@ -1521,30 +1438,21 @@ export class SettingsTabView {
         this.refs.language.setValue(s.language);
 
         this.syncToggle(this.refs.platforms.chatgpt);
-        this.syncToggle(this.refs.behavior.showMessageToolbar);
-        this.syncToggle(this.refs.behavior.showSaveMessages);
-        this.syncToggle(this.refs.behavior.showWordCount);
         this.syncToggle(this.refs.behavior.saveContextOnly);
         this.syncToggle(this.refs.formula.clickCopyMarkdown);
         this.syncToggle(this.refs.chatgptDirectory.restorePositionAfterSend);
         this.syncToggle(this.refs.chatgptDirectory.inputEnhancement);
         this.syncToggle(this.refs.chatgptDirectory.promptAutocomplete);
         this.syncToggle(this.refs.chatgptDirectory.pageAnnotationsEnabled);
-        this.syncToggle(this.refs.chatgptDirectory.showPageSelectionToolbar);
-        this.syncToggle(this.refs.chatgptDirectory.showMessageStepper);
-        this.syncToggle(this.refs.chatgptDirectory.showPageBookmarkControl);
-        this.syncToggle(this.refs.chatgptDirectory.showDetachedReaderControl);
-        this.syncToggle(this.refs.chatgptDirectory.showPromptControl);
-        this.syncToggle(this.refs.chatgptDirectory.arrowKeyMessageNavigation);
         this.syncToggle(this.refs.chatgptDirectory.enabled);
-        this.syncToggle(this.refs.chatgptDirectory.promptLabelMode);
         this.syncToggle(this.refs.reader.renderCode);
         this.syncToggle(this.refs.reader.showOutline);
         this.syncToggle(this.refs.reader.promptPositionBottom);
 
         this.extraSync.forEach(sync => sync());
         this.refs.storageText.textContent = usagePercent;
-        this.renderAdvancedSettings();
+        this.syncFontSizeStepper(this.refs.advanced.fontSize);
+        this.syncAccentColorSwatches();
 
         const storageFill = this.root.querySelector<HTMLElement>('[data-field="storage_bar"]');
         if (storageFill) {
@@ -1617,6 +1525,8 @@ export class SettingsTabView {
         toggle.className = 'toggle-switch';
         const input = document.createElement('input');
         input.type = 'checkbox';
+        label.id = `aimd-settings-toggle-label-${++this.toggleLabelIndex}`;
+        input.setAttribute('aria-labelledby', label.id);
         const knob = document.createElement('span');
         knob.className = 'toggle-knob';
         knob.setAttribute('data-aimd-switch-track', '');
@@ -1669,7 +1579,7 @@ export class SettingsTabView {
         min: number,
         max: number,
         step: number,
-    ): { preset: SelectRef; width: SliderFieldRef } {
+    ): { root: HTMLElement; preset: SelectRef; width: SliderFieldRef } {
         const item = document.createElement('div');
         item.className = 'settings-row settings-item settings-export-width-row';
         const info = document.createElement('div');
@@ -1693,10 +1603,15 @@ export class SettingsTabView {
 
         const width = this.createSliderField(min, max, step, 'settings-export-width-value', (value) => `${value}px`);
         width.field.classList.add('settings-export-width-value');
+        label.id = `${preset.menu.id}-label`;
+        preset.triggerLabel.id = `${preset.menu.id}-value`;
+        preset.trigger.setAttribute('aria-labelledby', `${label.id} ${preset.triggerLabel.id}`);
+        preset.menu.setAttribute('aria-labelledby', label.id);
+        width.input.setAttribute('aria-labelledby', label.id);
         controls.append(preset.shell, width.field);
         item.append(info, controls);
         parent.appendChild(item);
-        return { preset, width };
+        return { root: item, preset, width };
     }
 
     private createSliderRow(
@@ -1720,6 +1635,8 @@ export class SettingsTabView {
         info.append(label, summary);
 
         const slider = this.createSliderField(min, max, step, valueClassName, format);
+        label.id = `aimd-${valueClassName}-label`;
+        slider.input.setAttribute('aria-labelledby', label.id);
         item.append(info, slider.field);
         parent.appendChild(item);
         return { ...slider, root: item };
@@ -1755,6 +1672,7 @@ export class SettingsTabView {
         const value = Number.isFinite(next) ? next : Number.parseFloat(ref.input.min);
         ref.input.value = String(value);
         ref.value.textContent = ref.format(value);
+        ref.input.setAttribute('aria-valuetext', ref.value.textContent);
     }
 
     private createStepperRow(
@@ -1836,48 +1754,16 @@ export class SettingsTabView {
         if (changed) void this.actions.setChatGptBehaviorSettings?.({ pageWidthScale: next });
     }
 
-    private createAdvancedSettingsGroup(): Refs['advanced'] {
-        const root = document.createElement('div');
-        root.className = 'settings-advanced';
-        root.dataset.expanded = '0';
-
-        const body = document.createElement('div');
-        body.className = 'settings-advanced-body';
-        body.dataset.role = 'settings-advanced-body';
-
-        root.append(body);
-        return { root, body };
-    }
-
-    private renderAdvancedSettings(): void {
-        if (this.refs.advanced.fontSize) { this.syncFontSizeStepper(this.refs.advanced.fontSize); this.syncAccentColorSwatches(); return; }
-        const { body } = this.refs.advanced;
-        body.replaceChildren();
-
-        const appearanceSection = document.createElement('div');
-        appearanceSection.className = 'settings-advanced-section';
+    private createAppearanceRows(parent: HTMLElement): Refs['advanced'] {
         const fontSize = this.createStepperRow(
-            appearanceSection,
-            t('globalFontSizeLabel'),
-            '',
-            MIN_GLOBAL_FONT_SIZE_PX,
-            MAX_GLOBAL_FONT_SIZE_PX,
-            GLOBAL_FONT_SIZE_STEP_PX,
+            parent, t('globalFontSizeLabel'), '',
+            MIN_GLOBAL_FONT_SIZE_PX, MAX_GLOBAL_FONT_SIZE_PX, GLOBAL_FONT_SIZE_STEP_PX,
             'settings-global-font-size-value',
         );
-        this.refs.advanced.fontSize = fontSize;
-        this.syncFontSizeStepper(fontSize);
         fontSize.decrease.addEventListener('click', () => this.updateGlobalFontSize(-GLOBAL_FONT_SIZE_STEP_PX));
         fontSize.increase.addEventListener('click', () => this.updateGlobalFontSize(GLOBAL_FONT_SIZE_STEP_PX));
-
-        this.createAccentColorRow(
-            appearanceSection,
-            t('themeAccentColorLabel'),
-            '',
-        );
-
-        body.append(appearanceSection);
-        this.syncAccentColorSwatches();
+        const accent = this.createAccentColorRow(parent, t('themeAccentColorLabel'), '');
+        return { fontSize, accent };
     }
 
     private normalizeGlobalFontSize(value: unknown): number {
@@ -1925,7 +1811,7 @@ export class SettingsTabView {
         ref.increase.disabled = value >= MAX_GLOBAL_FONT_SIZE_PX;
     }
 
-    private createAccentColorRow(parent: HTMLElement, labelText: string, desc: string): void {
+    private createAccentColorRow(parent: HTMLElement, labelText: string, desc: string): HTMLElement {
         const item = document.createElement('div');
         item.className = 'settings-row settings-item settings-color-row';
         const info = document.createElement('div');
@@ -1941,31 +1827,38 @@ export class SettingsTabView {
         field.setAttribute('role', 'radiogroup');
         field.setAttribute('aria-label', labelText);
 
-        for (const swatch of THEME_ACCENT_SWATCHES) {
+        const createSwatch = (label: string) => {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'settings-color-swatch';
-            button.dataset.role = 'settings-accent-color-swatch';
-            button.dataset.color = swatch.value;
             button.setAttribute('role', 'radio');
-            button.setAttribute('aria-label', t(swatch.labelKey));
-            button.style.setProperty('--_settings-accent-color', swatch.value);
-
+            button.setAttribute('aria-label', label);
             const preview = document.createElement('span');
             preview.className = 'settings-color-swatch__preview';
             preview.setAttribute('aria-hidden', 'true');
-            button.appendChild(preview);
+            const check = createIcon(checkIcon);
+            check.classList.add('settings-color-swatch__check');
+            check.setAttribute('aria-hidden', 'true');
+            button.append(preview, check);
+            return button;
+        };
+        for (const swatch of THEME_ACCENT_SWATCHES) {
+            const button = createSwatch(t(swatch.labelKey));
+            button.dataset.role = 'settings-accent-color-swatch';
+            button.dataset.color = swatch.value;
+            button.style.setProperty('--_settings-accent-color', swatch.value);
             button.addEventListener('click', () => this.updateAccentColor(swatch.value));
             field.appendChild(button);
         }
 
-        const custom = document.createElement('button');
-        custom.type = 'button';
-        custom.className = 'settings-color-swatch settings-color-swatch--custom';
+        const custom = createSwatch(t('themeAccentCustom'));
+        custom.classList.add('settings-color-swatch--custom');
         custom.dataset.role = 'settings-accent-custom';
-        custom.setAttribute('role', 'radio');
-        custom.setAttribute('aria-label', t('themeAccentCustom'));
         custom.title = t('themeAccentCustom');
+        const add = createIcon(plusIcon);
+        add.classList.add('settings-color-swatch__add');
+        add.setAttribute('aria-hidden', 'true');
+        custom.append(add);
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'settings-accent-rgb-input';
@@ -1994,6 +1887,7 @@ export class SettingsTabView {
         field.append(custom, input);
         item.append(info, field);
         parent.appendChild(item);
+        return item;
     }
 
     private async commitCustomAccent(): Promise<void> {
@@ -2022,7 +1916,6 @@ export class SettingsTabView {
             this.customAccentButton.dataset.selected = custom ? '1' : '0';
             this.customAccentButton.setAttribute('aria-checked', String(custom));
             this.customAccentButton.style.setProperty('--_settings-accent-color', custom ? selected : 'var(--aimd-bg-surface)');
-            this.customAccentButton.style.background = custom ? selected : '';
         }
         this.root.querySelectorAll<HTMLButtonElement>('[data-role="settings-accent-color-swatch"]').forEach((button) => {
             const isSelected = button.dataset.color === selected;
@@ -2107,7 +2000,7 @@ export class SettingsTabView {
         const normalized = normalizeReaderCommentExportSettings(commentExport);
         this.settings.reader.commentExport = normalized;
         this.applySettingsToDom();
-        void this.actions.setReaderSettings?.({ commentExport: normalized });
+        void this.actions.setReaderSettings?.({ commentExport: { template: normalized.template } });
     }
 
     private buildReaderTemplatePreview(template: CommentTemplateSegment[]): string {
@@ -2171,7 +2064,7 @@ export class SettingsTabView {
             onBuildPreview: (template) => this.buildReaderTemplatePreview(template),
             onRestoreDefault: () => createDefaultCommentTemplate(),
             onSave: (template) => {
-                this.updateReaderCommentExport({ ...current, template });
+                this.updateReaderCommentExport({ ...this.settings.reader.commentExport, template });
             },
         });
     }

@@ -61,7 +61,7 @@ export async function copyMessagePng(
                 if (event.phase === 'rasterizing' && event.total) bandCount = Math.max(bandCount, event.total);
                 options.onProgress?.(event);
             },
-        }, async ({ artifacts }) => {
+        }, async ({ artifacts, document }) => {
             const encodedBytes = artifacts.reduce((sum, artifact) => sum + artifact.blob.size, 0);
             emit({
                 stage: 'render_artifacts',
@@ -76,7 +76,7 @@ export async function copyMessagePng(
                 effectivePixelRatio: artifacts[0]?.metadata.effectivePixelRatio,
             });
 
-            const filenames = planMessagePngFilenames(metadata.title, 1, artifacts.length);
+            const filenames = planMessagePngFilenames(document.title, document.sections, artifacts.length);
             if (artifacts.length > 1) {
                 const files = artifacts.map((artifact, index) => ({
                     filename: filenames.artifactFilenames[index]!,

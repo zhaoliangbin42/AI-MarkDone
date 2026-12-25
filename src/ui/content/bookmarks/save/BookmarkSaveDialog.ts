@@ -27,6 +27,7 @@ import { createIcon } from '../../components/Icon';
 import { getRuntimeFailurePresentation } from '../../components/runtimeFailurePresentation';
 import { ensureBackdropElement, ensureStableElementFromHtml } from '../../components/stableSurface';
 import { SurfaceFocusLifecycle } from '../../components/surfaceFocusLifecycle';
+import { isCompositionKey } from '../../components/inputEventBoundary';
 import { OverlaySession } from '../../overlay/OverlaySession';
 import { TooltipDelegate } from '../../../../utils/tooltip';
 import { folderCreateBackendErrorMessage, titleValidationMessage, validateFolderSegmentName } from '../helpers/nameValidation';
@@ -55,7 +56,6 @@ type OpenParams = {
     onSave?: (draft: { title: string; folderPath: string }) => Promise<string | null>;
 };
 
-type RootFolderModalState = { value: string; error: string; note: string };
 type InlineSubfolderState = { parentPath: string; value: string; error: string; note: string };
 type RetainedInputFocus =
     | { role: 'bookmark-save-title'; selectionStart: number | null; selectionEnd: number | null }
@@ -83,7 +83,6 @@ export class BookmarkSaveDialog {
     private folderRefreshParams: { mode: SaveDialogMode; currentFolderPath: string | null } | null = null;
     private state: BookmarkSaveDraftState | null = null;
     private pending = false;
-    private rootFolderModal: RootFolderModalState | null = null;
     private subfolderInline: InlineSubfolderState | null = null;
     private lastSelectedFolderPathCache: string | null = null;
     private closing = false;
@@ -104,13 +103,13 @@ export class BookmarkSaveDialog {
         this.moveSubtree = null;
         this.submitError = '';
         this.sourceFolderPath = params.currentFolderPath ?? null;
-        this.focusLifecycle.capture();
+        if (!this.overlaySession) this.focusLifecycle.capture();
         this.resolve?.({ ok: false, reason: 'cancel' });
         this.resolve = null;
         this.setAppearance(createAppearanceSnapshot(params.theme, this.appearance.overrides));
         this.folderLoadState = { kind: 'loading' };
         this.pending = false;
-        this.rootFolderModal = null;
+        this.overlaySession?.modalHost.closeTop();
         this.subfolderInline = null;
         this.overlaySession?.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="bookmark-save-folder-picker"]')?.removeAttribute('open');
         if (this.overlaySession && this.closing) {
@@ -178,14 +177,13 @@ export class BookmarkSaveDialog {
         this.tooltipDelegate = null;
         this.unsubscribeLocale?.();
         this.unsubscribeLocale = null;
-        this.focusLifecycle.restore(document);
         this.overlaySession?.unmount();
         this.overlaySession = null;
+        this.focusLifecycle.restore(document);
         this.state = null;
         this.pending = false;
         this.folderRefreshParams = null;
         this.onSave = undefined;
-        this.rootFolderModal = null;
         this.subfolderInline = null;
         this.retainedInputFocus = null;
         this.composingInputRole = null;
@@ -237,6 +235,7 @@ export class BookmarkSaveDialog {
             theme: this.appearance.theme,
             themeOverrides: this.appearance.overrides,
             surfaceCss: this.getCss(),
+            modalStyles: 'in-panel',
             lockScroll: true,
             surfaceStyleId: 'aimd-bookmark-save-dialog-structure',
             overlayStyleId: 'aimd-bookmark-save-dialog-overlay-extra',
@@ -321,7 +320,6 @@ export class BookmarkSaveDialog {
             this.subfolderInline.value = input.value;
             this.subfolderInline.error = '';
             this.subfolderInline.note = '';
-            this.renderModalLayer();
         }
     }
 
@@ -386,6 +384,10 @@ export class BookmarkSaveDialog {
     private async handleSurfaceKeyDown(event: KeyboardEvent): Promise<void> {
         const target = event.target as HTMLElement | null;
         if (!target || this.pending) return;
+        if (isCompositionKey(event) || this.composingInputRole) {
+            event.stopPropagation();
+            return;
+        }
         const picker = target.closest('.picker-tree');
         if (picker) {
             moveFolderPickerFocus(event, Array.from(picker.querySelectorAll<HTMLButtonElement>('[data-action="bookmark-save-select-folder"]'))
@@ -393,7 +395,7 @@ export class BookmarkSaveDialog {
         }
 
         if (target.matches('[data-role="bookmark-save-inline-draft"]')) {
-            if (event.key === 'Enter' && !event.isComposing) {
+            if (event.key === 'Enter') {
                 event.preventDefault();
                 const path = (target as HTMLElement).dataset.parent;
                 if (path) await this.confirmInlineSubfolder(path);
@@ -441,9 +443,26 @@ export class BookmarkSaveDialog {
     }
 
     private openRootFolderModal(): void {
-        if (this.pending) return;
-        this.rootFolderModal = { value: '', error: '', note: '' };
-        this.renderModalLayer();
+        if (this.pending || !this.overlaySession || this.overlaySession.modalHost.isOpen()) return;
+        const generation = this.submitGeneration;
+        void this.overlaySession.modalHost.prompt({
+            kind: 'info',
+            title: this.getLabel('newFolder', 'New Folder'),
+            message: '',
+            placeholder: this.getLabel('enterFolderName', 'New folder'),
+            inputRole: 'root_folder_input',
+            cancelText: this.getLabel('btnCancel', 'Cancel'),
+            confirmText: this.getLabel('btnSave', 'Save'),
+            canDismiss: () => !this.pending,
+            onSubmit: async (rawName) => {
+                if (generation !== this.submitGeneration) return null;
+                const result = await this.createFolderOnBackend({ parentPath: null, rawName });
+                if (!result || generation !== this.submitGeneration) return null;
+                if (!result.ok) return result.message;
+                this.selectFolder(result.path);
+                return null;
+            },
+        });
     }
 
     private async openInlineSubfolderEditor(parentPath: string): Promise<void> {
@@ -459,7 +478,9 @@ export class BookmarkSaveDialog {
     private async confirmInlineSubfolder(parentPath: string): Promise<void> {
         if (!this.subfolderInline || this.pending) return;
         this.captureRetainedInputFocus(this.findInlineDraftInput(parentPath));
-        const result = await this.createFolderOnBackend({ parentPath, rawName: this.subfolderInline.value });
+        const draft = this.subfolderInline;
+        const result = await this.createFolderOnBackend({ parentPath, rawName: draft.value });
+        if (!result || this.subfolderInline !== draft) return;
         if (!result.ok) {
             this.subfolderInline.error = result.message;
             this.subfolderInline.note = '';
@@ -473,134 +494,42 @@ export class BookmarkSaveDialog {
         this.render();
     }
 
-    private async createFolderOnBackend(params: { parentPath: string | null; rawName: string }): Promise<{ ok: true; path: string; note: string } | { ok: false; message: string }> {
+    private async createFolderOnBackend(params: { parentPath: string | null; rawName: string }): Promise<{ ok: true; path: string } | { ok: false; message: string } | null> {
         const segmentValidation = validateFolderSegmentName(params.rawName);
         if (!segmentValidation.ok) return { ok: false, message: segmentValidation.message };
 
-        const note = segmentValidation.note;
+        const generation = this.submitGeneration;
         const nameNormalized = segmentValidation.normalized;
         const path = params.parentPath ? `${params.parentPath}${PathUtils.SEPARATOR}${nameNormalized}` : nameNormalized;
 
         this.pending = true;
         this.render();
 
-        const res = await bookmarksClient.foldersCreate({ path });
-        this.pending = false;
-
-        if (!res.ok) {
-            this.render();
-            return {
-                ok: false,
-                message: folderCreateBackendErrorMessage({
-                    errorCode: (res as any).errorCode as ProtocolErrorCode,
-                    message: (res as any).message,
-                    rawName: params.rawName,
-                }),
-            };
-        }
-
-        const foldersRes = await bookmarksClient.foldersList();
-        if (foldersRes.ok) {
-            this.folders = foldersRes.data.folders.map((f) => ({ path: f.path, name: f.name, depth: f.depth }));
-        }
-
-        this.render();
-        return { ok: true, path, note };
-    }
-
-    private renderModalLayer(): void {
-        if (!this.overlaySession || !this.rootFolderModal) return;
-
-        const body = document.createElement('div');
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'mock-modal__input text-input aimd-field-control aimd-field-control--standalone';
-        input.value = this.rootFolderModal.value;
-        input.placeholder = this.getLabel('enterFolderName', 'New folder');
-        input.setAttribute('data-role', 'root_folder_input');
-
-        const error = document.createElement('div');
-        error.className = 'error-text workflow-dialog__status';
-        error.dataset.tone = 'error';
-        error.setAttribute('role', 'alert');
-        const hint = document.createElement('div');
-        hint.className = 'help-text workflow-dialog__status';
-        hint.dataset.tone = 'muted';
-
-        const syncModalState = () => {
-            if (!this.rootFolderModal) return;
-            input.value = this.rootFolderModal.value;
-            error.textContent = this.rootFolderModal.error || '';
-            error.style.display = this.rootFolderModal.error ? 'block' : 'none';
-            hint.textContent = this.rootFolderModal.note || '';
-            hint.style.display = this.rootFolderModal.note ? 'block' : 'none';
-        };
-
-        input.addEventListener('input', () => {
-            if (!this.rootFolderModal) return;
-            this.rootFolderModal.value = input.value;
-            this.rootFolderModal.error = '';
-            this.rootFolderModal.note = '';
-            syncModalState();
-        });
-        body.append(input, error, hint);
-        syncModalState();
-
-        void this.overlaySession.modalHost.showCustom({
-            kind: 'info',
-            title: this.getLabel('newFolder', 'New Folder'),
-            body,
-            onDismiss: () => {
-                this.rootFolderModal = null;
-            },
-            footer: (footer, close) => {
-                const cancel = document.createElement('button');
-                cancel.type = 'button';
-                cancel.className = 'mock-modal__button mock-modal__button--secondary';
-                cancel.textContent = this.getLabel('btnCancel', 'Cancel');
-                cancel.dataset.action = 'modal-cancel';
-                cancel.addEventListener('click', () => {
-                    this.rootFolderModal = null;
-                    close();
-                });
-
-                const save = document.createElement('button');
-                save.type = 'button';
-                save.className = 'mock-modal__button mock-modal__button--primary';
-                save.textContent = this.getLabel('btnSave', 'Save');
-                save.dataset.action = 'modal-confirm';
-
-                const confirm = async () => {
-                    if (!this.rootFolderModal || this.pending) return;
-                    const res = await this.createFolderOnBackend({ parentPath: null, rawName: this.rootFolderModal.value });
-                    if (!res.ok) {
-                        this.rootFolderModal.error = res.message;
-                        this.rootFolderModal.note = '';
-                        syncModalState();
-                        return;
-                    }
-
-                    if (this.state) this.state = reduceDraft(this.state, { type: 'setSelectedFolderPath', path: res.path });
-                    this.rootFolderModal = null;
-                    close();
-                    this.render();
+        try {
+            const res = await bookmarksClient.foldersCreate({ path });
+            if (generation !== this.submitGeneration) return null;
+            if (!res.ok) {
+                return {
+                    ok: false,
+                    message: folderCreateBackendErrorMessage({
+                        errorCode: res.errorCode as ProtocolErrorCode,
+                        message: res.message,
+                        rawName: params.rawName,
+                    }),
                 };
-
-                save.addEventListener('click', () => void confirm());
-                input.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void confirm();
-                    }
-                });
-
-                footer.append(cancel, save);
-                this.focusLifecycle.scheduleInitialFocus({
-                    surface: this.overlaySession?.modalRoot.querySelector<HTMLElement>('.mock-modal') ?? null,
-                    selectors: ['[data-role="root_folder_input"]', '[data-action="modal-confirm"]', '[data-action="modal-cancel"]'],
-                });
-            },
-        });
+            }
+            const foldersRes = await bookmarksClient.foldersList();
+            if (generation !== this.submitGeneration) return null;
+            if (foldersRes.ok) {
+                this.folders = foldersRes.data.folders.map((f) => ({ path: f.path, name: f.name, depth: f.depth }));
+            }
+            return { ok: true, path };
+        } finally {
+            if (generation === this.submitGeneration) {
+                this.pending = false;
+                this.render();
+            }
+        }
     }
 
     private isSelectableFolder(path: string | null): boolean {
@@ -668,7 +597,7 @@ export class BookmarkSaveDialog {
         const inlineState = this.subfolderInline?.parentPath === node.path ? this.subfolderInline : null;
         const inlineEditor = inlineState
             ? `
-          <div class="inline-editor" style="padding-left:calc(10px + ${Math.max(0, node.depth)} * 22px);">
+          <div class="inline-editor" style="--_picker-depth:${Math.max(0, node.depth)}">
                 <input class="text-input text-input--inline aimd-field-control aimd-field-control--standalone" type="text" data-role="bookmark-save-inline-draft" data-parent="${escapeHtml(node.path)}" value="${escapeHtml(inlineState.value)}" placeholder="${escapeHtml(this.getLabel('enterFolderName', 'New subfolder'))}" />
                 <button class="icon-btn" data-action="bookmark-save-inline-confirm" data-path="${escapeHtml(node.path)}" aria-label="${escapeHtml(this.getLabel('btnSave', 'Save'))}">${iconMarkup(checkIcon)}</button>
                 <button class="icon-btn" data-action="bookmark-save-inline-cancel" aria-label="${escapeHtml(this.getLabel('btnCancel', 'Cancel'))}">${iconMarkup(xIcon)}</button>
@@ -679,8 +608,8 @@ export class BookmarkSaveDialog {
 
         return `
 <div class="picker-node">
-  <div class="picker-row" data-path="${escapeHtml(node.path)}" data-selected="${selected}" style="padding-left:calc(10px + ${Math.max(0, node.depth - 1)} * 22px);">
-    <button class="tree-caret" data-action="bookmark-save-toggle-folder" data-path="${escapeHtml(node.path)}" ${hasChildren ? '' : 'disabled'}>
+  <div class="picker-row" data-path="${escapeHtml(node.path)}" data-selected="${selected}" style="--_picker-depth:${Math.max(0, node.depth - 1)}">
+    <button class="tree-caret" data-action="bookmark-save-toggle-folder" data-path="${escapeHtml(node.path)}" ${hasChildren ? `aria-expanded="${node.isExpanded}" aria-label="${escapeHtml(this.getLabel('toggleFolder', 'Toggle folder'))} ${escapeHtml(node.path)}"` : 'disabled aria-hidden="true"'}>
       ${hasChildren ? iconMarkup(node.isExpanded ? chevronDownIcon : chevronRightIcon) : ''}
     </button>
     <button class="picker-main" title="${escapeHtml(node.path)}" aria-pressed="${selected === '1'}" ${current ? 'aria-current="location"' : ''} data-action="bookmark-save-select-folder" data-path="${escapeHtml(node.path)}" ${selectable ? '' : 'disabled'}>
@@ -786,9 +715,9 @@ export class BookmarkSaveDialog {
     ${rootCurrent && !this.selectionOptions.allowRoot ? `<span class="folder-context">${currentLabel} · ${escapeHtml(this.getLabel('libraryRootFolder', 'Top level'))}</span>` : ''}
     ${this.submitError ? `<p class="error-text" role="alert">${escapeHtml(this.submitError)}</p>` : ''}
     ${isFolderSelect ? '' : `<div class="field-block flat-workflow__section flat-workflow__field">
-      <label class="field-label">${escapeHtml(titleLabel)}</label>
-      <input class="text-input text-input--bookmark-save-title aimd-field-control aimd-field-control--standalone" type="text" data-role="bookmark-save-title" value="${escapeHtml(this.state?.title ?? '')}" placeholder="${escapeHtml(titlePlaceholder)}" aria-invalid="${validation.titleError ? 'true' : 'false'}" />
-      <div class="error-text workflow-dialog__status" data-tone="error" role="alert" data-role="bookmark-save-title-error" ${validation.titleError ? '' : 'hidden'}>${validation.titleError ? escapeHtml(titleValidationMessage(validation.titleError as any, this.state?.title ?? '')) : ''}</div>
+      <label class="field-label" for="bookmark-save-title">${escapeHtml(titleLabel)}</label>
+      <input class="text-input text-input--bookmark-save-title aimd-field-control aimd-field-control--standalone" type="text" id="bookmark-save-title" data-role="bookmark-save-title" aria-describedby="bookmark-save-title-error" value="${escapeHtml(this.state?.title ?? '')}" placeholder="${escapeHtml(titlePlaceholder)}" aria-invalid="${validation.titleError ? 'true' : 'false'}" />
+      <div class="error-text workflow-dialog__status" data-tone="error" role="alert" id="bookmark-save-title-error" data-role="bookmark-save-title-error" ${validation.titleError ? '' : 'hidden'}>${validation.titleError ? escapeHtml(titleValidationMessage(validation.titleError as any, this.state?.title ?? '')) : ''}</div>
     </div>`}
     ${isCreate ? `<details class="bookmark-save-folder-picker flat-workflow__section" data-role="bookmark-save-folder-picker" ${expandFolderPicker ? 'open' : ''}>
       <summary class="bookmark-save-folder-summary" tabindex="0">

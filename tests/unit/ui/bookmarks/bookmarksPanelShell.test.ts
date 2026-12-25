@@ -7,6 +7,30 @@ import { getBookmarksPanelCss } from '@/ui/content/bookmarks/ui/styles/bookmarks
 import { beginSurfaceMotionClose, setSurfaceMotionOpening } from '@/ui/content/components/motionLifecycle';
 
 describe('BookmarksPanelShell', () => {
+    it('returns from compact navigation to the selected page without replacing its input', () => {
+        const content = document.createElement('input');
+        content.value = 'draft';
+        const shell = createBookmarksPanelShell({
+            titleText: 'Settings', closeIcon: '<svg/>', closeLabel: 'Close', defaultTabId: 'settings',
+            tabs: [
+                { id: 'settings', label: 'Settings', icon: '<svg/>', content },
+                { id: 'changelog', label: 'Changes', icon: '<svg/>', content: document.createElement('div') },
+            ],
+        });
+        document.body.append(shell.panel);
+        const toggle = shell.panel.querySelector<HTMLButtonElement>('[data-action="workspace-navigation"]')!;
+        toggle.click();
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        shell.panel.querySelector<HTMLButtonElement>('.tab-btn[data-tab-id="changelog"]')!.click();
+        expect(shell.tabs.getActive()).toBe('changelog');
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(document.activeElement).toBe(toggle);
+        toggle.click();
+        expect(shell.closeNavigation()).toBe(true);
+        expect(shell.closeNavigation()).toBe(false);
+        expect(content.isConnected && content.value).toBe('draft');
+    });
+
     afterEach(() => {
         document.body.innerHTML = '';
         vi.restoreAllMocks();

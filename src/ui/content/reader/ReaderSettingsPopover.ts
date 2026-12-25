@@ -10,6 +10,7 @@ import {
     READER_BODY_FONT_SIZE_STEP_PX,
     READER_CONTENT_MAX_WIDTH_STEP_PX,
     type AppSettings,
+    type ReaderSettingsPatch,
 } from '../../../core/settings/types';
 import {
     createDefaultCommentTemplate,
@@ -23,10 +24,9 @@ import { createIcon } from '../components/Icon';
 import { t } from '../components/i18n';
 import type { ModalHost } from '../components/ModalHost';
 import { getDefaultSurfaceMotionProfile, SurfaceSession } from '../components/SurfaceRuntime';
+import { getDeepActiveElement } from '../components/surfaceFocusLifecycle';
 import { createReaderSettingsDialogShell } from './ReaderSettingsDialogShell';
 import { ReaderCommentTemplateSettingsPopover } from './ReaderCommentTemplateSettingsPopover';
-
-type ReaderSettingsPatch = Partial<AppSettings['reader']>;
 
 type OpenParams = {
     parent: HTMLElement;
@@ -59,6 +59,7 @@ export class ReaderSettingsPopover {
         if (!this.rootEl) return;
         this.rootEl.remove();
         this.rootEl = null;
+        this.session?.clearEscapeScope();
         this.session?.restoreFocus(document);
         this.session?.destroy();
         this.session = null;
@@ -104,9 +105,10 @@ export class ReaderSettingsPopover {
         });
         this.session = session;
         session.captureFocus(params.opener);
-        session.syncOutsideDismiss({ eventTarget: document, roots: [shell.panel, params.opener].filter((root): root is HTMLElement => Boolean(root)), onDismiss: close });
+        session.syncOutsideDismiss({ eventTarget: document, roots: () => [shell.panel, params.opener], onDismiss: close });
         session.syncEscapeScope({
             root: shell.panel,
+            trapTabWithin: shell.panel,
             ignoreEscapeWhileComposing: true,
             onEscape: close,
         });
@@ -121,9 +123,15 @@ export class ReaderSettingsPopover {
         const body = this.rootEl.querySelector<HTMLElement>('.dialog-body--reader-settings');
         const footer = this.rootEl.querySelector<HTMLElement>('.panel-footer--reader-settings');
         if (body) {
+            // The rows have a fixed order. Preserve the control focused at refresh
+            // time, including when focus moved while a write was pending.
+            const controls = () => Array.from(body.querySelectorAll<HTMLElement>('button,input,select,summary'));
+            const active = getDeepActiveElement(body.ownerDocument);
+            const focused = active ? controls().indexOf(active) : -1;
             const scrollTop = body.scrollTop;
             this.render(body, footer ?? undefined);
             body.scrollTop = scrollTop;
+            if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
         }
     }
 
@@ -133,6 +141,10 @@ export class ReaderSettingsPopover {
         const opener = this.params.parent.querySelector<HTMLElement>('[data-action="reader-settings"]')
             ?? this.params.opener;
         if (!reader || !opener) return;
+        if (opener !== this.params.opener) {
+            this.params.opener = opener;
+            this.session?.captureFocus(opener);
+        }
         const readerRect = reader.getBoundingClientRect();
         const openerRect = opener.getBoundingClientRect();
         const headerBottom = reader.querySelector<HTMLElement>('.panel-header')?.getBoundingClientRect().bottom
@@ -179,15 +191,16 @@ export class ReaderSettingsPopover {
         const advanced = document.createElement('div');
         advanced.className = 'reader-settings-options__body';
         advanced.append(
-            this.createOpenModeRow(settings),
+            this.createChoiceRow('reader-open-mode', t('readerDefaultOpenModeLabel'), t('readerDefaultOpenModeDesc'),
+                settings.defaultOpenMode, [['fullscreen', t('readerOpenModeFullscreen')], ['panel', t('readerOpenModePanel')]],
+                defaultOpenMode => this.applyPatch({ defaultOpenMode })),
             this.createSectionHeading(t('readerSettingsAnnotationsSection')),
-            this.createToggleRow(
-                t('readerCommentPromptPositionBottomLabel'),
-                t('readerCommentPromptPositionBottomDesc'),
-                settings.commentExport.promptPosition === 'bottom',
-                (checked) => this.updateCommentExport({ ...settings.commentExport, promptPosition: checked ? 'bottom' : 'top' }),
-            ),
-            this.createCommentSortModeRow(settings),
+            this.createChoiceRow('reader-prompt-position', t('readerPromptPosition'), '',
+                settings.commentExport.promptPosition, [['top', t('readerPromptFirst')], ['bottom', t('readerPromptLast')]],
+                promptPosition => this.applyPatch({ commentExport: { promptPosition } })),
+            this.createChoiceRow('reader-comment-sort', t('readerCommentSortModeLabel'), t('readerCommentSortModeDesc'),
+                settings.commentExport.sortMode, [['created', t('readerSortTime')], ['position', t('readerSortPosition')]],
+                sortMode => this.applyPatch({ commentExport: { sortMode } })),
             this.createActionRow(
                 t('readerCommentPromptListLabel'),
                 this.formatPromptSummary(settings.commentExport),
@@ -264,36 +277,23 @@ export class ReaderSettingsPopover {
         return row;
     }
 
-    private createOpenModeRow(settings: AppSettings['reader']): HTMLElement {
-        const row = this.createBaseRow(t('readerDefaultOpenModeLabel'), t('readerDefaultOpenModeDesc'));
+    private createChoiceRow<V extends string>(
+        role: string, title: string, description: string, selected: V, options: [V, string][], choose: (value: V) => Promise<void>,
+    ): HTMLElement {
+        const row = this.createBaseRow(title, description);
         const control = document.createElement('div');
         control.className = 'reader-settings-segmented aimd-material-segmented';
-        const modes: Array<AppSettings['reader']['defaultOpenMode']> = ['fullscreen', 'panel'];
-        for (const mode of modes) {
+        control.dataset.role = role;
+        control.setAttribute('role', 'group');
+        control.setAttribute('aria-label', title);
+        for (const [value, text] of options) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'reader-settings-segmented__button aimd-material-choice';
-            button.dataset.active = settings.defaultOpenMode === mode ? '1' : '0';
-            button.textContent = mode === 'fullscreen' ? t('readerOpenModeFullscreen') : t('readerOpenModePanel');
-            button.addEventListener('click', () => this.applyPatch({ defaultOpenMode: mode }));
-            control.appendChild(button);
-        }
-        row.appendChild(control);
-        return row;
-    }
-
-    private createCommentSortModeRow(settings: AppSettings['reader']): HTMLElement {
-        const row = this.createBaseRow(t('readerCommentSortModeLabel'), t('readerCommentSortModeDesc'));
-        const control = document.createElement('div');
-        control.className = 'reader-settings-segmented aimd-material-segmented';
-        const modes: Array<ReaderCommentExportSettings['sortMode']> = ['created', 'position'];
-        for (const mode of modes) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'reader-settings-segmented__button aimd-material-choice';
-            button.dataset.active = settings.commentExport.sortMode === mode ? '1' : '0';
-            button.textContent = mode === 'position' ? t('readerCommentSortPosition') : t('readerCommentSortCreated');
-            button.addEventListener('click', () => this.updateCommentExport({ ...settings.commentExport, sortMode: mode }));
+            button.dataset.active = selected === value ? '1' : '0';
+            button.setAttribute('aria-pressed', String(selected === value));
+            button.textContent = text;
+            button.addEventListener('click', () => void choose(value));
             control.appendChild(button);
         }
         row.appendChild(control);
@@ -308,6 +308,7 @@ export class ReaderSettingsPopover {
         decrease.type = 'button';
         decrease.className = 'icon-btn aimd-material-button aimd-material-button--quiet';
         decrease.dataset.action = 'reader-settings-font-decrease';
+        decrease.setAttribute('aria-label', t('decreaseFontSize'));
         decrease.appendChild(createIcon(minusIcon));
         const value = document.createElement('span');
         value.className = 'reader-settings-stepper__value';
@@ -317,6 +318,7 @@ export class ReaderSettingsPopover {
         increase.type = 'button';
         increase.className = 'icon-btn aimd-material-button aimd-material-button--quiet';
         increase.dataset.action = 'reader-settings-font-increase';
+        increase.setAttribute('aria-label', t('increaseFontSize'));
         increase.appendChild(createIcon(plusIcon));
         decrease.addEventListener('click', () => this.updateBodyFontSize(-READER_BODY_FONT_SIZE_STEP_PX));
         increase.addEventListener('click', () => this.updateBodyFontSize(READER_BODY_FONT_SIZE_STEP_PX));
@@ -336,6 +338,7 @@ export class ReaderSettingsPopover {
         input.max = String(MAX_READER_CONTENT_MAX_WIDTH_PX);
         input.step = String(READER_CONTENT_MAX_WIDTH_STEP_PX);
         input.dataset.role = 'reader-settings-content-width';
+        input.setAttribute('aria-label', t('readerContentWidthLabel'));
         const value = document.createElement('span');
         value.className = 'reader-settings-slider__value';
         value.dataset.role = 'reader-settings-content-width-value';
@@ -394,9 +397,12 @@ export class ReaderSettingsPopover {
         info.className = 'reader-settings-row__info';
         const label = document.createElement('strong');
         label.textContent = labelText;
-        const description = document.createElement('p');
-        description.textContent = desc;
-        info.append(label, description);
+        info.append(label);
+        if (desc) {
+            const description = document.createElement('p');
+            description.textContent = desc;
+            info.append(description);
+        }
         row.appendChild(info);
         return row;
     }
@@ -408,28 +414,30 @@ export class ReaderSettingsPopover {
         void this.applyPatch({ bodyFontSizePx: next });
     }
 
-    private async updateCommentExport(next: ReaderCommentExportSettings): Promise<void> {
-        await this.applyPatch({ commentExport: normalizeReaderCommentExportSettings(next) });
-    }
-
     private async applyPatch(patch: ReaderSettingsPatch): Promise<void> {
         if (!this.params || !this.settings) return;
-        const previous = this.cloneSettings(this.settings);
-        const next = this.cloneSettings({ ...this.settings, ...patch });
-        if (patch.commentExport) next.commentExport = normalizeReaderCommentExportSettings(patch.commentExport);
+        const params = this.params;
+        const previous = this.settings;
+        const next = this.cloneSettings({
+            ...previous, ...patch, commentExport: { ...previous.commentExport, ...patch.commentExport },
+        });
         if (patch.defaultOpenMode) next.defaultOpenMode = patch.defaultOpenMode === 'panel' ? 'panel' : DEFAULT_READER_OPEN_MODE;
         if (typeof patch.bodyFontSizePx !== 'undefined') next.bodyFontSizePx = normalizeReaderBodyFontSizePx(patch.bodyFontSizePx);
         if (typeof patch.contentMaxWidthPx !== 'undefined') next.contentMaxWidthPx = normalizeReaderContentMaxWidthPx(patch.contentMaxWidthPx);
         this.settings = next;
-        this.params.onPreview(patch);
+        params.onPreview(patch);
         try {
-            await this.params.onChange(patch);
-            this.updateSettings(next);
+            await params.onChange(patch);
+            if (this.params === params && this.settings === next) this.updateSettings(next);
         } catch (error) {
-            const rollback = Object.fromEntries(Object.keys(patch).map(key => [key, previous[key as keyof ReaderSettingsPatch]])) as ReaderSettingsPatch;
-            this.params.onPreview(rollback);
-            this.updateSettings(previous);
-            this.params.onError?.(error);
+            if (this.params !== params) return;
+            // A newer preview or the runtime's canonical rollback already owns the controls.
+            if (this.settings === next) {
+                const rollback = Object.fromEntries(Object.keys(patch).map(key => [key, previous[key as keyof ReaderSettingsPatch]])) as ReaderSettingsPatch;
+                params.onPreview(rollback);
+                this.updateSettings(previous);
+            }
+            params.onError?.(error);
         }
     }
 
@@ -468,7 +476,7 @@ export class ReaderSettingsPopover {
             onBuildPreview: (template) => this.buildTemplatePreview(template),
             onRestoreDefault: () => createDefaultCommentTemplate(),
             onSave: (template) => {
-                void this.updateCommentExport({ ...current, template });
+                void this.applyPatch({ commentExport: { template } });
             },
         });
     }

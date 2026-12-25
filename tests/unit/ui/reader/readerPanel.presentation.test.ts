@@ -86,6 +86,24 @@ describe('ReaderPanel presentation', () => {
         document.querySelector('#aimd-reader-panel-host')?.remove();
     });
 
+    it('opens on the Reader title and keeps later keyboard actions focusable', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show([{ id: 'start', userPrompt: 'Example', content: 'Reading' }], 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const title = shadow.querySelector<HTMLElement>('.panel-header__meta--reader')!;
+            await vi.waitFor(() => expect(shadow.activeElement).toBe(title));
+            expect(title.getAttribute('aria-labelledby')).toBe(title.querySelector('h2')!.id);
+            expect(title.querySelector('h2')?.hidden).toBe(false);
+            const css = getReaderPanelCss();
+            expect(css).toContain('.panel-header__actions [data-action="reader-open-conversation"]');
+            expect(css).toContain('.panel-header__meta--reader:focus-visible .aimd-icon');
+            const action = shadow.querySelector<HTMLButtonElement>('[data-action="reader-copy"]')!;
+            action.focus();
+            expect(shadow.activeElement).toBe(action);
+        } finally { panel.hide(); }
+    });
+
     it('changes reading styles through settings without replacing the rendered message', async () => {
         const panel = new ReaderPanel();
         const onChange = vi.fn(async () => undefined);
@@ -137,6 +155,10 @@ describe('ReaderPanel presentation', () => {
 
             expect(modal?.querySelector('.mock-modal__title-copy strong')?.textContent).toBe(`What's new in AI-MarkDone ${releaseVersion}`);
             expect(modal?.querySelector('.changelog-notice-modal__date')?.textContent).toBe(loadLatestChangelogEntry()?.date);
+            expect(modal?.classList.contains('mock-modal--changelog')).toBe(true);
+            const noticeStyle = modal?.querySelector('style')?.textContent ?? '';
+            expect(noticeStyle).toContain('.changelog-notice-modal .info-copy');
+            expect(noticeStyle).not.toMatch(/^\.(?:info-|changelog-entry-)/m);
             expect(modal?.querySelector('.changelog-notice-modal__content')?.textContent?.trim()).toBeTruthy();
             expect(Array.from(modal?.querySelectorAll<HTMLButtonElement>('.mock-modal__button') ?? []).map((button) => button.textContent)).toEqual(['OK']);
 
@@ -353,6 +375,9 @@ describe('ReaderPanel presentation', () => {
 
     it('keeps one reader host and cancels its close when reopened before the animation ends', async () => {
         const panel = new ReaderPanel();
+        const opener = document.createElement('button');
+        document.body.append(opener);
+        opener.focus();
 
         await panel.show([{ id: 'a', userPrompt: 'Prompt', content: 'md1' }], 0, 'light');
 
@@ -360,6 +385,7 @@ describe('ReaderPanel presentation', () => {
         const shadow = host.shadowRoot as ShadowRoot;
         const shell = shadow.querySelector<HTMLElement>('.panel-window--reader');
 
+        shadow.querySelector<HTMLButtonElement>('[data-action="reader-settings"]')!.focus();
         panel.hide();
 
         expect(document.querySelector('#aimd-reader-panel-host')).toBeTruthy();
@@ -378,6 +404,8 @@ describe('ReaderPanel presentation', () => {
         if (shell) shell.dataset.motionState = 'closing';
         panel.hide();
         expect(document.querySelector('#aimd-reader-panel-host')).toBeNull();
+        expect(document.activeElement === opener).toBe(true);
+        opener.remove();
     });
 
     it('does not render the open-conversation header control when no callback or conversation url is available', async () => {
@@ -498,12 +526,16 @@ describe('ReaderPanel presentation', () => {
             await panel.show([{ id: 'a', userPrompt: 'Prompt', content: 'md1' }], 0, 'light');
             const host = document.querySelector('#aimd-reader-panel-host') as HTMLElement;
             const shadow = host.shadowRoot as ShadowRoot;
+            const originalBody = shadow.querySelector('.reader-body');
+            const originalText = shadow.querySelector('.reader-markdown')!.firstChild;
             const shell = shadow.querySelector<HTMLElement>('.panel-window--reader')!;
 
             shadow.querySelector<HTMLButtonElement>('[data-action="reader-settings"]')!.click();
             const settingsPanel = shadow.querySelector<HTMLElement>('.panel-window--reader-settings')!;
             expect(settingsPanel).toBeTruthy();
             expect(settingsPanel.querySelector('.reader-settings-popover__footer-hint')).toBeNull();
+            expect(settingsPanel.querySelector('.panel-header__actions .reader-settings-dialog__close')).toBeTruthy();
+            expect(getReaderPanelCss()).toContain('.panel-window--reader > .panel-header .panel-header__actions {');
 
             settingsPanel.querySelector<HTMLButtonElement>('[data-action="reader-settings-font-increase"]')!.click();
             await Promise.resolve();
@@ -524,6 +556,9 @@ describe('ReaderPanel presentation', () => {
             await Promise.resolve();
             await Promise.resolve();
 
+            expect(shadow.querySelector('.reader-body') === originalBody).toBe(true);
+            expect(shadow.querySelector('.reader-markdown')!.firstChild === originalText).toBe(true);
+            expect(shadow.querySelector<HTMLElement>('.reader-content')!.style.getPropertyValue('--_reader-content-max-width')).toBe('1540px');
             expect(onChange).toHaveBeenCalledWith({ contentMaxWidthPx: 1540 });
             expect(settingsPanel.querySelector<HTMLElement>('[data-role="reader-settings-content-width-value"]')?.textContent).toBe('1540px');
             expect(settingsPanel.isConnected).toBe(true);
@@ -535,6 +570,67 @@ describe('ReaderPanel presentation', () => {
         } finally {
             panel.hide();
         }
+    });
+
+    it('keeps Reader settings in charge of focus and Escape across size adjustments', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Prompt', content: 'md1' }], 0, 'light');
+            const shadow = document.getElementById('aimd-reader-panel-host')!.shadowRoot!;
+            const gear = () => shadow.querySelector<HTMLButtonElement>('[data-action="reader-settings"]')!;
+            gear().focus();
+            gear().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            gear().click();
+            const settings = shadow.querySelector<HTMLElement>('.reader-settings-popover--display')!;
+            await vi.waitFor(() => expect(shadow.activeElement?.getAttribute('data-action')).toBe('close'));
+            const plus = () => settings.querySelector<HTMLButtonElement>('[data-action="reader-settings-font-increase"]')!;
+            plus().focus();
+            for (const size of [17, 18]) {
+                plus().click();
+                await flushMotionFrames();
+                expect(settings.querySelector('[data-role="reader-settings-body-font-size-value"]')?.textContent).toBe(`${size}px`);
+                expect(shadow.activeElement?.getAttribute('data-action')).toBe('reader-settings-font-increase');
+            }
+            const width = settings.querySelector<HTMLInputElement>('.reader-settings-slider')!;
+            width.focus();
+            width.value = '1020';
+            width.dispatchEvent(new Event('change', { bubbles: true }));
+            await flushMotionFrames();
+            expect(shadow.activeElement?.getAttribute('data-role')).toBe('reader-settings-content-width');
+            const escape = (isComposing: boolean) => shadow.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'Escape', bubbles: true, composed: true, cancelable: true, isComposing,
+            }));
+            escape(true);
+            expect(settings.isConnected).toBe(true);
+            escape(false);
+            expect(settings.isConnected).toBe(false);
+            expect(shadow.activeElement?.getAttribute('data-action')).toBe('reader-settings');
+            expect(shadow.querySelector('.panel-window--reader')?.getAttribute('data-motion-state')).not.toBe('closing');
+        } finally { panel.hide(); }
+    });
+
+    it.each([true, false])('keeps newer confirmed Reader controls when an earlier preview finishes (success: %s)', async success => {
+        const panel = new ReaderPanel();
+        let finish!: () => void;
+        panel.setReaderSettings(structuredClone(DEFAULT_SETTINGS.reader));
+        panel.setReaderSettingsController({
+            onChange: () => new Promise<void>((resolve, reject) => {
+                finish = () => success ? resolve() : reject(new Error('Not saved'));
+            }),
+        });
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Prompt', content: 'md1' }], 0, 'light');
+            const shadow = document.getElementById('aimd-reader-panel-host')!.shadowRoot!;
+            const trigger = shadow.querySelector<HTMLButtonElement>('[data-action="reader-settings"]')!;
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            trigger.click();
+            shadow.querySelector<HTMLButtonElement>('[data-action="reader-settings-font-increase"]')!.click();
+            panel.setReaderSettings({ ...structuredClone(DEFAULT_SETTINGS.reader), bodyFontSizePx: 20 });
+            finish();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            expect(shadow.querySelector('[data-role="reader-settings-body-font-size-value"]')?.textContent).toBe('20px');
+            expect(shadow.querySelector('.panel-window--reader')?.getAttribute('style')).toContain('--aimd-reader-markdown-body-size: 20px');
+        } finally { panel.hide(); }
     });
 
     it('rolls a Reader settings preview back and reports a rejected canonical write', async () => {
@@ -596,6 +692,27 @@ describe('ReaderPanel presentation', () => {
         }
     });
 
+    it('sets prompt placement from the Reader gear and retains the active choice after save', async () => {
+        const panel = new ReaderPanel();
+        const onChange = vi.fn(async () => undefined);
+        panel.setReaderSettings(structuredClone(DEFAULT_SETTINGS.reader));
+        panel.setReaderSettingsController({ onChange });
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Prompt', content: 'md1' }], 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            shadow.querySelector<HTMLButtonElement>('[data-action="reader-settings"]')!.click();
+            shadow.querySelector<HTMLElement>('[data-role="reader-more-settings"] summary')!.click();
+            const choices = () => shadow.querySelectorAll<HTMLButtonElement>('[data-role="reader-prompt-position"] button');
+            expect(choices()).toHaveLength(2);
+            expect(choices()[0].getAttribute('aria-pressed')).toBe('true');
+            choices()[1].focus();
+            choices()[1].click();
+            await vi.waitFor(() => expect(choices()[1].getAttribute('aria-pressed')).toBe('true'));
+            expect(onChange).toHaveBeenCalledWith({ commentExport: { promptPosition: 'bottom' } });
+            expect(shadow.activeElement).toBe(choices()[1]);
+        } finally { panel.hide(); }
+    });
+
     it('owns Reader settings and template dialogs as nested surfaces with deterministic Escape focus return', async () => {
         const panel = new ReaderPanel();
         panel.setReaderSettings({
@@ -614,6 +731,13 @@ describe('ReaderPanel presentation', () => {
 
             const settingsPanel = shadow.querySelector<HTMLElement>('.reader-settings-popover--display')!;
             expect(settingsPanel.dataset.aimdSurfaceProfile).toBe('anchored');
+            for (const selector of ['[data-action="reader-settings-font-decrease"]', '[data-action="reader-settings-font-increase"]', '.reader-settings-slider']) {
+                expect(settingsPanel.querySelector(selector)?.getAttribute('aria-label')?.trim(), selector).toBeTruthy();
+            }
+            const choices = settingsPanel.querySelectorAll<HTMLElement>('.reader-settings-segmented__button');
+            expect(choices.length).toBeGreaterThan(1);
+            for (const choice of choices) expect(choice.getAttribute('aria-pressed')).toBe(String(choice.dataset.active === '1'));
+            expect(getReaderPanelCss()).toContain('input:focus-visible + .reader-settings-toggle__track');
             expect(settingsPanel.classList.contains('aimd-material-surface')).toBe(true);
             expect(settingsPanel.querySelector('.panel-header.aimd-material-chrome')).toBeTruthy();
             expect(settingsPanel.getAttribute('role')).toBe('dialog');
@@ -995,6 +1119,16 @@ describe('ReaderPanel presentation', () => {
         expect(css).toContain('overflow-wrap:anywhere');
         expect(css).not.toMatch(/\.reader-outline-rail\s*\{\s*display:\s*none/);
         expect(css).not.toContain('!important');
+    });
+
+    it('aligns tool groups and reserves independent space for the resize grip and annotations', () => {
+        const css = getReaderPanelCss();
+        expect(css).toContain('min-block-size: var(--_reader-tools-height);');
+        expect(css).toMatch(/\.panel-window--reader \.panel-header__actions\s*\{[^}]*justify-self: end;/);
+        expect(css).toContain('padding-inline-end: var(--_reader-resize-gutter);');
+        expect(css).toContain('margin-inline-end: var(--_reader-annotation-gutter);');
+        expect(css).toContain('padding-inline-end: var(--_reader-annotation-gutter);');
+        expect(css).toContain('@container reader-frame (max-height: 380px)');
     });
 
     it('keeps the Reader body as the main scroll owner and all chrome reachable at 320 by 568', () => {

@@ -88,6 +88,39 @@ describe('background cloud backup handler', () => {
         delete (globalThis as any).chrome;
     });
 
+    it('ignores old scheduling records and keeps a pending manual backup from reconnecting after sign-out', async () => {
+        const store = {
+            'aimd:cloud_backup:daily:v1': { id: 'old', accountKey: 'old' },
+            'aimd:bookmarks:index:v1': ['bookmark:chatgpt.com/c/1:1'],
+            'bookmark:chatgpt.com/c/1:1': bookmark(1),
+        };
+        const browser = createInMemoryBrowser(store);
+        (globalThis as any).browser = browser;
+        const mod = await import('../../../../src/runtimes/background/handlers/cloudBackup');
+        let release!: () => void;
+        const wait = new Promise<void>(resolve => { release = resolve; });
+        const provider: CloudBackupProvider = {
+            connect: vi.fn(), disconnect: vi.fn(), listSnapshots: vi.fn(), downloadSnapshot: vi.fn(), deleteSnapshot: vi.fn(),
+            uploadSnapshot: vi.fn(async (file: CloudBackupSnapshot) => {
+                await wait;
+                return { snapshotId: file.snapshotId, name: 'file.json', size: 1, createdAt: file.createdAt };
+            }),
+        };
+        mod.setCloudBackupProviderFactoryForTests(() => provider);
+        const payload = { provider: 'googleDrive' };
+        const status = () => mod.handleCloudBackupRequest(req('cloudBackup:status', payload));
+        expect((await status())?.response).not.toHaveProperty('data.automatic');
+        expect(provider.uploadSnapshot).not.toHaveBeenCalled();
+        const manual = mod.handleCloudBackupRequest(req('cloudBackup:backupNow', payload));
+        await vi.waitFor(() => expect(provider.uploadSnapshot).toHaveBeenCalledOnce());
+        const logout = mod.handleCloudBackupRequest(req('cloudBackup:disconnect', payload));
+        release();
+        expect((await manual)?.response.ok).toBe(true);
+        expect((await logout)?.response.ok).toBe(true);
+        expect((await status())?.response).toMatchObject({ data: { connected: false } });
+        expect(provider.deleteSnapshot).not.toHaveBeenCalled();
+    });
+
     it('backs up a consistent bookmarks snapshot through the selected provider', async () => {
         const store: StorageMap = {
             'bookmark:chatgpt.com/c/1:1': bookmark(1),

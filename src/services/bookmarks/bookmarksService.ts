@@ -8,7 +8,7 @@ import type {
 } from '../../core/bookmarks/types';
 import { buildBookmarkDedupeKey, buildBookmarkMessageStorageKey, buildBookmarkStorageKey, buildBookmarkStorageKeyForBookmark, buildPageBookmarkStorageKey, normalizeUrlWithoutProtocol, rememberBookmarkStorageKey } from '../../core/bookmarks/keys';
 import { buildExportPayload, collectImportFolderPaths, parseImportData } from '../../core/bookmarks/importExport';
-import { planImportMerge } from '../../core/bookmarks/merge';
+import { planImportDestinations, planImportMerge } from '../../core/bookmarks/merge';
 import { PathUtils } from '../../core/bookmarks/path';
 import { buildRepairPlan } from '../../core/bookmarks/repair';
 import { canImport as canImportQuota, checkQuota } from '../../core/bookmarks/quota';
@@ -67,6 +67,7 @@ export type ImportBookmarksPlan = {
     bookmarksToUpsert: Bookmark[];
     updatedIndex: string[];
     skippedDuplicates: number;
+    storageConflicts: number;
     renamedTitles: Array<{ folderPath: string; from: string; to: string }>;
     warnings: string[];
 };
@@ -257,6 +258,7 @@ export function planImportBookmarks(params: {
     jsonText: string;
     existing: Bookmark[];
     existingIndex: string[];
+    occupiedKeys?: string[];
     now: number;
     usedBytes: number;
     quotaBytes: number;
@@ -274,6 +276,7 @@ export function planImportBookmarks(params: {
             bookmarksToUpsert: [],
             updatedIndex: params.existingIndex,
             skippedDuplicates: 0,
+            storageConflicts: 0,
             renamedTitles: [],
             warnings: ['Invalid JSON'],
         };
@@ -291,6 +294,7 @@ export function planImportBookmarks(params: {
             bookmarksToUpsert: [],
             updatedIndex: params.existingIndex,
             skippedDuplicates: 0,
+            storageConflicts: 0,
             renamedTitles: [],
             warnings,
         };
@@ -304,29 +308,25 @@ export function planImportBookmarks(params: {
         }))
         : parse.bookmarks;
 
+    // Filter before title allocation so a rejected entry cannot rename a later one.
+    const existing = new Set(params.existing.map(buildBookmarkDedupeKey));
+    const candidates = incoming.filter(bookmark => !existing.has(buildBookmarkDedupeKey(bookmark)));
+    const destinations = planImportDestinations(candidates, params.occupiedKeys ?? params.existingIndex);
     const merge = planImportMerge({
-        incoming,
+        incoming: destinations.accepted.map(entry => entry.bookmark),
         existing: params.existing,
         importFolderKeys: new Set<string>(),
     });
 
-    const bookmarksToUpsert = merge.accepted.map((b) => ({
+    // Use the original entry for the key lookup even if the title was disambiguated.
+    const keys = new Map(destinations.accepted.map(({ bookmark, key }) => [bookmark, key]));
+    const bookmarksToUpsert = merge.entries.map(({ bookmark: b, renameTo }) => rememberBookmarkStorageKey({
         ...b,
         folderPath: normalizeFolderPath(b.folderPath),
         platform: (b.platform || DEFAULT_PLATFORM).trim() || DEFAULT_PLATFORM,
-        title: (b.title || '').trim() || 'Untitled',
+        title: (renameTo || b.title || '').trim() || 'Untitled',
         timestamp: b.timestamp || params.now,
-    }));
-
-    const identityCounts = new Map<string, number>();
-    for (const bookmark of bookmarksToUpsert) {
-        const identity = buildBookmarkDedupeKey(bookmark);
-        identityCounts.set(identity, (identityCounts.get(identity) ?? 0) + 1);
-    }
-    for (const bookmark of bookmarksToUpsert) {
-        if (bookmark.kind === 'page' || (identityCounts.get(buildBookmarkDedupeKey(bookmark)) ?? 0) < 2) continue;
-        rememberBookmarkStorageKey(bookmark, buildBookmarkStorageKey(bookmark.url, bookmark.position ?? 0));
-    }
+    }, keys.get(b)!));
 
     const quota = canImportQuota({
         currentUsedBytes: params.usedBytes,
@@ -348,7 +348,8 @@ export function planImportBookmarks(params: {
         foldersToEnsure,
         bookmarksToUpsert,
         updatedIndex: Array.from(nextIndex),
-        skippedDuplicates: merge.skippedDuplicates,
+        skippedDuplicates: incoming.length - candidates.length + destinations.duplicates,
+        storageConflicts: destinations.conflicts,
         renamedTitles: merge.renamed,
         warnings,
     };

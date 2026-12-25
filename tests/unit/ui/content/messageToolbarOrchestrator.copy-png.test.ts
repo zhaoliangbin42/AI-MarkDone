@@ -90,7 +90,7 @@ describe('MessageToolbarOrchestrator Copy PNG', () => {
             button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
             button.click();
             await vi.waitFor(() => expect(copyMessagePng).toHaveBeenCalledWith(expect.objectContaining({
-                richBlocks: [block], messageId: 'm1', documentUrl: 'https://chatgpt.com/c/example',
+                richBlocks: [block], messageId: 'm1', index: -1, documentUrl: 'https://chatgpt.com/c/example',
             }), expect.any(Object), expect.any(Object)));
         } finally { orchestrator.dispose(); }
     });
@@ -151,7 +151,7 @@ describe('MessageToolbarOrchestrator Copy PNG', () => {
         expect(collectFreshCurrentReaderItem).toHaveBeenCalledTimes(1);
         expect(copyTextToClipboard).toHaveBeenCalledWith('Fresh answer');
         expect(copyMessagePng).toHaveBeenCalledWith(
-            { user: 'Prompt', assistant: 'Fresh answer', index: 0 },
+            { user: 'Prompt', assistant: 'Fresh answer', index: 6 },
             expect.any(Object),
             expect.any(Object),
         );
@@ -224,7 +224,7 @@ describe('MessageToolbarOrchestrator Copy PNG', () => {
         await copyAction.hoverAction.onClick({ signal: abort.signal, onProgress });
 
         expect(copyMessagePng).toHaveBeenCalledWith(
-            { user: 'Prompt', assistant: 'Fresh answer', index: 0 },
+            { user: 'Prompt', assistant: 'Fresh answer', index: 6 },
             expect.objectContaining({ title: 'PNG Width Test', count: 1 }),
             expect.objectContaining({
                 png: { width: 640, pixelRatio: 2.5 },

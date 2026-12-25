@@ -22,6 +22,8 @@ vi.mock('@/drivers/shared/clients/readerAnnotationsClient', () => ({
 import { readerAnnotationsClient, subscribeReaderAnnotationChanges } from '@/drivers/shared/clients/readerAnnotationsClient';
 import { PageAnnotationStore } from '@/services/reader/pageAnnotationStore';
 import { ReaderPanel } from '@/ui/content/reader/ReaderPanel';
+import { createAppearanceSnapshot } from '@/style/appearance';
+import { getTokenCss } from '@/style/tokens';
 
 function createSelection(range: Range): Selection {
     return {
@@ -181,6 +183,26 @@ describe('ReaderPanel persistent ChatGPT annotations', () => {
             shadow.querySelector<HTMLButtonElement>('.mock-modal__button--danger')!.click();
             await vi.waitFor(() => expect(store.listForConversation()).toHaveLength(0));
         } finally { hidePanel(panel); store.dispose(); }
+    });
+
+    it('honors a new appearance received while the Reader is hydrating annotations', async () => {
+        let finish!: (value: any) => void;
+        annotationClientMock.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const panel = new ReaderPanel();
+        try {
+            const showing = panel.show([{ id: 'chatgpt-assistant-1', userPrompt: 'Question', content: 'Persisted quote' }],
+                0, 'light', { annotationDocument: annotationEntry().document });
+            await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+            const latest = createAppearanceSnapshot('dark', { accentColor: '#cc3388', baseFontScale: 1.25 });
+            panel.setAppearance(latest);
+            finish({ ok: true, data: { entries: [] } });
+            await showing;
+            const shadow = document.getElementById('aimd-reader-panel-host')!.shadowRoot!;
+            const tokens = shadow.querySelector('style[data-aimd-style-id="aimd-appearance-tokens"]');
+            expect(tokens?.textContent === getTokenCss(latest.theme, latest.overrides)).toBe(true);
+        } finally {
+            hidePanel(panel);
+        }
     });
 
     it('does not overwrite newer annotations with a late initial read', async () => {

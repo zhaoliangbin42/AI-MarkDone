@@ -49,6 +49,24 @@ export function createExtensionBuildConfigs(target: ExtensionTarget, root = proc
             base: './',
             esbuild: { charset: 'utf8' },
             plugins: [escapeUtf8JavaScriptNoncharacters(), {
+                name: 'aimd-changelog-archive',
+                enforce: 'pre',
+                async load(id) {
+                    // The notice needs only the latest release. Keep the Markdown
+                    // sources authoritative and package older entries as local data.
+                    const match = /\/bookmarks\/content\/changelog\.(en|zh)\.md\?raw$/.exec(id);
+                    if (!match) return;
+                    const source = await readFile(id.split('?')[0]!, 'utf8');
+                    const entries = [...source.matchAll(/^# \d+\.\d+\.\d+\s*$/gm)];
+                    if (entries.length < 2) throw new Error('Expected a current and previous changelog entry');
+                    const boundary = entries[1]!.index!;
+                    this.emitFile({
+                        type: 'asset', fileName: `history/changelog.${match[1]}.md`,
+                        source: source.slice(0, entries[0]!.index) + source.slice(boundary),
+                    });
+                    return 'export default ' + JSON.stringify(source.slice(0, boundary));
+                },
+            }, {
                 name: 'aimd-classic-content-bootstrap',
                 generateBundle(_options, bundle) {
                     const visited = new Set<string>();

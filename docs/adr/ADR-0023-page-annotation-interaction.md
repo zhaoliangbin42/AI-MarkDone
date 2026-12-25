@@ -12,7 +12,7 @@ ChatGPT 页面注释已经复用 Reader 的注释记录、锚点和持久化边�
 - 工具条在 `pointerup`/`pointercancel` 或稳定的非拖选选区变化后显示；使用当前鼠标释放坐标作为首选锚点，在视口边缘自动向左/上翻转并 clamp；没有鼠标锚点时使用选区几何定位。按钮组不绘制外部胶囊背景、边框或阴影，只保留两个紧挨着的独立圆形按钮；进入、取消、保存、删除和失效选区都清理同一组 toolbar/selection transient state。
 - 页面普通插入调用 Reader 的 `buildCommentsExport`，但传入空 `userPrompt`；因此保留 Reader 的模板、排序、编号和换行语义，同时不自动带当前 Reader Prompt。
 - Prompt autocomplete 保持现有反斜杠触发、上下方向键选择、Enter/Tab 普通插入。按右方向键时，若存在候选 Prompt 和当前会话注释，则把该 Prompt 作为 `userPrompt` 交给同一个 Reader export builder，再替换当前 trigger token；没有注释或没有可用组合结果时不拦截右方向键。
-- 页面注释管理器保留“当前会话 / 全部注释”、搜索、定位编辑和单条删除；保留当前会话的“插入到输入框”，并提供独立的“插入并删除”：先追加到现有草稿末尾，不自动发送；仅在写入成功且会话未改变时删除本次插入的记录，删除失败的记录保留并提示。此显式组合动作不再增加删除确认。批量复制、批量删除和“复制并删除”继续由 Reader 专属 surface 提供，不在页面入口重复实现；“全部”视图不提供跨会话插入，并明确提示用户切换回当前会话。
+- “当前对话”保留正文定位编辑，并支持逐条插入、删除和勾选批量操作。未勾选时批量插入仅处理当前搜索结果，切换范围或修改搜索会取消勾选。删除、插入并删除都在原位确认，第二次点击同一位置才执行。按 Esc 或操作其他控件可取消。插入追加到草稿且不自动发送，组合动作仅在写入成功、会话和注释版本仍然匹配时删除。失败项保留，允许重试。“全部”仅供查找和浏览，禁止跨会话写入。
 - 组合 provider 由页面注释 controller 持有记录与 Reader export settings，Prompt controller 只依赖一个窄的 `(userPrompt) => string` provider。不得改动 adapter、Content Port、Runtime protocol、存储 schema、Reader 消费链路或内容发现链路。
 
 ## Consequences
@@ -26,8 +26,8 @@ ChatGPT 页面注释已经复用 Reader 的注释记录、锚点和持久化边�
 
 Accepted — 2026-08. Implementation is limited to page annotation UI/controller, the existing Prompt autocomplete controller seam, and their focused tests. No platform or discovery contract changes.
 
-Amended — 2026-10-18: remove the combined “Insert and delete” action. Page
-insertion always keeps annotations; deletion remains a separate explicit action.
+The current composer manager supports confirmed single and batch deletion.
+This supersedes the October 2026 restriction on combined insertion and deletion.
 The shared export builder, current-conversation insertion scope and composer
 append behavior remain unchanged. Reader copying now selects annotations in one
 window, starts with no selection, and permits copying without a Prompt. See

@@ -89,8 +89,8 @@ describe('SendPopover', () => {
         expect(styleNode?.textContent?.trimEnd().endsWith(getFlatWorkflowCss().trimEnd())).toBe(true);
         expect(styleNode?.textContent).toContain('background: var(--aimd-interactive-primary-hover);');
         expect(styleNode?.textContent).toContain('.send-popover__foot .status-line {');
-        expect(styleNode?.textContent).toContain('font-size: var(--aimd-text-xs);');
-        expect(styleNode?.textContent).toContain('line-height: 1.4;');
+        expect(styleNode?.textContent).toMatch(/\.send-popover__input\s*\{[^}]*font-size:\s*var\(--aimd-text-base\)/);
+        expect(styleNode?.textContent).toMatch(/\.status-line\s*\{[^}]*font-size:\s*var\(--aimd-text-sm\)[^}]*line-height:\s*var\(--aimd-leading-normal\)/);
         expect(styleNode?.textContent).toContain('color: var(--aimd-text-secondary);');
 
         const close = opened!.querySelector<HTMLButtonElement>('[data-action="close"]')!;
@@ -383,6 +383,45 @@ describe('SendPopover', () => {
         expect(detach).toHaveBeenCalledTimes(1);
     });
 
+    it('does not erase an unresolved source draft when the user presses Escape in the Send textarea', async () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const anchor = document.createElement('div');
+        shadow.append(anchor);
+        const pop = new SendPopover();
+        const sendPort = { readDraft: async () => 'Original draft', writeDraft: vi.fn(), submit: vi.fn() };
+        pop.open({ shadow, anchor, theme: 'dark', sendPort });
+        const input = shadow.querySelector<HTMLTextAreaElement>('.send-popover__input')!;
+        input.focus();
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true }));
+        await Promise.resolve();
+        expect(pop.isOpen()).toBe(false);
+        expect(sendPort.writeDraft).not.toHaveBeenCalled();
+        expect(sendPort.submit).not.toHaveBeenCalled();
+        host.remove();
+    });
+
+    it('leaves focus on an outside Reader action that dismissed the Send popover', () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const anchor = document.createElement('div');
+        const opener = document.createElement('button');
+        const other = document.createElement('button');
+        anchor.append(opener);
+        shadow.append(anchor, other);
+        const pop = new SendPopover();
+        pop.open({ shadow, anchor, opener, theme: 'light', sendPort: { submit: vi.fn() } });
+        shadow.querySelector<HTMLTextAreaElement>('textarea')!.focus();
+        other.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        other.focus();
+        other.click();
+        expect(pop.isOpen()).toBe(false);
+        expect(shadow.activeElement === other).toBe(true);
+        host.remove();
+    });
+
     it('hydrates async send port drafts without overwriting local typing', async () => {
         const host = document.createElement('div');
         const shadow = host.attachShadow({ mode: 'open' });
@@ -655,6 +694,16 @@ describe('SendPopover', () => {
         await Promise.resolve();
         await Promise.resolve();
 
+        const opener = footerLeft.querySelector<HTMLButtonElement>('[data-action="insert-comments"]')!;
+        const first = shadow.querySelector<HTMLButtonElement>('.comment-prompt-picker__item')!;
+        first.focus();
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true }));
+        expect(shadow.querySelector('.comment-prompt-picker')).toBeNull();
+        expect(shadow.activeElement === opener).toBe(true);
+        expect(pop.isOpen()).toBe(true);
+        opener.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        opener.click();
+        await vi.waitFor(() => expect(shadow.querySelector('.comment-prompt-picker__item')).toBeTruthy());
         const promptButton = shadow.querySelector<HTMLButtonElement>('.comment-prompt-picker__item[data-prompt-id="strict"]')!;
         promptButton.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
         promptButton.click();

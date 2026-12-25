@@ -127,7 +127,7 @@ Maintain 12k, 30k, 60k, and over-65,535px message fixtures.
 - 12k/30k/60k fixtures stay at effective ratio >= 1 when within the 64,000,000-pixel file budget.
 - The 60k fixture must produce one decodable PNG without a final full-height canvas; 20 seconds on the benchmark machine is the performance target, not a correctness blocker.
 - Over-limit fixtures must choose the mathematically minimum part count and name parts `*-part-001-of-N.png`.
-- A single selected message keeps `*-message-001.png`; a budget-safe multi-selection uses `*-messages.png`; multipart delivery uses `*-png.zip`.
+- Verify original one-based message numbers in single and multiple selections, e.g. `Title_7.png` and `Title_2-4,7.png`. Multipart delivery keeps the same base and adds `-part-001-of-N.png` or `-png.zip`. Check unordered picks, duplicate indices, unknown ordinals and long Unicode titles.
 - 30k live canvas pixels must be at least 40% below the pre-refactor baseline.
 - A short cold regression of at most 10% and short warm improvement of at least 20% remain tuning targets.
 - A 250ms renderer/main-thread band target remains diagnostic until measured by a direct Long Tasks or heartbeat probe.

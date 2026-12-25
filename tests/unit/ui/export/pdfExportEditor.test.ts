@@ -238,6 +238,27 @@ describe('PdfExportEditor', () => {
         expect(settings.open).toBe(false);
     });
 
+    it.each(['selection', 'draft', 'composition'])('never overwrites a changed %s while an image is loading', async reason => {
+        const { source, root, control, render } = setup();
+        const png = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])], 'Proof.png', { type: 'image/png' });
+        const event = new Event('paste', { cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: { files: [png] } });
+        source.setSelectionRange(0, 0);
+        source.dispatchEvent(event);
+        expect(control('print').disabled).toBe(true);
+        if (reason === 'selection') source.setSelectionRange(2, 9);
+        if (reason === 'draft') {
+            input(source, '新的输入');
+            source.setSelectionRange(0, 0);
+        }
+        if (reason === 'composition') source.dispatchEvent(new CompositionEvent('compositionstart'));
+        const expected = [source.value, source.selectionStart, source.selectionEnd];
+        await vi.waitFor(() => expect(control('print').disabled).toBe(false));
+        if (reason === 'draft') await vi.waitFor(() => expect(render.mock.lastCall?.[0]).toBe('新的输入'));
+        expect([source.value, source.selectionStart, source.selectionEnd]).toEqual(expected);
+        expect(root.querySelector('[role=status]')?.textContent).toBe('pdfEditorImageDraftChanged');
+    });
+
     it('pastes a local raster image using a short draft asset reference', async () => {
         const { source, render } = setup();
         const png = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])], 'Formula proof.png', { type: 'image/png' });

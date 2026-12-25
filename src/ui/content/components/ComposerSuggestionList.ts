@@ -20,23 +20,18 @@ export const COMPOSER_SUGGESTION_LIST_CSS = `
   min-width: 0;
   cursor: pointer;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(38%);
   align-items: center;
   gap: var(--aimd-space-2);
   padding: var(--aimd-space-2) var(--aimd-space-3);
   border-radius: var(--aimd-radius-md);
   color: var(--aimd-text-primary);
-}
-.composer-suggestion-row:hover,
-.composer-suggestion-row.is-active {
-  background: var(--aimd-button-icon-hover);
-}
-.composer-suggestion-row:focus-visible {
-  outline: 2px solid var(--aimd-focus-ring);
-  outline-offset: -2px;
+  line-height: var(--aimd-leading-normal);
 }
 .composer-suggestion-row__main {
   min-width: 0;
+  display: grid;
+  gap: var(--aimd-space-1);
 }
 .composer-suggestion-row__title,
 .composer-suggestion-row__content {
@@ -46,22 +41,40 @@ export const COMPOSER_SUGGESTION_LIST_CSS = `
   white-space: nowrap;
 }
 .composer-suggestion-row__title {
-  font-size: var(--aimd-font-size-sm);
+  font-size: var(--aimd-text-item);
   font-weight: var(--aimd-font-semibold);
   font-family: var(--aimd-font-family-mono);
 }
 .composer-suggestion-row__content,
 .composer-suggestion-row__trailing {
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-font-size-xs);
+  font-size: var(--aimd-text-sm);
+  font-weight: var(--aimd-font-regular);
 }
 .composer-suggestion-row__trailing {
+  min-width: 0;
   max-width: 12rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 `;
+
+export function revealComposerSuggestion(list: HTMLElement, selected: HTMLElement): void {
+    if (list.clientHeight <= 0) return;
+    const bounds = list.getBoundingClientRect();
+    const rowBounds = selected.getBoundingClientRect();
+    // Scroll this list explicitly: scrollIntoView can also move ChatGPT or
+    // the Reader beneath an anchored candidate surface.
+    const visibleTop = bounds.top + list.clientTop;
+    const visibleBottom = visibleTop + list.clientHeight;
+    const oversized = rowBounds.bottom - rowBounds.top > list.clientHeight;
+    const adjustment = oversized || rowBounds.top < visibleTop ? rowBounds.top - visibleTop
+        : rowBounds.bottom > visibleBottom ? rowBounds.bottom - visibleBottom : 0;
+    // A row taller than the viewport cannot fit both edges. Anchor its top
+    // once, leaving the rest available to normal internal scrolling.
+    if (Math.abs(adjustment) > 0.5) list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, list.scrollTop + adjustment));
+}
 
 export function renderComposerSuggestionList(params: {
     root: HTMLElement;

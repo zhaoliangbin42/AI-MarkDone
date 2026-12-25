@@ -165,6 +165,12 @@ describe('settingsService', () => {
         expect(next.reader.commentExport.sortMode).toBe('created');
     });
 
+    it('merges independent Reader panel dimensions from different windows', () => {
+        const first = planSetCategory(DEFAULT_SETTINGS, 'reader', { panelSizeRatio: { widthRatio: 0.8 } }).next;
+        const saved = planSetCategory(first, 'reader', { panelSizeRatio: { heightRatio: 0.7 } }).next;
+        expect(saved.reader.panelSizeRatio).toEqual({ widthRatio: 0.8, heightRatio: 0.7 });
+    });
+
     it('merges reader content width settings while preserving other reader settings', () => {
         const next = planSetCategory(DEFAULT_SETTINGS, 'reader', {
             contentMaxWidthPx: 1647,
@@ -268,6 +274,10 @@ describe('settingsService', () => {
             railScale: 100,
             outlineEnabled: true,
             outlineScale: 100,
+            outlinePosition: 'page',
+            outlineTrigger: 'hover',
+            outlineCollapsed: false,
+            outlineLevels: 'all',
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -284,6 +294,10 @@ describe('settingsService', () => {
             railScale: 100,
             outlineEnabled: true,
             outlineScale: 100,
+            outlinePosition: 'page',
+            outlineTrigger: 'hover',
+            outlineCollapsed: false,
+            outlineLevels: 'all',
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -309,7 +323,6 @@ describe('settingsService', () => {
             showPromptControl: false,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
-            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],
@@ -330,7 +343,6 @@ describe('settingsService', () => {
             showPromptControl: false,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
-            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],
@@ -373,7 +385,6 @@ describe('settingsService', () => {
             showPromptControl: true,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
-            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],

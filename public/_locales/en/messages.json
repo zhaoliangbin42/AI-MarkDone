@@ -5,10 +5,36 @@
     "conversationSearchOccurrenceUnavailable": {"message": "This occurrence could not be located safely. Refresh the conversation and try again."},
     "conversationSearchSummary": {"message": "Available messages · Results: $1"},
     "conversationSearchMore": {"message": "Show more results"},
+    "settingsGroupTheme": {"message": "Theme and color"},
+    "settingsGroupOutline": {"message": "Reply outline · Left"},
+    "settingsGroupDirectoryPreview": {"message": "Directory preview"},
+    "settingsGroupLists": {"message": "List continuation"},
+    "settingsGroupMarkTools": {"message": "Annotation tools"},
+    "settingsOpenSelectionTools": {"message": "Text selection buttons"},
+    "settingsOpenMarkShortcuts": {"message": "Highlight and annotation shortcuts"},
+    "settingsGroupPlatform": {"message": "Site access"},
+    "settingsTransferDirectory": {"message": "Message directory and reply outline"},
+    "settingsOutlineEnabled": {"message": "Show reply outline"},
+    "outlineCollapsedLabel": {"message": "Start collapsed"},
+    "outlineCollapsedHint": {"message": "Show only an icon. The outline closes when you move away or jump to a heading."},
+    "outlineLevelsLabel": {"message": "Heading levels"},
+    "outlineLevelsOne": {"message": "Top level"},
+    "outlineLevelsTwo": {"message": "Top two"},
+    "outlineLevelsAll": {"message": "All"},
+    "outlineLevelsHint": {"message": "Count from the highest heading in each reply, skipping missing levels."},
+    "outlinePositionLabel": {"message": "Outline position"},
+    "outlinePositionPage": {"message": "Page edge"},
+    "outlinePositionReply": {"message": "Beside reply"},
+    "outlinePositionHint": {"message": "The page edge follows the ChatGPT sidebar."},
+    "outlineTriggerLabel": {"message": "Open outline"},
+    "outlineTriggerHover": {"message": "On hover"},
+    "outlineTriggerClick": {"message": "On click"},
+    "outlineTriggerHint": {"message": "Choose On click to prevent the outline from opening as the pointer passes."},
+    "pdfEditorImageDraftChanged": {"message": "The draft or selection changed while the image was loading. Insert the image again."},
     "replyOutlineLabel": {"message": "Reply outline"},
-    "replyOutlineDesc": {"message": "Show headings beside the current reply."},
-    "directoryScaleLabel": {"message": "Page directory scale"},
-    "replyOutlineScaleLabel": {"message": "Reply outline scale"},
+    "replyOutlineDesc": {"message": "Appears for replies with at least two headings. Hides when the left margin is too narrow."},
+    "directoryScaleLabel": {"message": "Directory size"},
+    "replyOutlineScaleLabel": {"message": "Outline size"},
     "conversationSearchLabel": {"message": "Search this conversation"},
     "conversationSearchCoverage": {"message": "Search obtained messages"},
     "conversationSearchResults": {"message": "results"},
@@ -280,6 +306,9 @@
     "readerStickyDrag": {
         "message": "Drag to reorder",
         "description": "Accessible label for dragging a Reader sticky block"
+    },
+    "workspaceNavigation": {
+        "message": "Navigation"
     },
     "toggleFullscreen": {
         "message": "Toggle full screen",
@@ -679,7 +708,11 @@
     },
     "themeAccentDefaultBlue": {
         "message": "Default blue",
-        "description": "Message for themeAccentDefaultBlue"
+        "description": "Default adaptive accent"
+    },
+    "themeAccentTeal": {
+        "message": "Teal",
+        "description": "Teal accent"
     },
     "themeAccentEmerald": {
         "message": "Emerald",
@@ -720,6 +753,26 @@
     "readerCommentPromptPositionBottomDesc": {
         "message": "In copied annotation text, place the selected prompt after the annotation list.",
         "description": "Message for readerCommentPromptPositionBottomDesc"
+    },
+    "readerPromptPosition": {
+        "message": "Prompt in copied annotations",
+        "description": "Settings choice for readerPromptPosition"
+    },
+    "readerPromptFirst": {
+        "message": "Before notes",
+        "description": "Settings choice for readerPromptFirst"
+    },
+    "readerPromptLast": {
+        "message": "After notes",
+        "description": "Settings choice for readerPromptLast"
+    },
+    "readerSortTime": {
+        "message": "Time added",
+        "description": "Settings choice for readerSortTime"
+    },
+    "readerSortPosition": {
+        "message": "Text position",
+        "description": "Settings choice for readerSortPosition"
     },
     "readerCommentSortModeLabel": {
         "message": "Annotation order",
@@ -1474,16 +1527,22 @@
         "message": "↑/↓ Select · Enter/Tab Insert · → Insert with annotations · Esc Close",
         "description": "Keyboard and trigger hint shown below Prompt autocomplete suggestions"
     },
+    "formulaCommandSuggestions": {"message": "Formula commands"},
+    "formulaFraction": {"message": "Fraction"},
+    "formulaFit": {"message": "Fit formula"},
+    "formulaActualSize": {"message": "Actual size"},
+    "formulaCopyGroup": {"message": "Copy"},
+    "formulaPreviewEditing": {"message": "Finish the expression to preview it."},
     "chatgptFormulaPreviewTitle": {
         "message": "Formula preview",
         "description": "Title of the lightweight formula preview"
     },
     "chatgptFormulaInlineKind": {
-        "message": "Inline $…$",
+        "message": "Inline",
         "description": "Label for an inline formula preview"
     },
     "chatgptFormulaDisplayKind": {
-        "message": "Display $$…$$",
+        "message": "Display",
         "description": "Label for a display formula preview"
     },
     "chatgptFormulaPreviewLoading": {
@@ -1507,11 +1566,11 @@
         "description": "Formula exceeds the preview length limit"
     },
     "chatgptPromptAutocompleteLabel": {
-        "message": "Suggest saved prompts while typing",
+        "message": "Suggest prompts after a backslash",
         "description": "Message for chatgptPromptAutocompleteLabel"
     },
     "chatgptPromptAutocompleteDesc": {
-        "message": "Type \\ in the ChatGPT or Reader input box to see matching saved prompts. When off, shortcuts can still open candidates, and the prompt library remains available.",
+        "message": "Type \\ in ChatGPT or Reader. You can still open prompts manually when suggestions are off.",
         "description": "Message for chatgptPromptAutocompleteDesc"
     },
     "chatgptShowMessageStepperLabel": {
@@ -1585,37 +1644,27 @@
     "chatgptDirectoryGroupBack": {"message": "Back to messages"},
     "chatgptDirectoryGroupPromptTime": {"message": "Prompt time"},
     "chatgptNavigationSeekStepLabel": {
-        "message": "Step size when finding unloaded messages",
+        "message": "Scroll step for unloaded messages",
         "description": "Message for chatgptNavigationSeekStepLabel"
     },
     "chatgptNavigationSeekStepDesc": {
-        "message": "Controls how far each navigation attempt moves while looking for a message that is not yet on the page. Usually leave this at its default.",
+        "message": "How far to scroll on each attempt.",
         "description": "Message for chatgptNavigationSeekStepDesc"
     },
     "chatgptDirectoryEnabledLabel": {
-        "message": "Show the message directory on the right",
+        "message": "Show message directory",
         "description": "Message for chatgptDirectoryEnabledLabel"
     },
     "chatgptDirectoryRetiredNotice": {
         "message": "Turn the message directory on or off under Settings → Reading & messages.",
         "description": "Message for chatgptDirectoryRetiredNotice"
     },
-    "chatgptDirectoryEnabledDesc": {
-        "message": "Find and jump to messages in this conversation from a list along the right edge.",
-        "description": "Message for chatgptDirectoryEnabledDesc"
-    },
-    "chatgptDirectoryAutoLoadLabel": {
-        "message": "Automatically request full message history"
-    },
-    "chatgptDirectoryAutoLoadDesc": {
-        "message": "ChatGPT may load only part of the conversation at first, so the directory can start with fewer entries. This option asks ChatGPT to load the full history. The page may reload once and take a little longer to open."
-    },
     "chatgptDirectoryModeLabel": {
-        "message": "Directory display mode",
+        "message": "Display mode",
         "description": "Message for chatgptDirectoryModeLabel"
     },
     "chatgptDirectoryModeDesc": {
-        "message": "Grouped keeps the latest 20 turns separate and groups older turns by date. Expanded shows the full list.",
+        "message": "Grouped shows the latest 20 turns individually and groups earlier ones by date. Expanded lists each turn.",
         "description": "Message for chatgptDirectoryModeDesc"
     },
     "chatgptDirectoryModeExpanded": {
@@ -1627,30 +1676,33 @@
         "description": "Message for chatgptDirectoryModeGrouped"
     },
     "chatgptDirectoryPromptLabelModeLabel": {
-        "message": "Show both ends of long message titles",
+        "message": "Long titles in Expanded mode",
         "description": "Message for chatgptDirectoryPromptLabelModeLabel"
     },
-    "chatgptDirectoryPromptLabelModeDesc": {
-        "message": "When the message directory expands, show the start and end instead of only the start.",
-        "description": "Message for chatgptDirectoryPromptLabelModeDesc"
+    "chatgptDirectoryTitleStart": {
+        "message": "Start only",
+        "description": "Settings choice for chatgptDirectoryTitleStart"
+    },
+    "chatgptDirectoryTitleBothEnds": {
+        "message": "Both ends",
+        "description": "Settings choice for chatgptDirectoryTitleBothEnds"
     },
     "chatgptDirectoryRightInsetLabel": {
-        "message": "Message directory space from the right edge",
+        "message": "Right inset",
         "description": "Message for chatgptDirectoryRightInsetLabel"
     },
     "chatgptDirectoryRightInsetDesc": {
-        "message": "Increase this if the message directory overlaps the page scrollbar.",
+        "message": "Increase if the directory covers the scrollbar.",
         "description": "Message for chatgptDirectoryRightInsetDesc"
     },
-    "chatgptDirectoryPreviewFontSizePxLabel": {"message": "Directory preview text size"},
+    "chatgptDirectoryPreviewFontSizePxLabel": {"message": "Preview text size"},
     "settingsPreferenceChatgptDirectoryPreviewFontSizePx": {"message": "Directory preview text size"},
-    "chatgptDirectoryPreviewFontSizePxDesc": {"message": "Adjust the text size in the page directory hover preview without changing directory labels or other surfaces."},
     "chatgptDirectoryPreviewMaxCharsLabel": {
-        "message": "Directory preview length",
+        "message": "Preview character limit",
         "description": "Message for chatgptDirectoryPreviewMaxCharsLabel"
     },
     "chatgptDirectoryPreviewMaxCharsDesc": {
-        "message": "Limit text in the ChatGPT page directory hover preview, separately for the prompt and AI reply.",
+        "message": "Applies separately to your question and the AI reply.",
         "description": "Message for chatgptDirectoryPreviewMaxCharsDesc"
     },
     "reader": {
@@ -2221,16 +2273,12 @@
         "message": "Mappamory map and record detail screen",
         "description": "Alternative text for the Mappamory interface preview"
     },
-    "supportContactEyebrow": {
-        "message": "Support",
-        "description": "Message for supportContactEyebrow"
-    },
     "supportContactTitle": {
-        "message": "Need help or want to share feedback?",
+        "message": "Email",
         "description": "Message for supportContactTitle"
     },
     "supportContactDesc": {
-        "message": "Send questions or suggestions by email.",
+        "message": "Include the steps to reproduce a problem. Remove private details from screenshots.",
         "description": "Message for supportContactDesc"
     },
     "supportContactEmail": {
@@ -2240,30 +2288,6 @@
     "supportContactCopyEmail": {
         "message": "Copy email address",
         "description": "Message for supportContactCopyEmail"
-    },
-    "feedbackHeroEyebrow": {
-        "message": "Community and support",
-        "description": "Eyebrow shown above the Feedback page introduction"
-    },
-    "feedbackHeroTitle": {
-        "message": "Help shape AI-MarkDone",
-        "description": "Title of the Feedback page introduction"
-    },
-    "feedbackHeroDesc": {
-        "message": "Share what works, what gets in your way, and what would make the extension more useful in your daily workflow.",
-        "description": "Summary shown in the Feedback page introduction"
-    },
-    "communityCardEyebrow": {
-        "message": "Scan to join",
-        "description": "Eyebrow shown above the community group cards"
-    },
-    "communityCardTitle": {
-        "message": "Join the AI-MarkDone community",
-        "description": "Title shown above the community group cards"
-    },
-    "communityCardDesc": {
-        "message": "Share workflows, feedback, and ideas.",
-        "description": "Description shown above the community group cards"
     },
     "communityQQTitle": {
         "message": "QQ group",
@@ -2281,24 +2305,8 @@
         "message": "AI-MarkDone QQ group invite QR code, group 962705835",
         "description": "Alternative text for the QQ community invite image"
     },
-    "communityXiaohongshuTitle": {
-        "message": "Xiaohongshu group",
-        "description": "Title of the Xiaohongshu community group card"
-    },
-    "communityXiaohongshuMeta": {
-        "message": "This invite expired on August 14, 2026",
-        "description": "Expiry notice shown on the Xiaohongshu community group card"
-    },
-    "communityXiaohongshuHint": {
-        "message": "Open Xiaohongshu and scan the code. If it has expired, follow my Xiaohongshu account and join the group through my profile.",
-        "description": "Scan and fallback guidance for the Xiaohongshu community group"
-    },
-    "communityXiaohongshuAlt": {
-        "message": "AI-MarkDone Xiaohongshu group invite QR code",
-        "description": "Alternative text for the Xiaohongshu community invite image"
-    },
     "communityPrivacyNote": {
-        "message": "Joining is optional. Other members may see your public profile. You can also join through my Xiaohongshu profile.",
+        "message": "Joining is optional. Other members may see your public profile.",
         "description": "Privacy note shown below the community group cards"
     },
     "selectFolderLabel": {
@@ -2482,7 +2490,7 @@
         "description": "Message for previewNotAvailable"
     },
     "exportedStatus": {
-        "message": "Exported",
+        "message": "Download requested",
         "description": "Message for exportedStatus"
     },
     "importedStatus": {
@@ -2530,7 +2538,7 @@
         "description": "Message for backupWarning"
     },
     "exportAllBtn": {
-        "message": "Export all",
+        "message": "Export Library",
         "description": "Message for exportAllBtn"
     },
     "dataManagement": {
@@ -2541,6 +2549,8 @@
         "message": "Google Drive backup",
         "description": "Settings data management card title for Google Drive backup"
     },
+    "cloudBackupWillAdd": {"message": "To be added"},
+    "cloudBackupWillSkip": {"message": "Duplicates to skip: $1."},
     "cloudBackupExperimentalLabel": {
         "message": "Experimental",
         "description": "Short label marking Google Drive backup as experimental"
@@ -2554,7 +2564,7 @@
         "description": "Settings data backup card label for local export"
     },
     "cloudBackupGoogleDriveDesc": {
-        "message": "Back up saved bookmarks, highlights, annotations and folders to your Google Drive.",
+        "message": "Each backup saves a separate copy of your Library.",
         "description": "Google Drive cloud backup row description"
     },
     "cloudBackupDisconnected": {
@@ -2590,7 +2600,7 @@
         "description": "Confirmation title before starting Google Drive authorization"
     },
     "cloudBackupConnectConfirmDesc": {
-        "message": "Connect your Google Drive for backups of saved bookmarks, highlights, annotations and folders. Nothing uploads until you choose Back up now.",
+        "message": "Connecting lets you back up your Library when you choose. You can preview changes before restoring.",
         "description": "Confirmation message before starting Google Drive authorization"
     },
     "cloudBackupConnectConfirmAction": {
@@ -2666,7 +2676,7 @@
         "description": "Library transfer preview count"
     },
     "cloudBackupLibraryConflicts": {
-        "message": "$1 Library conflict(s) will keep the local version.",
+        "message": "Other Library conflicts: $1. Local versions take priority.",
         "description": "Library transfer conflict note"
     },
     "libraryImportBookmarkConflicts": {
@@ -2682,7 +2692,7 @@
         "description": "Cloud backup status check message"
     },
     "cloudBackupPrivacyNote": {
-        "message": "Saved bookmarks, highlights, annotations and folders are stored in your authorized Google Drive.",
+        "message": "Your Google Drive stores the bookmarks, highlights, annotations and folders you back up.",
         "description": "Cloud backup privacy note"
     },
     "cloudBackupStatusLabel": {
@@ -2714,7 +2724,7 @@
         "description": "Google Drive backup progress step for confirming short-lived access"
     },
     "cloudBackupProgressPreparingBookmarks": {
-        "message": "Preparing Library…",
+        "message": "Preparing and verifying your Library backup…",
         "description": "Google Drive backup progress step"
     },
     "cloudBackupProgressCreatingSnapshot": {
@@ -2722,7 +2732,7 @@
         "description": "Google Drive backup progress step"
     },
     "cloudBackupProgressUploadingDrive": {
-        "message": "Uploading to Google Drive…",
+        "message": "Backing up to Google Drive",
         "description": "Google Drive backup progress step"
     },
     "cloudBackupProgressVerifyingUpload": {
@@ -2770,11 +2780,11 @@
         "description": "Title for the Google Drive restore safe-merge preview"
     },
     "cloudBackupRestoreLocalOnlyWarning": {
-        "message": "$1 local-only bookmark(s) will stay untouched.",
+        "message": "Local-only bookmarks to keep: $1.",
         "description": "Google Drive restore preview local-only note"
     },
     "cloudBackupRestoreConflictWarning": {
-        "message": "$1 conflict(s) will keep the local copy.",
+        "message": "Bookmark conflicts: $1. Local versions take priority.",
         "description": "Google Drive restore preview conflict note"
     },
     "cloudBackupManageBackups": {
@@ -2782,7 +2792,7 @@
         "description": "Button and title for managing Google Drive backup files"
     },
     "cloudBackupManageBackupsDesc": {
-        "message": "Manage Library backups stored in Google Drive.",
+        "message": "Files in the Drive trash still use storage. Moving a backup there leaves your Library intact.",
         "description": "Description for the Google Drive backup manager"
     },
     "cloudBackupManageEmpty": {
@@ -2812,6 +2822,10 @@
     "selectedCountMessages": {
         "message": "$1 / $2 selected",
         "description": "Message for selectedCountMessages"
+    },
+    "selectedAvailableMessages": {
+        "message": "$2 available · $1 selected",
+        "description": "Export selection when the full conversation history is not confirmed"
     },
     "dataAndStorage": {
         "message": "Data & storage",
@@ -3436,7 +3450,7 @@
         "description": "Tab label for all annotations"
     },
     "pageAnnotationManagerAllHint": {
-        "message": "Switch to Current conversation to insert annotations.",
+        "message": "Expand notes from other chats here. Switch to Current conversation to insert or delete.",
         "description": "Hint explaining that all-conversation annotations cannot be inserted directly"
     },
     "pageAnnotationManagerSearch": {
@@ -3532,7 +3546,7 @@
         "description": "Description for the ChatGPT page annotation toggle"
     },
     "chatgptShowPageSelectionToolbarLabel": {
-        "message": "Show selection buttons on ChatGPT",
+        "message": "Show the selection toolbar on ChatGPT",
         "description": "Toggle for the ChatGPT page selection action toolbar"
     },
     "chatgptShowPageSelectionToolbarDesc": {
@@ -3545,7 +3559,17 @@
     },
     "pageAnnotationInsertedDeleteFailed": { "message": "Annotations inserted, but some could not be deleted. The remaining annotations were kept." },
     "pageAnnotationInsertAndDelete": { "message": "Insert and delete" },
-    "pageAnnotationInsertScope": { "message": "Applies to all annotations in this conversation, even those hidden by search." },
+    "pageAnnotationInsertAll": { "message": "Insert all" },
+    "pageAnnotationInsertResults": { "message": "Insert results" },
+    "pageAnnotationInsertSelected": { "message": "Insert selected" },
+    "pageAnnotationSelected": { "message": "$1 selected" },
+    "pageAnnotationCount": { "message": "Total $1" },
+    "pageAnnotationChoose": { "message": "Select annotation" },
+    "pageAnnotationLocate": { "message": "Go to annotation" },
+    "pageAnnotationNoMatches": { "message": "No matching annotations." },
+    "pageAnnotationConfirmInsertDelete": { "message": "Delete after insertion? ($1)" },
+    "pageAnnotationConfirmDelete": { "message": "Confirm delete" },
+    "pageAnnotationDeleting": { "message": "Deleting…" },
     "pageAnnotationInsert": {
         "message": "Insert to input",
         "description": "Button to insert annotations into the input box"
@@ -3614,14 +3638,6 @@
         "message": "Select this page",
         "description": "Library interface label for librarySelectPage"
     },
-    "librarySelectAllBookmarks": {
-        "message": "Select all bookmarks",
-        "description": "Select all bookmark results matching the current filters"
-    },
-    "libraryInvertBookmarks": {
-        "message": "Invert bookmarks",
-        "description": "Invert bookmark selection within the current results"
-    },
     "librarySelectAllResults": {
         "message": "Select all results",
         "description": "Select all items or conversations matching the current Library filters"
@@ -3647,7 +3663,7 @@
         "description": "Library interface label for libraryNoMatches"
     },
     "libraryEmpty": {
-        "message": "No items yet",
+        "message": "No bookmarks here yet.",
         "description": "Library interface label for libraryEmpty"
     },
     "libraryRetry": {
@@ -3792,7 +3808,7 @@
         "description": "Settings center label."
     },
     "settingsHideOfficialNavigation": {
-        "message": "Hide ChatGPT navigation when the directory is shown",
+        "message": "Hide ChatGPT navigation",
         "description": "Settings center label."
     },
     "settingsReaderBodyFont": {
@@ -3915,6 +3931,9 @@
         "message": "This item will be deleted from this browser profile.",
         "description": "Library and highlight interface"
     },
+    "librarySelectionChanged": {"message": "The selected items changed. Review your selection and try again."},
+    "libraryCatalogChanged": {"message": "The Library changed. Close this dialog and review the latest items."},
+    "libraryAnnotationChanged": {"message": "This annotation changed elsewhere. Copy your edits before reopening it."},
     "librarySaveFailed": {
         "message": "Could not complete the action. Try again.",
         "description": "Library and highlight interface"
@@ -4012,15 +4031,15 @@
         "description": "Library folder and conversation management"
     },
     "settingsSelectionCopy": {
-        "message": "Show Copy Markdown button",
+        "message": "Copy Markdown",
         "description": "Settings and interaction label: settingsSelectionCopy"
     },
     "settingsSelectionAnnotation": {
-        "message": "Show Annotate button",
+        "message": "Annotate",
         "description": "Settings and interaction label: settingsSelectionAnnotation"
     },
     "settingsSelectionHighlight": {
-        "message": "Show the three highlight colors",
+        "message": "Highlight colors",
         "description": "Settings and interaction label: settingsSelectionHighlight"
     },
     "settingsSelectionSharedDesc": {
@@ -4036,20 +4055,25 @@
         "description": "Settings UI: settingsSaveFailed"
     },
     "settingsGroupInterface": {
-        "message": "Interface",
+        "message": "Text and language",
         "description": "Settings and interaction label: settingsGroupInterface"
     },
     "settingsGroupPage": {
-        "message": "ChatGPT page",
+        "message": "Conversation layout",
         "description": "Settings and interaction label: settingsGroupPage"
     },
     "settingsGroupDirectory": {
-        "message": "Find and jump to messages",
+        "message": "Message directory · Right",
         "description": "Settings and interaction label: settingsGroupDirectory"
     },
-    "settingsGroupReader": {
-        "message": "Reader display",
-        "description": "Settings and interaction label: settingsGroupReader"
+    "settingsGroupContentRules": {
+        "message": "Reading, copying and export"
+    },
+    "settingsOpenPromptAutocomplete": {
+        "message": "Go to Writing & prompts"
+    },
+    "settingsNoMatches": {
+        "message": "No matching settings"
     },
     "settingsContentCleanupTitle": {
         "message": "Content to keep",
@@ -4100,11 +4124,11 @@
         "description": "Settings and interaction label: settingsGroupFormulaAssistant"
     },
     "settingsGroupPrompts": {
-        "message": "Saved prompts",
+        "message": "Prompts",
         "description": "Settings and interaction label: settingsGroupPrompts"
     },
     "settingsGroupMarks": {
-        "message": "Annotations on the page",
+        "message": "On-page annotations",
         "description": "Settings and interaction label: settingsGroupMarks"
     },
     "settingsGroupAnnotationOutput": {
@@ -4120,11 +4144,11 @@
         "description": "Settings and interaction label: settingsGroupFormulaButtons"
     },
     "settingsGroupFormulaImages": {
-        "message": "Single-formula images",
+        "message": "Formula images",
         "description": "Settings and interaction label: settingsGroupFormulaImages"
     },
     "settingsGroupMessageImages": {
-        "message": "Message PNG images",
+        "message": "Message images",
         "description": "Settings and interaction label: settingsGroupMessageImages"
     },
     "settingsGroupMessageButtons": {
@@ -4148,7 +4172,7 @@
         "description": "Settings and interaction label: settingsGroupData"
     },
     "settingsGroupAdvanced": {
-        "message": "Other settings and troubleshooting",
+        "message": "Message navigation and diagnostics",
         "description": "Settings and interaction label: settingsGroupAdvanced"
     },
     "themeAccentClassicBlue": {
@@ -4204,7 +4228,7 @@
         "description": "Settings copy for settingsFormulaButtonSaveSvg"
     },
     "settingsHideOfficialNavigationDesc": {
-        "message": "Avoid seeing both ChatGPT’s message navigation and the AI-MarkDone list.",
+        "message": "Applies only while the directory is visible.",
         "description": "Settings copy for settingsHideOfficialNavigationDesc"
     },
     "settingsReaderBodyWidthDesc": {
@@ -4244,7 +4268,7 @@
         "description": "Settings UI: settingsButtonsGroupSelection"
     },
     "settingsButtonsGroupDirectory": {
-        "message": "Message directory",
+        "message": "Directory buttons",
         "description": "Settings UI: settingsButtonsGroupDirectory"
     },
     "settingsButtonsGroupComposer": {
@@ -4716,7 +4740,7 @@
         "description": "Settings UI: settingsPreferenceChatgptBehaviorInputEnhancementListsUnordered"
     },
     "settingsButtonsSelectionHint": {
-        "message": "Copy, Annotate, and Highlight appear after selecting text. These settings also apply to Reader.",
+        "message": "Copy, Annotate and Highlight also apply in Reader, even when the ChatGPT toolbar is off.",
         "description": "Settings selection preview hint"
     },
     "settingsButtonsDirectoryHint": {
@@ -4784,11 +4808,11 @@
         "description": "Settings appearance color control"
     },
     "settingsGroupConfiguration": {
-        "message": "Settings files",
+        "message": "Transfer and restore settings",
         "description": "Settings data subgroup"
     },
     "settingsGroupLibraryData": {
-        "message": "Library",
+        "message": "Bookmarks and Library",
         "description": "Settings data subgroup"
     },
     "settingsGroupCloudBackup": {
@@ -4817,10 +4841,6 @@
     },
     "featureOverviewTitle": {
         "message": "Feature overview",
-        "description": "Feature overview interface label"
-    },
-    "featureOverviewLead": {
-        "message": "Find what AI-MarkDone can do and where to use each feature.",
         "description": "Feature overview interface label"
     },
     "featureOverviewSearchPlaceholder": {
@@ -5003,6 +5023,10 @@
         "message": "Finding replies and keeping your place in long conversations.",
         "description": "Feature overview group introduction"
     },
+    "featureOverviewNavigationOutlineTitle": {"message": "Reply outline on the page"},
+    "featureOverviewNavigationOutlineDescription": {"message": "Jump between headings. Collapse the outline to an icon, show the top one or two levels or all headings, and choose its position and how it opens."},
+    "featureOverviewNavigationOutlineEntry": {"message": "Settings → Reading & messages → Reply outline · Left"},
+    "featureOverviewNavigationOutlineNote": {"message": "Requires at least two headings and room in the left margin. Reader has its own outline setting."},
     "featureOverviewNavigationDirectoryTitle": {
         "message": "Message directory",
         "description": "Feature overview title"
@@ -5552,7 +5576,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewBackupLocalDescription": {
-        "message": "Take bookmarks, saved annotations, highlights, and folders with you, and preview the merge before importing.",
+        "message": "Export bookmarks, saved annotations, highlights, and folders. After importing, review what was added or skipped.",
         "description": "Feature overview description"
     },
     "featureOverviewBackupLocalEntry": {
@@ -5568,7 +5592,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewBackupDriveDescription": {
-        "message": "Manually back up Library, preview an earlier backup before restoring, and manage backups you no longer need.",
+        "message": "Save a copy of your Library to Drive or preview an earlier backup.",
         "description": "Feature overview description"
     },
     "featureOverviewBackupDriveEntry": {
@@ -5576,7 +5600,7 @@
         "description": "Feature overview entry"
     },
     "featureOverviewBackupDriveNote": {
-        "message": "Experimental. Uploads only when you choose Back up now; this is not automatic syncing.",
+        "message": "Merge adds missing items and keeps local versions on conflict.",
         "description": "Feature overview usage note"
     },
     "featureOverviewBackupSettingsTransferTitle": {
@@ -5925,8 +5949,8 @@
     "readerPageJump": {"message": "Page number · Enter to go"},
     "readerShowImagesLabel": {"message": "Show images in replies"},
     "readerShowImagesDesc": {"message": "Show captured inline images and charts. Turn off to read their text descriptions without loading images."},
-    "chatgptDirectoryPreviewAssistantLabel": {"message": "Show AI replies in directory previews"},
-    "chatgptDirectoryPreviewAssistantDesc": {"message": "Show the prompt and AI reply as plain text in the ChatGPT page directory hover preview."},
+    "chatgptDirectoryPreviewAssistantLabel": {"message": "Include AI replies"},
+    "chatgptDirectoryPreviewAssistantDesc": {"message": "Shows the question and reply as plain text."},
     "exportFormulaLabel": {"message": "Formula format"},
     "exportLinksLabel": {"message": "Links"},
     "exportLinksKeep": {"message": "Keep clickable links"},

@@ -78,6 +78,8 @@ describe('extension manifest generation', () => {
             expect(cloudBackupTargets.chrome.googleDrive.chromeExtensionClientId).toBe(GOOGLE_DRIVE_CHROME_EXTENSION_CLIENT_ID);
             expect(cloudBackupTargets.chrome.googleDrive.webAuthClientId).toBe(GOOGLE_DRIVE_WEB_AUTH_CLIENT_ID);
             expect(chrome.permissions).toContain('identity');
+            expect(chrome.permissions).not.toContain('alarms');
+            expect(firefox.permissions).not.toContain('alarms');
             expect(chrome.permissions).not.toContain('identity.email');
             expect(chrome.host_permissions).toContain('https://www.googleapis.com/*');
             expect(chrome.host_permissions).toContain('https://oauth2.googleapis.com/*');

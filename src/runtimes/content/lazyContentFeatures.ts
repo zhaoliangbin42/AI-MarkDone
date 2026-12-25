@@ -367,7 +367,7 @@ class LazyReaderPanel implements ReaderPanelPort {
         options?: ReaderPanelShowOptions,
     ): Promise<void> {
         this.setAppearance(createAppearanceSnapshot(theme, this.appearance.overrides));
-        await this.lazy.present(instance => instance.show(items, startIndex, theme, options));
+        await this.lazy.present(instance => instance.show(items, startIndex, this.appearance.theme, options));
     }
 
     hide(): void {
@@ -492,9 +492,9 @@ class LazySaveMessagesDialog implements SaveMessagesDialogPort {
         this.lazy.current?.close();
     }
 
-    async open(...args: Parameters<SaveMessagesDialogPort['open']>) {
-        this.setAppearance(createAppearanceSnapshot(args[1], this.appearance.overrides));
-        return (await this.lazy.present(instance => instance.open(...args))) ?? false;
+    async open(...[adapter, theme, ...options]: Parameters<SaveMessagesDialogPort['open']>) {
+        this.setAppearance(createAppearanceSnapshot(theme, this.appearance.overrides));
+        return (await this.lazy.present(instance => instance.open(adapter, this.appearance.theme, ...options))) ?? false;
     }
 }
 
@@ -520,7 +520,7 @@ class LazyBookmarkSaveDialog implements BookmarkSaveDialogPort {
     async open(...args: Parameters<BookmarkSaveDialogPort['open']>) {
         this.setAppearance(createAppearanceSnapshot(args[0].theme, this.appearance.overrides));
         const instance = await this.lazy.resolve();
-        return instance.open(...args);
+        return instance.open({ ...args[0], theme: this.appearance.theme });
     }
 }
 

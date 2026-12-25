@@ -31,7 +31,7 @@ export function getAnnotationActionButtonCss(): string {
 
 .annotation-action-button:hover:not(:disabled) {
   background: var(--aimd-interactive-hover);
-  color: var(--aimd-interactive-primary);
+  color: var(--aimd-text-accent);
 }
 
 .annotation-action-button:active:not(:disabled) {
@@ -61,7 +61,7 @@ export function getAnnotationActionButtonCss(): string {
   border-color: var(--aimd-workspace-border);
   background: var(--aimd-workspace-card);
   box-shadow: none;
-  font-size: var(--aimd-text-xs);
+  font-size: var(--aimd-text-sm);
   font-weight: var(--aimd-font-semibold);
   line-height: 1;
   font-variant-numeric: tabular-nums;

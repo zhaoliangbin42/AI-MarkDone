@@ -79,12 +79,45 @@ describe('OverlaySession', () => {
         expect(onBackdropDismiss).toHaveBeenCalledTimes(1);
 
         session.unmount();
+        expect(session.shadow.querySelectorAll('style[data-aimd-style-id]')).toHaveLength(0);
         surface.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
         backdrop.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
         backdrop.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
 
         expect(onEscape).toHaveBeenCalledTimes(1);
         expect(onBackdropDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    it('routes inner Tab and Escape to the host scope after local controls without leaking keys to ChatGPT', () => {
+        const session = new OverlaySession({
+            id: 'aimd-test-overlay-host', theme: 'light', surfaceCss: '',
+            surfaceStyleId: 'aimd-test-surface-style', overlayStyleId: 'aimd-test-overlay-style',
+        });
+        const surface = document.createElement('div');
+        const first = document.createElement('button');
+        const last = document.createElement('button');
+        surface.append(first, last);
+        session.replaceSurface(surface);
+        const onEscape = vi.fn();
+        const documentKey = vi.fn();
+        document.addEventListener('keydown', documentKey);
+        session.syncKeyboardScope({ root: session.host, onEscape, trapTabWithin: surface });
+        const press = (key: string) => last.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }));
+        try {
+            last.focus();
+            expect.soft(press('Tab')).toBe(false);
+            expect.soft(session.shadow.activeElement === first).toBe(true);
+            last.addEventListener('keydown', event => event.preventDefault(), { once: true });
+            press('Escape');
+            expect(onEscape).not.toHaveBeenCalled();
+            press('Escape');
+            expect(onEscape).toHaveBeenCalledOnce();
+            press('a');
+            expect(documentKey).not.toHaveBeenCalled();
+        } finally {
+            document.removeEventListener('keydown', documentKey);
+            session.unmount();
+        }
     });
 
     it('applies appearance through the shared ShadowRoot scope and suppresses an equivalent snapshot', () => {

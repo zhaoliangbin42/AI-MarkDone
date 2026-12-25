@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.5.5] - 2026-12-25
+
+### Changed
+- Insert or delete annotations one at a time or in batches from the message box. Search to narrow the selection. Click the trash icon again to confirm deletion.
+- Include message numbers in export filenames so batches from the same conversation are easier to tell apart. Thanks to Xiaohongshu user @Jesse.
+- Refresh Reader, Library and Settings with clearer layouts and controls that fit smaller windows.
+- Group related settings and show choices such as theme and directory mode side by side.
+- Place the reply outline beside the reply or at the left edge of the page. Open it on click, collapse it to an icon or show just the top one or two heading levels. Thanks to Xiaohongshu users @岁月不言 and @花花有点坏.
+
+### Fixed
+- Keep new replies in order in the Directory, Reader and exports as conversation history loads.
+- Keep formula previews steady while typing and clear of the cursor. Scroll through large equations or fit them in the preview.
+- Opening or switching conversations no longer reloads the page. Use Refresh message directory to load more history. Thanks to Xiaohongshu user @夜间光合作用.
+- Keep your place in Reader when resizing text or switching to full screen. Improve navigation and search in long conversations.
+- Fix issues with bookmark selection, backup merges and unfinished edits in annotations and PDF drafts.
+- Improve keyboard navigation and prevent accidental actions while typing with an input method.
+
 ## [6.5.0] - 2026-12-09
 
 ### Added

@@ -62,6 +62,7 @@ export type BookmarksListPayload = {
 };
 
 export type BookmarksSavePayload = {
+    expectedSelectionHash?: string;
     url: string;
     position: number;
     messageId?: string | null;
@@ -76,6 +77,7 @@ export type BookmarksSavePayload = {
 
 export type BookmarksRemovePayload = { url: string; position: number; messageId?: string | null };
 export type BookmarksPageSavePayload = {
+    expectedSelectionHash?: string;
     url: string;
     title: string;
     platform?: string;
@@ -99,9 +101,10 @@ export type BookmarksPositionsPayload = { url: string };
 export type BookmarksBulkItem =
     | { kind?: 'message'; url: string; position: number; messageId?: string | null }
     | { kind: 'page'; url: string };
-export type BookmarksBulkRemovePayload = { items: BookmarksBulkItem[]; folderPaths?: string[] };
-export type BookmarksBulkMovePayload = { items: BookmarksBulkItem[]; targetFolderPath: string };
-export type BookmarksExportSelectedPayload = { items: BookmarksBulkItem[]; preserveStructure?: boolean };
+type BookmarksBatch = { items: BookmarksBulkItem[]; expectedSelectionHash?: string };
+export type BookmarksBulkRemovePayload = BookmarksBatch & { folderPaths?: string[] };
+export type BookmarksBulkMovePayload = BookmarksBatch & { targetFolderPath: string };
+export type BookmarksExportSelectedPayload = BookmarksBatch & { preserveStructure?: boolean };
 
 export type FolderCreatePayload = { path: string };
 export type FolderDeletePayload = { path: string };
@@ -555,6 +558,15 @@ export function isExtRequest(value: unknown): value is ExtRequest {
     if (typeof type !== 'string') return false;
 
     if (!REQUEST_TYPES.has(type)) return false;
+    if (type === 'bookmarks:bulkRemove' || type === 'bookmarks:bulkMove' || type === 'bookmarks:exportSelected'
+        || type === 'bookmarks:save' || type === 'bookmarks:page:save') {
+        const payload = rec.payload as BookmarksBatch & BookmarksSavePayload | undefined;
+        if (!payload || typeof payload !== 'object') return false;
+        if (type !== 'bookmarks:save' && type !== 'bookmarks:page:save' && !Array.isArray(payload.items)) return false;
+        if (payload.expectedSelectionHash === undefined) return true;
+        return (type !== 'bookmarks:save' || payload.options?.updateExisting === true)
+            && typeof payload.expectedSelectionHash === 'string' && /^sha256:[0-9a-f]{64}$/.test(payload.expectedSelectionHash);
+    }
     if (type === 'cloudBackup:applyRestore') {
         const payload = rec.payload as Record<string, unknown> | undefined;
         return !!payload && payload.provider === 'googleDrive'

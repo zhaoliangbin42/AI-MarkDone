@@ -21,7 +21,7 @@ function getChipCss(): string {
   font-family: var(--aimd-font-family-sans);
 }
 .chip-button[data-active="1"], .chip-button[data-active="1"]:hover:not(:disabled) {
-  color: color-mix(in srgb, var(--aimd-interactive-primary) 60%, var(--aimd-text-primary));
+  color: var(--aimd-text-accent);
   background: var(--aimd-interactive-selected);
 }
 `;

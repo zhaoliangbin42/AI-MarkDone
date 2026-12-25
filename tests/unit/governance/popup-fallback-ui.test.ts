@@ -21,6 +21,23 @@ afterEach(() => {
 });
 
 describe('fallback popup UI', () => {
+    it('applies and clears the shared accent and scale for live storage updates', async () => {
+        const script = readFileSync(resolve(process.cwd(), 'src/popup/popup.js'), 'utf-8');
+        const listener = vi.fn();
+        vi.stubGlobal('browser', { storage: {
+            sync: { get: async () => ({ app_settings: { appearance: { accentColor: '#c83186', fontSizePx: 20 } } }) },
+            onChanged: { addListener: listener },
+        } });
+        new Function(script)();
+        await Promise.resolve();
+        const style = document.documentElement.style;
+        expect(style.getPropertyValue('--aimd-sys-color-accent')).toBe('#c83186');
+        expect(style.getPropertyValue('--aimd-sys-type-scale')).toBe('1.25');
+        listener.mock.calls[0][0]({ app_settings: { newValue: { appearance: { accentColor: null } } } }, 'sync');
+        expect(style.getPropertyValue('--aimd-sys-color-accent')).toBe('');
+        expect(style.getPropertyValue('--aimd-sys-type-scale')).toBe('');
+    });
+
     it('keeps the real popup preview API executable and preserves catalog text', () => {
         const catalog = { popupSupportedSites: { message: '支持的网站' }, literal: { message: 'literal </script> text' } };
         const servedHtml = '<html><head><script type="module" src="/@vite/client"></script><link rel="stylesheet" href="/src/popup/popup-tokens.css" /></head><body><script type="module" src="/src/popup/popup.js?t=123"></script></body></html>';
@@ -37,14 +54,14 @@ describe('fallback popup UI', () => {
     it('honors explicit appearance and valid custom accent without a second swatch list', () => {
         const script = readFileSync(resolve(process.cwd(), 'src/popup/popup.js'), 'utf-8');
         vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn() }));
-        vi.stubGlobal('browser', {
+        vi.stubGlobal('chrome', {
             storage: { sync: { get: (_key: string, callback: (value: unknown) => void) => callback({
                 app_settings: { appearance: { themeMode: 'dark', accentColor: '#0f766e', fontSizePx: 18 } },
             }) } },
         });
         new Function(script)();
         expect(document.documentElement.dataset.aimdTheme).toBe('dark');
-        expect(document.documentElement.style.getPropertyValue('--aimd-interactive-primary')).toBe('#0f766e');
+        expect(document.documentElement.style.getPropertyValue('--aimd-sys-color-accent')).toBe('#0f766e');
     });
 
     it('uses a build-generated stylesheet from the canonical token and material sources', () => {
@@ -68,11 +85,11 @@ describe('fallback popup UI', () => {
 
     it.each(['red;display:none', 'url(https://example.com)', '#12345', 'transparent'])('rejects unsafe or invalid accent %s', accentColor => {
         const script = readFileSync(resolve(process.cwd(), 'src/popup/popup.js'), 'utf-8');
-        vi.stubGlobal('browser', { storage: { sync: { get: (_key: string, callback: (value: unknown) => void) => callback({
+        vi.stubGlobal('chrome', { storage: { sync: { get: (_key: string, callback: (value: unknown) => void) => callback({
             app_settings: { appearance: { accentColor } },
         }) } } });
         new Function(script)();
-        expect(document.documentElement.style.getPropertyValue('--aimd-interactive-primary')).toBe('');
+        expect(document.documentElement.style.getPropertyValue('--aimd-sys-color-accent')).toBe('');
     });
 
     it('keeps popup JavaScript external so extension CSP does not need unsafe-inline', () => {
@@ -131,10 +148,7 @@ describe('fallback popup UI', () => {
             },
             storage: {
                 sync: {
-                    get: (_key: string, callback: (value: typeof stored) => void) => {
-                        callback(stored);
-                        return Promise.resolve(stored);
-                    },
+                    get: async () => stored,
                 },
             },
         });

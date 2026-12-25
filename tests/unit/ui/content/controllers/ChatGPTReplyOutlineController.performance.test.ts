@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as locale from '@/ui/content/components/i18n';
 import { ChatGPTReplyOutlineController } from '@/ui/content/controllers/ChatGPTReplyOutlineController';
 import type { ConversationSurfaceFrameV1, ConversationSurfacePortV1 } from '@/contracts/conversationSurface';
 
@@ -72,6 +73,131 @@ function scroll(): void {
 }
 
 describe('reply outline scroll work', () => {
+    it('updates the compact icon and its accessible name on locale changes without rebuilding the list', () => {
+        const dispose = vi.fn();
+        const subscribe = vi.spyOn(locale, 'subscribeLocaleChange').mockReturnValue(dispose);
+        const { controller } = fixture();
+        controller.setSettings(true, 100, 'page', 'click', { outlineCollapsed: true });
+        controller.init();
+        flushFrame();
+        const shadow = document.getElementById('aimd-reply-outline')!.shadowRoot!;
+        const button = shadow.querySelector<HTMLButtonElement>('.outline-toggle')!;
+        button.click();
+        vi.spyOn(locale, 't').mockReturnValue('回复大纲');
+        expect(subscribe).toHaveBeenCalledOnce();
+        subscribe.mock.calls[0]![0]('zh_CN');
+        expect(button.textContent).toBe('回复大纲');
+        expect(button.getAttribute('aria-label')).toBe('回复大纲');
+        expect(button.getAttribute('aria-expanded')).toBe('true');
+        controller.dispose();
+        expect(dispose).toHaveBeenCalledOnce();
+    });
+
+    it('ranks actual levels, skips gaps and keeps repeated headings mapped to their original targets', () => {
+        const { controller, roots, frame, emit } = fixture();
+        const root = roots[0]!;
+        const turn = frame.obtainedTurns[0]!.turn;
+        root.innerHTML = '<h4>Earlier</h4><h2>Same</h2><h6>Skip</h6><h4>Details</h4><h2>Same</h2>';
+        Object.assign(turn, { assistantMarkdown: '#### Earlier\n## Same\n###### Skip\n#### Details\n## Same' });
+        const target = root.lastElementChild as HTMLElement;
+        target.scrollIntoView = vi.fn();
+        controller.setSettings(true, 100, 'page', 'hover', {outlineLevels:'two'});
+        controller.init();
+        flushFrame();
+        const shadow = document.getElementById('aimd-reply-outline')!.shadowRoot!;
+        const rows = () => [...shadow.querySelectorAll<HTMLButtonElement>('.aimd-outline-item')];
+        expect(rows().map(button => button.dataset.level)).toEqual(['4','2','4','2']);
+        expect(rows().map(button => button.style.getPropertyValue('--depth'))).toEqual(['1','0','1','0']);
+        controller.setSettings(true, 100, 'page', 'hover', {outlineLevels:'one'});
+        flushFrame();
+        expect(rows().map(button => button.dataset.level)).toEqual(['2','2']);
+        rows()[1]!.click();
+        expect(target.scrollIntoView).toHaveBeenCalledOnce();
+        root.insertAdjacentHTML('beforeend', '<h1>New top</h1>');
+        Object.assign(turn, {assistantMarkdown: turn.assistantMarkdown + '\n# New top'});
+        emit(); flushFrame();
+        expect(rows().map(button => button.getAttribute('aria-label'))).toEqual(['New top']);
+        controller.setSettings(true, 100);
+        flushFrame();
+        expect(rows()).toHaveLength(6);
+    });
+
+    it('keeps a single remaining heading accessible and folds back on leave, jump and Escape', () => {
+        const { controller, roots } = fixture();
+        const target = roots[0]!.querySelector('h2')!;
+        target.scrollIntoView = vi.fn();
+        controller.setSettings(true, 100, 'page', 'click', {outlineLevels:'one', outlineCollapsed:true});
+        controller.init();
+        flushFrame();
+        const host = document.getElementById('aimd-reply-outline')!;
+        const nav = host.shadowRoot!.querySelector('nav')!;
+        const toggle = nav.querySelector<HTMLButtonElement>('[data-action="toggle-outline"]')!;
+        expect(host.hidden).toBe(false);
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(nav.querySelectorAll('.aimd-outline-item')).toHaveLength(1);
+        toggle.focus();
+        expect(nav.dataset.open).toBeUndefined();
+        toggle.click();
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(target.scrollIntoView).not.toHaveBeenCalled();
+        nav.dispatchEvent(new MouseEvent('pointerleave'));
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        toggle.click();
+        nav.querySelector<HTMLButtonElement>('.aimd-outline-item')!.focus();
+        document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+        expect(host.shadowRoot!.activeElement).toBe(toggle);
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        toggle.click();
+        nav.querySelector<HTMLButtonElement>('.aimd-outline-item')!.click();
+        expect(target.scrollIntoView).toHaveBeenCalledOnce();
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        controller.setSettings(true, 100);
+        flushFrame();
+        expect(nav.querySelector('[data-action="toggle-outline"]')).toBeNull();
+        expect(nav.querySelectorAll('.aimd-outline-item')).toHaveLength(2);
+    });
+
+    it('releases old buttons and observed reply nodes when disabled or disposed', () => {
+        const observed = new Set<Element>();
+        vi.stubGlobal('ResizeObserver', class {
+            observe(element: Element) { observed.add(element); }
+            disconnect() { observed.clear(); }
+        });
+        const { controller, roots } = fixture();
+        controller.init();
+        flushFrame();
+        const host = document.getElementById('aimd-reply-outline')!;
+        expect(observed.has(roots[0]!)).toBe(true);
+        controller.setSettings(false, 100);
+        expect(host.shadowRoot!.querySelector('button')).toBeNull();
+        expect(observed.size).toBe(0);
+        controller.setSettings(true, 100);
+        flushFrame();
+        expect(host.shadowRoot!.querySelector('button')).toBeTruthy();
+        controller.dispose();
+        expect(observed.size).toBe(0);
+        expect(host.shadowRoot!.querySelector('button')).toBeNull();
+    });
+
+    it('bounds the reveal between the main workspace and a reserved right pane', () => {
+        const { controller, roots } = fixture();
+        const main = document.createElement('main');
+        document.body.append(main);
+        main.append(roots[0]!);
+        vi.spyOn(main, 'getBoundingClientRect').mockReturnValue(rect(0, 800, 240));
+        document.body.style.setProperty('--_aimd-page-right-reserved', String(innerWidth - 840) + 'px');
+        try {
+            controller.setSettings(true, 200);
+            controller.init();
+            flushFrame();
+            const host = document.getElementById('aimd-reply-outline')!;
+            expect(innerWidth - parseFloat(host.style.right)).toBe(320);
+            expect(host.style.getPropertyValue('--_outline-width')).toBe('284px');
+        } finally {
+            document.body.style.removeProperty('--_aimd-page-right-reserved');
+        }
+    });
+
     it('does no heading capture or geometry work while disabled and captures the latest root on re-enable', () => {
         const { controller, roots, frame, emit } = fixture(20);
         const queries = roots.map(root => vi.spyOn(root, 'querySelectorAll'));
@@ -147,13 +273,14 @@ describe('reply outline scroll work', () => {
     });
 
     it('makes no DOM or style mutations when a scroll frame leaves the presentation unchanged', () => {
-        const { controller } = fixture();
+        const { controller, roots } = fixture();
         controller.init();
         flushFrame();
         const host = document.getElementById('aimd-reply-outline')!;
         const observer = new MutationObserver(() => undefined);
         observer.observe(host, { attributes: true });
         observer.observe(host.shadowRoot!, { subtree: true, attributes: true, childList: true });
+        vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-160, 600));
         scroll();
         const records = observer.takeRecords();
         observer.disconnect();
@@ -177,12 +304,12 @@ describe('reply outline scroll work', () => {
         expect(replacement.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
     });
 
-    it('keeps live reply bounds through approach, sticky hold, bottom push-out and late layout growth', () => {
+    it('keeps the top clear through approach, sticky hold, a shrinking reply and late layout growth', () => {
         const { controller, roots } = fixture();
         controller.init();
         flushFrame();
         const host = document.getElementById('aimd-reply-outline')!;
-        for (const [top, bottom, expected] of [[300, 900, 300], [40, 900, 80], [-200, 100, 70], [-200, 300, 80]]) {
+        for (const [top, bottom, expected] of [[300, 900, 300], [40, 900, 96], [-200, 132, 96], [-200, 300, 96]]) {
             vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(top!, bottom!));
             scroll();
             expect(host.style.top).toBe(`${expected}px`);
@@ -191,6 +318,71 @@ describe('reply outline scroll work', () => {
         vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-200, 80));
         scroll();
         expect(host.hidden).toBe(true);
+    });
+
+    it.each(['page','reply'] as const)('reserves the live header and never pushes %s markers up into it', position => {
+        const { controller, roots } = fixture();
+        const header = document.createElement('header');
+        header.style.position = 'sticky';
+        document.body.prepend(header);
+        let bottom = 112;
+        vi.spyOn(header, 'getBoundingClientRect').mockImplementation(() => rect(0, bottom, 0));
+        controller.setSettings(true, 100, position);
+        controller.init();
+        flushFrame();
+        const host = document.getElementById('aimd-reply-outline')!;
+        const nav = host.shadowRoot!.querySelector('nav')!;
+        expect(host.style.top).toBe('128px');
+        vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-500, 164));
+        scroll();
+        expect(host.style.top).toBe('128px');
+        expect(host.style.getPropertyValue('--_outline-compact-height')).toBe('36px');
+        nav.querySelector('button')!.focus();
+        expect(nav.dataset.open).toBe('1');
+        bottom = 124;
+        scroll();
+        expect(host.hidden).toBe(true);
+        expect(nav.dataset.open).toBeUndefined();
+        bottom = 50;
+        scroll();
+        expect(host.hidden).toBe(false);
+        expect(host.style.top).toBe('96px');
+    });
+
+    it('hides a scaled icon when it no longer fits and ignores unrelated headers', () => {
+        const { controller, roots } = fixture();
+        const sidebar = document.createElement('aside');
+        const header = document.createElement('header');
+        sidebar.append(header);
+        document.body.append(sidebar);
+        header.style.position = 'fixed';
+        vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(0, 190, 0));
+        controller.setSettings(true, 200, 'page', 'click', { outlineCollapsed: true });
+        controller.init();
+        flushFrame();
+        const host = document.getElementById('aimd-reply-outline')!;
+        expect(host.style.top).toBe('96px');
+        vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-40, 159));
+        scroll();
+        expect(host.hidden).toBe(true);
+        vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-40, 160));
+        scroll();
+        expect(host.hidden).toBe(false);
+        expect(host.style.top).toBe('96px');
+    });
+
+    it('keeps the current marker in the remaining space at the end of a reply', () => {
+        const { controller, roots } = fixture();
+        controller.init();
+        flushFrame();
+        const nav = document.getElementById('aimd-reply-outline')!.shadowRoot!.querySelector('nav')!;
+        vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-200, 132));
+        vi.mocked(roots[0]!.querySelector('h3')!.getBoundingClientRect).mockReturnValue(rect(62, 94));
+        scroll();
+        expect(nav.scrollTop).toBe(14);
+        vi.mocked(roots[0]!.getBoundingClientRect).mockReturnValue(rect(-100, 232));
+        scroll();
+        expect(nav.scrollTop).toBe(0);
     });
 
     it('updates only the former and next active heading when the active section changes', () => {

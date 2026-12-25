@@ -199,6 +199,29 @@ describe('ChatGPTPageIndex', () => {
         unsubscribe();
     });
 
+    it('observes local generation start and completion without text, identity or global control changes', async () => {
+        const owner = document.querySelector('[data-turn="assistant"]')!;
+        owner.setAttribute('data-turn-key', 'user-1');
+        const index = getChatGPTPageIndex(adapter);
+        const observe = vi.fn();
+        const unsubscribe = index.subscribeObservations(observe);
+        expect(index.getSnapshot()[0]?.isStreaming).toBe(false);
+        owner.setAttribute('data-talvt-turn-state', 'streaming');
+        await deliverMutations();
+        expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({
+            kinds: ['lifecycle'], generationStartedAssistantMessageIds: ['assistant-1'],
+        }));
+        expect(index.getSnapshot()[0]).toMatchObject({ isStreaming: true, isGeneratingLocally: true });
+        owner.setAttribute('data-talvt-turn-state', 'complete');
+        await deliverMutations();
+        expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({
+            kinds: ['lifecycle'], generationCompletedAssistantMessageIds: ['assistant-1'],
+        }));
+        expect(index.getSnapshot()[0]?.isStreaming).toBe(false);
+        expect(observe).toHaveBeenCalledTimes(2);
+        unsubscribe();
+    });
+
     it('does not report an identity replacement or generation completion across routes with a reused owner', async () => {
         const batches: Array<{ assistantIdentityReplacements: readonly unknown[]; generationCompletedAssistantMessageIds: readonly string[] }> = [];
         const index = getChatGPTPageIndex(adapter);

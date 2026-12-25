@@ -3,13 +3,10 @@ import { DEFAULT_SETTINGS } from '../../../../src/core/settings/types';
 import { loadAndNormalize } from '../../../../src/services/settings/settingsService';
 
 describe('settings migrations', () => {
-    it('defaults directory auto-loading on while keeping an explicit opt-out', () => {
-        expect(loadAndNormalize(null).chatgptBehavior.autoLoadDirectoryOnOpen).toBe(true);
-        expect(loadAndNormalize({ version: 6, chatgptBehavior: {} }).chatgptBehavior.autoLoadDirectoryOnOpen).toBe(true);
-        expect(loadAndNormalize({
-            version: 6,
-            chatgptBehavior: { autoLoadDirectoryOnOpen: false },
-        }).chatgptBehavior.autoLoadDirectoryOnOpen).toBe(false);
+    it.each([true, false])('drops the former automatic directory setting (%s)', autoLoadDirectoryOnOpen => {
+        expect(loadAndNormalize(null).chatgptBehavior).not.toHaveProperty('autoLoadDirectoryOnOpen');
+        expect(loadAndNormalize({ version: 6, chatgptBehavior: { autoLoadDirectoryOnOpen } })
+            .chatgptBehavior).not.toHaveProperty('autoLoadDirectoryOnOpen');
     });
 
     it('defaults ChatGPT atomic Markdown copy to the shifted primary shortcut', () => {
@@ -265,6 +262,10 @@ describe('settings migrations', () => {
             railScale: 100,
             outlineEnabled: true,
             outlineScale: 100,
+            outlinePosition: 'page',
+            outlineTrigger: 'hover',
+            outlineCollapsed: false,
+            outlineLevels: 'all',
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -287,6 +288,10 @@ describe('settings migrations', () => {
             railScale: 100,
             outlineEnabled: true,
             outlineScale: 100,
+            outlinePosition: 'page',
+            outlineTrigger: 'hover',
+            outlineCollapsed: false,
+            outlineLevels: 'all',
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -363,7 +368,6 @@ describe('settings migrations', () => {
             showPromptControl: true,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
-            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],
@@ -393,7 +397,6 @@ describe('settings migrations', () => {
             showPromptControl: false,
             showInputEnhancementControl: true,
             showRefreshNavigationControl: true,
-            autoLoadDirectoryOnOpen: true,
             showComposerInputEnhancementControl: true,
             showComposerAnnotationControl: true,
             pinnedPageControls: [],

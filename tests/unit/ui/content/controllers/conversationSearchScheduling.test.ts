@@ -4,6 +4,9 @@ import type { ConversationSurfaceFrameV1, ConversationSurfacePortV1 } from '@/co
 import { ChatGPTConversationSearchController } from '@/ui/content/controllers/ChatGPTConversationSearchController';
 import { semanticContent } from '@/services/semantic-content/SemanticContent';
 import { conversationSearchText } from '@/services/content/conversationSearch';
+import { getDefaultShortcutBindings } from '@/core/shortcuts';
+import { ChatGPTShortcutController } from '@/ui/content/shortcuts/ChatGPTShortcutController';
+import { getTopDialogKeyboardScopeRoot } from '@/ui/content/components/dialogKeyboardScope';
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -17,14 +20,36 @@ function turn(index: number, body = `old-match ${index}`): ConversationTurnV1 {
     return { key: `a${index}`, ordinal: index + 1, identity: { turnId: `t${index}`, userMessageId: `u${index}`, assistantMessageId: `a${index}` }, userText: `Question ${index}`, assistantMarkdown: body };
 }
 
-function fixture(turns = Array.from({ length: 30 }, (_, index) => turn(index)), mountedRoot?: HTMLElement) {
+function fixture(turns = Array.from({ length: 30 }, (_, index) => turn(index)), mountedRoot?: HTMLElement, shortcutTarget?: HTMLElement) {
     let frame = { document: { key: 'd' }, snapshot: { contentToken: '1', turns }, obtainedTurns: mountedRoot ? turns.map(value => ({ turn: value, materialization: { assistantElement: mountedRoot } })) : [] } as unknown as ConversationSurfaceFrameV1;
     let listener: ((frame: ConversationSurfaceFrameV1) => void) | null = null;
     const surface = { readFrame: () => frame, subscribeFrame: (next: typeof listener) => { listener = next; return () => { listener = null; }; } } as ConversationSurfacePortV1;
     const ui = new ChatGPTConversationSearchController(surface, { navigate: vi.fn(), cancelActive: vi.fn() }, { showSearchPreview: vi.fn(), hideSearchPreview: vi.fn() });
     disposers.push(() => ui.dispose());
-    const trigger = document.createElement('button'); trigger.addEventListener('click', () => ui.open()); document.body.append(trigger);
-    trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true })); trigger.click();
+    if (shortcutTarget) {
+        const shortcuts = new ChatGPTShortcutController({
+            search: () => { ui.open(); return true; },
+            copy: () => false, selection: () => false, navigate: () => false,
+            prompts: {
+                hasKeyboardFocus: event => event.composedPath().includes(shortcutTarget),
+                canOpenSuggestions: () => false, openSuggestions: async () => false, openManager: async () => undefined,
+            },
+        });
+        shortcuts.init();
+        shortcuts.setActive(true);
+        disposers.push(() => shortcuts.dispose());
+        vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+        const binding = getDefaultShortcutBindings()['navigation.search']!;
+        const open = new KeyboardEvent('keydown', {
+            key: 'f', code: binding.code, ctrlKey: binding.primary, shiftKey: binding.shift, altKey: binding.alt,
+            bubbles: true, composed: true, cancelable: true,
+        });
+        shortcutTarget.dispatchEvent(open);
+        expect(open.defaultPrevented).toBe(true);
+    } else {
+        const trigger = document.createElement('button'); trigger.addEventListener('click', () => ui.open()); document.body.append(trigger);
+        trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true })); trigger.click();
+    }
     const root = document.getElementById('aimd-conversation-search')!.shadowRoot!;
     const input = root.querySelector('input')!;
     return {
@@ -37,6 +62,12 @@ function fixture(turns = Array.from({ length: 30 }, (_, index) => turn(index)), 
     };
 }
 
+function press(target: EventTarget, key: string, options: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true, ...options });
+    target.dispatchEvent(event);
+    return event;
+}
+
 function useDeterministicBudget(): void {
     vi.useFakeTimers();
     let time = 0;
@@ -44,6 +75,96 @@ function useDeterministicBudget(): void {
 }
 
 describe('conversation search scheduling through the search input', () => {
+    it('appends more matches without dropping earlier rows or restarting keyboard navigation', async () => {
+        const f = fixture([turn(0, 'match '.repeat(205))]);
+        f.query('match');
+        const rows = () => f.root.querySelectorAll<HTMLButtonElement>('.hit[data-role]');
+        await vi.waitFor(() => expect(rows()).toHaveLength(100));
+        const first = rows()[0]!;
+        for (const [offset, count] of [[100, 200], [200, 205]] as const) {
+            const more = f.root.querySelector<HTMLButtonElement>('.results button:last-child')!;
+            more.focus();
+            more.click();
+            await vi.waitFor(() => expect(rows()).toHaveLength(count));
+            expect(rows()[0] === first).toBe(true);
+            expect(f.root.activeElement === rows()[offset]).toBe(true);
+        }
+        expect(f.root.querySelectorAll('.hit')).toHaveLength(205);
+        f.query('other');
+        await vi.waitFor(() => expect(rows()).toHaveLength(0));
+    });
+    it('wraps Tab after the real search shortcut and restores the shadow opener without scrolling', () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const opener = document.createElement('input');
+        shadow.append(opener);
+        opener.focus();
+        const focus = vi.spyOn(opener, 'focus');
+        const f = fixture([], undefined, opener);
+        expect.soft(getTopDialogKeyboardScopeRoot() === f.root.host).toBe(true);
+        const close = f.root.querySelector<HTMLButtonElement>('button.close')!;
+        expect.soft(press(f.input, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true);
+        expect.soft(f.root.activeElement === close).toBe(true);
+        expect.soft(press(close, 'Tab').defaultPrevented).toBe(true);
+        expect.soft(f.root.activeElement === f.input).toBe(true);
+        press(f.input, 'Escape');
+        expect(getTopDialogKeyboardScopeRoot()).toBeNull();
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+        expect(shadow.activeElement === opener).toBe(true);
+    });
+
+    it('does not let a later dispose steal focus back to a previous opener', () => {
+        const opener = document.createElement('button');
+        const next = document.createElement('input');
+        document.body.append(opener, next);
+        opener.focus();
+        const f = fixture([]);
+        press(f.input, 'Escape');
+        expect(document.activeElement === opener).toBe(true);
+        next.focus();
+        f.ui.dispose();
+        expect(document.activeElement === next).toBe(true);
+    });
+
+    it('keeps IME and already handled Escape in the field and isolates input from the host', () => {
+        const f = fixture([]);
+        const leak = vi.fn();
+        document.addEventListener('keydown', leak);
+        document.addEventListener('input', leak);
+        try {
+            f.input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+            f.input.dispatchEvent(new Event('compositionstart'));
+            expect(press(f.input, 'Escape').defaultPrevented).toBe(false);
+            f.input.dispatchEvent(new Event('compositionend'));
+            expect(press(f.input, 'Escape', { isComposing: true }).defaultPrevented).toBe(false);
+            const ime = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
+            Object.defineProperty(ime, 'keyCode', { value: 229 });
+            f.input.dispatchEvent(ime);
+            expect.soft(ime.defaultPrevented).toBe(false);
+            f.input.addEventListener('keydown', event => event.preventDefault(), { once: true });
+            press(f.input, 'Escape');
+            expect.soft(f.root.host.isConnected).toBe(true);
+            expect(leak).not.toHaveBeenCalled();
+        } finally {
+            document.removeEventListener('keydown', leak);
+            document.removeEventListener('input', leak);
+        }
+    });
+
+    it('moves back to the query from the first result and retains keyboard access after a content refresh', async () => {
+        const f = fixture([turn(0)]);
+        f.query('match');
+        await vi.waitFor(() => expect(f.root.querySelector('.hit')).not.toBeNull());
+        const first = f.root.querySelector<HTMLButtonElement>('.hit')!;
+        press(f.input, 'ArrowDown');
+        expect(f.root.activeElement === first).toBe(true);
+        press(first, 'ArrowUp');
+        expect.soft(f.root.activeElement === f.input).toBe(true);
+        first.focus();
+        f.replace([turn(1, 'another match')]);
+        expect(f.root.activeElement === f.input).toBe(true);
+    });
     it('yields a cold search before projecting the whole conversation and publishes only complete results', async () => {
         useDeterministicBudget();
         const f = fixture(), compile = vi.spyOn(semanticContent, 'compile');
@@ -113,6 +234,8 @@ describe('conversation search scheduling through the search input', () => {
         const item = turn(0, 'warm match'); conversationSearchText(item, 'assistant');
         const f = fixture([item]); f.query('match');
         expect(f.root.querySelector('.snippet')?.textContent).toBe('warm match');
+        expect(f.root.textContent).toMatch(/\.title\s*\{[^}]*font-size:\s*var\(--aimd-text-item\)/);
+        expect(f.root.textContent).toMatch(/input::placeholder\s*\{[^}]*color:\s*var\(--aimd-text-secondary\)/);
         expect(f.root.querySelector('[role="dialog"]')?.getAttribute('aria-busy')).toBe('false');
     });
 

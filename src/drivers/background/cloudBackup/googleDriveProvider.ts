@@ -9,6 +9,9 @@ import {
     isValidGoogleOAuthClientId as isValidConfiguredGoogleOAuthClientId,
 } from '../../../../config/extension/cloudBackup';
 
+// Previously rotated snapshots keep their original file creation date. Display
+// the last content update and recheck the recorded snapshot before trashing.
+const LEGACY_ROTATED_KIND = 'automatic-v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
@@ -503,27 +506,6 @@ async function requestBrowserManagedToken(interactive: boolean, diagnostics: Clo
     };
 }
 
-async function requestToken(interactive: boolean, options: GoogleDriveProviderOptions = {}): Promise<TokenResult> {
-    const diagnostics = assertAuthReady(options);
-    const cached = await getValidCachedAccessToken(diagnostics);
-    if (cached) return cached;
-    if (canUseBrowserManagedToken(diagnostics)) {
-        try {
-            return await requestBrowserManagedToken(false, diagnostics);
-        } catch (error) {
-            if (!interactive) throw error;
-            try {
-                return await requestBrowserManagedToken(true, diagnostics);
-            } catch {
-                // Voyager-style fallback: a failed browser identity attempt should not
-                // prevent WebAuth from trying the extension redirect URI with its Web OAuth client.
-            }
-        }
-    }
-    if (diagnostics.supportsLaunchWebAuthFlow) return requestWebAuthToken(interactive, diagnostics);
-    throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive backup is not configured in this build');
-}
-
 async function resolveOperationAccessToken(options: GoogleDriveProviderOptions = {}): Promise<TokenResult> {
     const diagnostics = assertAuthReady(options);
     const cached = await getValidCachedAccessToken(diagnostics);
@@ -593,6 +575,10 @@ async function driveFetch(path: string, init: RequestInit, token: string): Promi
         },
     });
     if (!response.ok) {
+        if (response.status === 404) throw new CloudBackupProviderError('NOT_FOUND', 'Google Drive file not found');
+        if (response.status === 409 || response.status === 412) {
+            throw new CloudBackupProviderError('CONFLICT', 'Google Drive file changed');
+        }
         let details = '';
         try {
             details = await response.text();
@@ -630,7 +616,7 @@ export function idFromGoogleDriveSnapshotFileName(name: string): string {
 }
 
 export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = {}): CloudBackupProvider {
-    const fileBySnapshotId = new Map<string, string>();
+    const fileBySnapshotId = new Map<string, { id: string; name: string; folderId: string; rotated: boolean }>();
 
     async function runDriveOperation<T>(operation: (token: string) => Promise<T>): Promise<T> {
         const auth = await resolveOperationAccessToken(options);
@@ -669,22 +655,15 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
         return json.id;
     }
 
-    async function ensureFolder(name: string, parentId: string | null, token: string): Promise<string> {
-        return await findFolder(name, parentId, token) ?? await createFolder(name, parentId, token);
-    }
-
-    async function ensureBackupFolder(token: string): Promise<string> {
-        const root = await ensureFolder('AI-MarkDone', null, token);
-        const backups = await ensureFolder('Backups', root, token);
-        return ensureFolder('bookmarks', backups, token);
-    }
-
-    async function findBackupFolder(token: string): Promise<string | null> {
-        const root = await findFolder('AI-MarkDone', null, token);
-        if (!root) return null;
-        const backups = await findFolder('Backups', root, token);
-        if (!backups) return null;
-        return findFolder('bookmarks', backups, token);
+    async function findBackupFolder(token: string, create = false): Promise<string | null> {
+        let parent: string | null = null;
+        for (const name of ['AI-MarkDone', 'Backups', 'bookmarks']) {
+            let folder = await findFolder(name, parent, token);
+            if (!folder && create) folder = await createFolder(name, parent, token);
+            if (!folder) return null;
+            parent = folder;
+        }
+        return parent;
     }
 
     async function downloadByFileId(fileId: string, token: string): Promise<CloudBackupSnapshot> {
@@ -738,7 +717,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
             return getValidCachedAccessTokenSync(diagnostics) ? 'readyInThisSession' : 'unknown';
         },
         async connect() {
-            const { token, authStrategy } = await requestToken(true, options);
+            const { token, authStrategy } = await resolveOperationAccessToken(options);
             return {
                 ...(await fetchDriveAccount(token)),
                 authStrategy,
@@ -750,7 +729,8 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
         async uploadSnapshot(snapshot) {
             return runDriveOperation(async (token) => {
                 const snapshotJson = JSON.stringify(snapshot, null, 2);
-                const folderId = await ensureBackupFolder(token);
+                const folderId = await findBackupFolder(token, true);
+                if (!folderId) throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive did not return a backup folder');
                 const metadata = {
                     name: snapshotFileName(snapshot),
                     mimeType: 'application/json',
@@ -766,7 +746,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
                 if (!downloaded || downloaded.payloadHash !== snapshot.payloadHash || downloaded.snapshotId !== snapshot.snapshotId) {
                     await throwUploadIntegrityMismatch(created.id, token);
                 }
-                fileBySnapshotId.set(snapshot.snapshotId, created.id);
+                fileBySnapshotId.set(snapshot.snapshotId, { id: created.id, name: created.name, folderId, rotated: false });
                 return {
                     snapshotId: snapshot.snapshotId,
                     name: created.name,
@@ -785,7 +765,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
                 const seenPageTokens = new Set<string>();
                 let pageToken: string | null = null;
                 do {
-                    const query = new URLSearchParams({ q, fields: 'nextPageToken,files(id,name,size,createdTime)', orderBy: 'createdTime desc', pageSize: '50' });
+                    const query = new URLSearchParams({ q, fields: 'nextPageToken,files(id,name,size,createdTime,modifiedTime,appProperties)', orderBy: 'createdTime desc', pageSize: '50' });
                     if (pageToken) query.set('pageToken', pageToken);
                     const json = await (await driveFetch(`${DRIVE_API}/files?${query}`, { method: 'GET' }, token)).json();
                     files.push(...(Array.isArray(json.files) ? json.files : []));
@@ -799,42 +779,63 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
                     const snapshotId = idFromGoogleDriveSnapshotFileName(String(file.name ?? ''));
                     if (snapshotIds.has(snapshotId)) throw new CloudBackupProviderError('CONFLICT', 'Google Drive contains duplicate backup IDs; remove one copy before restoring');
                     snapshotIds.add(snapshotId);
+                    const rotated = file.appProperties?.aimdKind === LEGACY_ROTATED_KIND;
                     return {
                         snapshotId,
                         name: String(file.name ?? ''),
-                        createdAt: String(file.createdTime ?? ''),
+                        rotated,
+                        createdAt: String((rotated ? file.modifiedTime : null) ?? file.createdTime ?? ''),
                         size: Number(file.size ?? 0),
                         fileId: file.id,
                     };
                 });
-                for (const item of resolved) fileBySnapshotId.set(item.snapshotId, item.fileId);
-                return resolved.map(({ fileId: _fileId, ...summary }) => summary);
+                for (const item of resolved) fileBySnapshotId.set(item.snapshotId, { id: item.fileId, name: item.name, folderId, rotated: item.rotated });
+                if (resolved.some(item => item.rotated)) {
+                    resolved.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+                }
+                return resolved.map(({ fileId: _fileId, rotated: _rotated, ...summary }) => summary);
             });
         },
         async downloadSnapshot(snapshotId) {
             return runDriveOperation(async (token) => {
-                let fileId = fileBySnapshotId.get(snapshotId);
+                let fileId = fileBySnapshotId.get(snapshotId)?.id;
                 if (!fileId) {
                     await this.listSnapshots();
-                    fileId = fileBySnapshotId.get(snapshotId);
+                    fileId = fileBySnapshotId.get(snapshotId)?.id;
                 }
                 if (!fileId) throw new CloudBackupProviderError('NOT_FOUND', 'Google Drive backup snapshot was not found');
                 return downloadByFileId(fileId, token);
             });
         },
         async deleteSnapshot(snapshotId) {
+            const selected = fileBySnapshotId.get(snapshotId);
             return runDriveOperation(async (token) => {
-                let fileId = fileBySnapshotId.get(snapshotId);
-                if (!fileId) {
-                    await this.listSnapshots();
-                    fileId = fileBySnapshotId.get(snapshotId);
+                // A rotated file keeps its Drive ID even though it now represents another snapshot.
+                const listed = (await this.listSnapshots()).find(item => item.snapshotId === snapshotId);
+                const current = fileBySnapshotId.get(snapshotId);
+                if (!listed || !current?.id) throw new CloudBackupProviderError('NOT_FOUND', 'Google Drive backup snapshot was not found');
+                if (selected && (current.id !== selected.id || current.name !== selected.name || current.folderId !== selected.folderId || current.rotated !== selected.rotated)) {
+                    throw new CloudBackupProviderError('CONFLICT', 'Selected backup changed. Choose it again.');
                 }
-                if (!fileId) return;
-                await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, {
+                const url = `${DRIVE_API}/files/${encodeURIComponent(current.id)}`;
+                const metadata = await driveFetch(url + '?fields=id,name,parents,trashed,appProperties', { method: 'GET' }, token);
+                const file = await metadata.json();
+                const rotated = file?.appProperties?.aimdKind === LEGACY_ROTATED_KIND;
+                if (file?.id !== current.id || file.name !== current.name || file.trashed !== false
+                    || file.parents?.length !== 1 || file.parents[0] !== current.folderId || rotated !== current.rotated
+                    || (rotated && (file.appProperties.snapshotId !== snapshotId || file.appProperties.fileName !== file.name))) {
+                    throw new CloudBackupProviderError('CONFLICT', 'Selected backup changed. Choose it again.');
+                }
+                const etag = metadata.headers.get('ETag');
+                const result = await driveFetch(url + '?fields=id,trashed', {
                     method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
                     body: JSON.stringify({ trashed: true }),
                 }, token);
+                const trashed = await result.json();
+                if (trashed?.id !== current.id || trashed.trashed !== true) {
+                    throw new CloudBackupProviderError('CONFLICT', 'Google Drive did not confirm the selected file was trashed');
+                }
                 fileBySnapshotId.delete(snapshotId);
             });
         },

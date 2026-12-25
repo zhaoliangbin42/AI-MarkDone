@@ -91,7 +91,7 @@ ${getFlatWorkflowCss()}
 .reader-annotation-manager__items { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; display: block; padding-right: var(--aimd-space-1); }
 .reader-annotation-manager__group { display: grid; gap: 0; }
 .reader-annotation-manager__group + .reader-annotation-manager__group { margin-top: var(--aimd-space-5); }
-.reader-annotation-manager__group-title { padding: var(--aimd-space-3) var(--aimd-space-4); color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); font-weight: var(--aimd-font-semibold); overflow-wrap: anywhere; }
+.reader-annotation-manager__group-title { padding: var(--aimd-space-3) var(--aimd-space-4); color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); font-weight: var(--aimd-font-semibold); overflow-wrap: anywhere; }
 .reader-annotation-manager__row { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--aimd-space-3); padding: var(--aimd-space-4); border-top: 1px solid var(--aimd-border-subtle); background: transparent; transition: background var(--aimd-duration-fast) var(--aimd-ease-in-out); }
 .reader-annotation-manager__row:last-child { border-bottom: 1px solid var(--aimd-border-subtle); }
 .reader-annotation-manager__row:hover, .reader-annotation-manager__row:focus-within { background: var(--aimd-surface-hover); }
@@ -101,7 +101,7 @@ ${getFlatWorkflowCss()}
 .reader-annotation-manager__open { all: unset; min-width: 0; cursor: pointer; display: grid; gap: var(--aimd-space-2); border-radius: var(--aimd-radius-md); }
 .reader-annotation-manager__open:focus-visible { box-shadow: var(--aimd-shadow-focus); }
 .reader-annotation-manager__quote { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-normal); border-left: 2px solid var(--aimd-border-default); padding-left: var(--aimd-space-3); text-wrap: pretty; }
-.reader-annotation-manager__comment { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: var(--aimd-text-primary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-normal); }
+.reader-annotation-manager__comment { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: var(--aimd-text-primary); font-size: var(--aimd-text-item); line-height: var(--aimd-leading-normal); }
 .reader-annotation-manager__meta { display: flex; flex-wrap: wrap; gap: var(--aimd-space-2); color: var(--aimd-text-tertiary); font-size: var(--aimd-text-xs); font-variant-numeric: tabular-nums; }
 .reader-annotation-manager__delete { align-self: start; color: var(--aimd-text-secondary); }
 .reader-annotation-manager__delete:hover, .reader-annotation-manager__delete:focus-visible { color: var(--aimd-color-danger); }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BookmarksTabView } from '@/ui/content/bookmarks/ui/tabs/BookmarksTabView';
 import { createNoopBookmarksTabActions } from '@/ui/content/bookmarks/ui/tabs/bookmarksTabActions';
-import { buildBookmarkDedupeKey } from '@/core/bookmarks/keys';
+import { getBookmarkIdentityKey } from '@/ui/content/bookmarks/bookmarksPanelControllerHelpers';
 import type { FolderSelectionOptions } from '@/ui/content/bookmarks/save/BookmarkSaveDialog';
 import type { Bookmark, FolderTreeNode } from '@/core/bookmarks/types';
 import type { BookmarksPanelSnapshot } from '@/ui/content/bookmarks/BookmarksPanelController';
@@ -25,11 +25,11 @@ function fixture(count = 2) {
         setQuery: vi.fn((query: string) => { snapshot.vm.query = query; }),
         setKindFilter: vi.fn(), setSortMode: vi.fn(),
         selectFolder: vi.fn(), toggleFolderExpanded: vi.fn(), toggleFolderSelection: vi.fn(),
-        toggleBookmarkSelection: vi.fn((record: Bookmark) => { snapshot.selectedKeys.add(`bm:${buildBookmarkDedupeKey(record)}`); }),
+        toggleBookmarkSelection: vi.fn((record: Bookmark) => { snapshot.selectedKeys.add(`bm:${getBookmarkIdentityKey(record)}`); }),
         refreshAll: vi.fn(async () => undefined),
         moveBookmark: vi.fn(async () => ({ ok: true, data: { moved: 1, missing: 0 } })),
         renameBookmark: vi.fn(async () => ({ ok: true, data: {} })),
-        deleteBookmark: vi.fn(async () => undefined),
+        deleteBookmark: vi.fn(async () => ({ ok: true, data: { removed: 1 } })),
         setPanelStatus: vi.fn(), copyBookmarkMarkdown: vi.fn(async () => undefined),
         goToBookmark: vi.fn(async () => undefined),
     };
@@ -67,6 +67,11 @@ describe('BookmarksTabView library presentation', () => {
         const f = fixture();
         const heading = f.root.querySelector('.library-heading')!;
         const controls = heading.querySelector('.library-bookmark-toolbar-actions')!;
+        const filter = controls.querySelector('.bookmark-kind-filter.aimd-material-segmented')!;
+        expect(filter.querySelectorAll('button.aimd-material-choice')).toHaveLength(3);
+        expect(filter.querySelector('[aria-pressed="true"]')?.getAttribute('data-value')).toBe('all');
+        filter.querySelector<HTMLButtonElement>('[data-value="message"]')!.click();
+        expect(f.controller.setKindFilter).toHaveBeenCalledWith('message');
 
         const transfer = controls.querySelector<HTMLDetailsElement>('.library-toolbar-menu')!;
         expect(transfer.open).toBe(false);
@@ -109,6 +114,8 @@ describe('BookmarksTabView library presentation', () => {
     it('routes Select all and Invert to the full filtered bookmark result set', () => {
         const f = fixture(45);
         f.click('libraryManage');
+        expect(f.root.querySelector('[data-action="select-all-results"]')?.textContent).toBe('librarySelectAllResults');
+        expect(f.root.querySelector('[data-action="invert-selection"]')?.textContent).toBe('libraryInvertResults');
         f.root.querySelector<HTMLButtonElement>('[data-action="select-all-results"]')!.click();
         expect(f.controller.selectBookmarks).toHaveBeenCalledWith(f.snapshot.vm.bookmarks);
         f.root.querySelector<HTMLButtonElement>('[data-action="invert-selection"]')!.click();
@@ -179,6 +186,17 @@ describe('BookmarksTabView library presentation', () => {
         expect(f.actions.pickFolder).toHaveBeenCalledWith('Work', 'light', expect.objectContaining({ excludeCurrent: true, onSubmit: expect.any(Function) }));
         expect(f.controller.moveBookmark).toHaveBeenCalledWith(f.snapshot.vm.bookmarks[0], 'Archive');
         expect(f.root.querySelector('.library-record')).not.toBeNull();
+    });
+    it('surfaces a stale bookmark warning after the row delete confirmation', async () => {
+        const f = fixture();
+        f.controller.deleteBookmark.mockResolvedValueOnce({ ok: false, message: 'Selection changed' } as any);
+        const remove = f.root.querySelector<HTMLButtonElement>('.library-record [aria-label="btnDelete"]')!;
+        remove.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        remove.click();
+        await settle();
+        expect(f.actions.confirmDeleteBookmark).toHaveBeenCalledOnce();
+        expect(f.actions.alertError).toHaveBeenCalledWith('btnDelete', 'Selection changed');
+        expect(f.controller.setPanelStatus).not.toHaveBeenCalledWith('deletedStatus');
     });
     it('does not mutate a bookmark when its move is cancelled', async () => {
         const f = fixture(); f.actions.pickFolder.mockResolvedValueOnce(null);

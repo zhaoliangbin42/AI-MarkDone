@@ -319,7 +319,10 @@ async function applyVariant(next: VisualHarnessVariant): Promise<void> {
         ? '真实工具栏与页面控制按钮会打开生产环境中的阅读器。'
         : 'The production toolbar and page control open the production Reader panel.';
 
-    panel.setAppearance(createAppearanceSnapshot(next.theme));
+    panel.setAppearance(createAppearanceSnapshot(next.theme, {
+        accentColor: fixtureParams.get('accent') ?? undefined,
+        baseFontScale: Number(fixtureParams.get('scale') || '1'),
+    }));
     panel.setReaderSettings({
         ...DEFAULT_SETTINGS.reader,
         defaultOpenMode: 'panel',

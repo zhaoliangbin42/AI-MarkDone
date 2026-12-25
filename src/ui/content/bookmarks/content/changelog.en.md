@@ -1,5 +1,26 @@
 # Changelog
 
+# 6.5.5
+2026-12-25
+
+Hello, friends!
+
+After the last update, some of you noticed that the page kept refreshing whenever you switched conversations. I traced it back to the automatic directory loading I added in that release. I've removed it and taken another look at the tools you use to read, annotate, and save conversations.
+
+1. **A refreshed interface.** I adjusted text sizes, spacing, and button layouts in Reader, the Library, and several smaller windows. The directory and the buttons below it also adapt to shorter windows.
+2. **More control over the reply outline.** Keep it beside the reply or move it to the left edge of the page. If you often open it by accident, set it to open on click and collapse to a single icon. You can also show just the top one or two heading levels in each reply. Thanks to Xiaohongshu users @岁月不言 and @花花有点坏.
+3. **Settings are easier to find.** The message directory and reply outline each have their own group. Options like position and display mode sit side by side so you can switch with one click.
+4. **Manage annotations right by the message box.** Insert one annotation, or search and select several to insert or delete together. Click the trash icon once and it turns into a Confirm delete button. Click again to delete, or simply double-click the icon.
+5. **Steadier formula previews.** Previews flicker and shift less as you type. Scroll through a long equation or a large matrix, or fit the whole formula in the preview.
+6. **Export filenames now include message numbers.** It's easier to tell batches from the same conversation apart. Pick message 7 first, then 2, 3, and 4, and your Markdown file will be named Conversation_2-4,7.md. Thanks to Xiaohongshu user @Jesse.
+7. **More reliable message order in long conversations.** Fixed an issue that could put a new reply at the top of the directory. The directory, Reader, and exports also keep messages in order more reliably as older ones load.
+8. **No more automatic refresh when switching conversations.** AI-MarkDone no longer reloads the page when you open or switch chats. You can still click Refresh message directory to load more history. Thanks to Xiaohongshu user @夜间光合作用.
+
+I also fixed a few issues with bookmarks, Library backups, and keyboard shortcuts. Reader does a better job of keeping your place when you change the text size or switch to full screen.
+
+Thanks for using AI-MarkDone and for pointing out the little things I sometimes miss, even when I use the extension every day!
+
+
 # 6.5.0
 2026-12-09
 

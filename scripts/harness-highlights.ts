@@ -50,6 +50,15 @@ try {
                     await expect(library.locator('.library-mark-record')).toHaveCount(1);
                     await library.locator('.library-mark-record').click();
                     await expect(library.locator('.library-detail a')).toHaveAttribute('href','https://chatgpt.com/c/visual-reader');
+                    for (const width of [1280, 375]) {
+                        await library.setViewportSize({width,height:800});
+                        const panel = (await library.locator('.workspace-corner-actions').boundingBox())!;
+                        const detail = (await library.locator('.library-detail').boundingBox())!;
+                        expect(detail.y, 'Panel controls must stay above the detail drawer').toBeGreaterThanOrEqual(panel.y + panel.height);
+                        expect(detail.x, 'Detail drawer must fit the viewport').toBeGreaterThanOrEqual(0);
+                        expect(detail.x + detail.width).toBeLessThanOrEqual(width);
+                    }
+                    await library.setViewportSize({width:1280,height:800});
                     await library.locator('.library-detail [data-color="yellow"]').click();
                     await expect(reader.locator('.reader-text-highlights [data-color="yellow"]')).toHaveCount(1);
                     await expect(second.locator('.reader-text-highlights [data-color="blue"]')).toHaveCount(1);

@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "__MSG_extName__",
-    "version": "6.5.0",
+    "version": "6.5.5",
     "description": "__MSG_extDescription__",
     "default_locale": "en",
     "homepage_url": "https://zhaoliangbin42.github.io/ai-markdone/en/",
@@ -73,6 +73,8 @@
                 "icons/*.png",
                 "icons/*.svg",
                 "_locales/*/messages.json",
+                "history/changelog.en.md",
+                "history/changelog.zh.md",
                 "vendor/katex/*.css",
                 "vendor/katex/fonts/*",
                 "vendor/latex-workshop/formula-snippets.json",

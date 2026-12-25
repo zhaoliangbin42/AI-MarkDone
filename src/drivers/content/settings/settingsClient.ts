@@ -191,15 +191,21 @@ export class SettingsClient {
             return createInvalidResponseClientFailure('Invalid settings write response');
         }
         if (this.disposed) return res;
-        if (appliesInputPolicy) {
-            const confirmed = normalizeAppSettings(res.data.settings);
+        if (appliesInputPolicy || category === 'reader') {
+            const payload = res.data.settings;
+            const confirmed = category === 'reader' && (!isRecord(payload) || !isRecord(payload.reader))
+                ? null : normalizeAppSettings(payload);
             if (confirmed && writeRevision === this.revision) {
                 this.revision++;
                 this.cache = confirmed;
                 this.emit();
             } else {
-                // A concurrent snapshot may be newer than the write response.
-                await this.refresh();
+                // A concurrent storage event can supersede an acknowledgement. Older backgrounds
+                // also acknowledge only the category, so resolve the canonical state before returning.
+                const current = await this.refresh();
+                if (category === 'reader' && !current && !this.disposed) {
+                    return createInvalidResponseClientFailure('Reader settings could not be confirmed');
+                }
             }
         } else {
             void this.refresh();

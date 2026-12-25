@@ -27,7 +27,7 @@ type Recording = {
 };
 export type KeyboardSettingsActions = {
     save: (settings: ShortcutSettings) => Promise<boolean>;
-    setAutomatic: (enabled: boolean) => Promise<boolean>;
+    openAutomaticSettings: () => void;
 };
 
 export class KeyboardSettingsView {
@@ -91,7 +91,12 @@ export class KeyboardSettingsView {
         if (!this.readOnly && this.recording) this.focusCapture();
     }
     getSearchText(): string {
-        return `${t('keyboardTab')} ${t('keyboardEnabled')} ${t('keyboardAutomatic')} ${SHORTCUT_COMMANDS.map(c => `${t(COMMAND_LABELS[c.id])} ${t(SCOPE_KEYS[c.scope])} ${formatShortcutChord(getConfiguredBinding(this.settings, c.id, this.platform), this.platform)}`).join(' ')}`;
+        return `${t('keyboardEnabled')} ${this.automaticSearchText()} ${SHORTCUT_COMMANDS.map(c => `${t(COMMAND_LABELS[c.id])} ${t(SCOPE_KEYS[c.scope])} ${formatShortcutChord(getConfiguredBinding(this.settings, c.id, this.platform), this.platform)}`).join(' ')}`;
+    }
+    focusSelection(): void {
+        const target = this.shadow.querySelector<HTMLButtonElement>('[data-id="selection.annotate"][data-action="record"]:not(:disabled)')
+            ?? this.shadow.querySelector<HTMLButtonElement>('[data-action="toggle-all"]');
+        target?.focus();
     }
     search(query: string): boolean {
         this.query = query.trim().toLocaleLowerCase();
@@ -160,8 +165,12 @@ export class KeyboardSettingsView {
             return terms.every(term => text.includes(term));
         });
     }
+    private automaticSearchText(): string {
+        return `${t('keyboardTab')} ${t('keyboardAutomatic')} ${t('keyboardAutomaticHeading')}`;
+    }
     private automaticMatches(): boolean {
-        return !this.query || this.query.split(/\s+/u).every(term => `${t('keyboardTab')} ${t('keyboardAutomatic')} ${t('keyboardAutomaticDesc')}`.toLocaleLowerCase().includes(term));
+        const text = this.automaticSearchText().toLocaleLowerCase();
+        return !this.query || this.query.split(/\s+/u).every(term => text.includes(term));
     }
     private render(): void {
         if (this.disposed) return;
@@ -190,12 +199,16 @@ export class KeyboardSettingsView {
         }
         if (this.automaticMatches()) {
             const section = document.createElement('section'); section.className = 'keyboard-section';
-            const heading = document.createElement('h4'); heading.textContent = t('keyboardAutomaticHeading');
             const row = document.createElement('div'); row.className = 'keyboard-auto-row';
-            const label = document.createElement('div'); const title = document.createElement('strong'); title.textContent = t('keyboardAutomatic');
-            label.append(title, this.caption(t('keyboardAutomaticDesc')));
-            row.append(label, this.toggle(t('keyboardAutomatic'), this.automatic, 'toggle-auto', () => void this.writeAutomatic()));
-            section.append(heading, row); this.body.append(section);
+            const label = document.createElement('div');
+            const title = document.createElement('strong');
+            title.textContent = t('keyboardAutomatic');
+            const status = this.caption(t(this.automatic ? 'settingsValueOn' : 'settingsValueOff'));
+            status.dataset.role = 'automatic-status';
+            label.append(title, status);
+            row.append(label, this.button(t('settingsOpenPromptAutocomplete'), 'open-automatic-settings', this.actions.openAutomaticSettings));
+            section.append(row);
+            this.body.append(section);
         }
         if (!commands.length && !this.automaticMatches()) this.body.append(this.caption(t('keyboardNoMatches')));
         const notice = this.caption(this.status || (this.compatibilityNotice ? t('settingsReloadForUpdate') : '')); notice.classList.add('keyboard-notice'); notice.dataset.role = 'keyboard-status'; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
@@ -349,12 +362,5 @@ export class KeyboardSettingsView {
             this.status = t(message);
         } catch { if (!this.disposed) this.status = t('settingsSaveFailed'); }
         finally { this.pending = false; if (!this.disposed) { this.render(); if (this.recording) this.focusCapture(); else if (focus) this.focusBinding(focus); } }
-    }
-    private async writeAutomatic(): Promise<void> {
-        if (this.pending || this.readOnly || this.disposed) return;
-        const next = !this.automatic; this.pending = true; this.status = ''; this.render();
-        try { if (!await this.actions.setAutomatic(next)) throw new Error('SAVE_FAILED'); if (!this.disposed) this.automatic = next; }
-        catch { if (!this.disposed) this.status = t('settingsSaveFailed'); }
-        finally { this.pending = false; if (!this.disposed) this.render(); }
     }
 }

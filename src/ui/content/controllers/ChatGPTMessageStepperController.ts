@@ -118,7 +118,7 @@ export class ChatGPTMessageStepperController {
         private readonly options: {
             onOpenBookmarksPanel?: () => Promise<void> | void;
             onNavigationControlsReady?: (previous: HTMLButtonElement, next: HTMLButtonElement, refresh: HTMLButtonElement) => void;
-            onOpenConversationSearch?: () => void;
+            onOpenConversationSearch?: (opener: HTMLElement) => void;
             onToggleAnnotationPanel?: () => void;
             onOpenDetachedReader?: () => Promise<void> | void;
             onOpenInputEnhancement?: (anchor: HTMLElement) => void;
@@ -323,11 +323,22 @@ export class ChatGPTMessageStepperController {
             void this.options.onOpenPrompts?.(prompts);
         }, promptIcon);
         const inputEnhancement = this.createButton('open-input-enhancement', this.getLabel('settingsInputEnhancementControl', 'Input enhancement'), () => {
-            this.options.onOpenInputEnhancement?.(inputEnhancement);
+            // The unpinned action disappears as focus enters the popover.
+            const pinned = this.pinnedActions.includes('open-input-enhancement');
+            if (!pinned) {
+                this.suppressRestoredFocus = true;
+                this.setDrawerOpen(false);
+            }
+            this.options.onOpenInputEnhancement?.(pinned ? inputEnhancement : bookmarksPanel);
         }, textCursorIcon);
         this.annotationPanelButton = this.createButton('annotation-panel', t('annotationPanelTitle'), () => { this.setDrawerOpen(false); this.options.onToggleAnnotationPanel?.(); }, highlighterIcon);
         this.setAnnotationPanelState(this.annotationPanelOpen, this.annotationPanelCount);
-        const searchConversation = this.createButton('search-conversation', t('conversationSearchLabel'), () => { this.setDrawerOpen(false); this.options.onOpenConversationSearch?.(); }, searchIcon);
+        const searchConversation = this.createButton('search-conversation', t('conversationSearchLabel'), () => {
+            // The search action becomes hidden when its drawer collapses.
+            this.suppressRestoredFocus = true;
+            this.setDrawerOpen(false);
+            this.options.onOpenConversationSearch?.(bookmarksPanel);
+        }, searchIcon);
         const refreshMessageNavigation = this.createButton(
             'chatgpt-refresh-message-navigation',
             this.getLabel('chatgptRefreshMessageNavigation', 'Refresh message directory'),

@@ -28,6 +28,7 @@ async function openManager(params: {
     getCurrentRecords: () => ReaderCommentRecord[];
     getCurrentLoadFailure?: () => boolean;
     retryCurrent?: () => Promise<void>;
+    onDeleteMany?: (records: ReaderCommentRecord[]) => Promise<ReaderCommentRecord[]>;
     loadAll?: () => Promise<ReaderCommentRecord[]>;
     onInsertAll?: (records: ReaderCommentRecord[]) => void | Promise<void>;
 }) {
@@ -45,7 +46,7 @@ async function openManager(params: {
         retryCurrent: params.retryCurrent,
         loadAll: params.loadAll ?? (async () => []),
         onSelect: vi.fn(),
-        onDelete: vi.fn(async () => true),
+        onDeleteMany: params.onDeleteMany ?? vi.fn(async () => []),
         onInsertAll,
     });
     await Promise.resolve();
@@ -111,7 +112,7 @@ describe('PageAnnotationManagerPopover', () => {
             document.dispatchEvent(pointer('pointermove', 600, 600)); document.dispatchEvent(pointer('pointerup', 600, 600));
             const expected = { left: dialog.style.left, top: dialog.style.top, width: dialog.style.width, height: dialog.style.height };
             manager.close(); await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
-            const reopen = () => manager.open({ shadow, modalHost, getCurrentRecords: () => [record('a')], loadAll: async () => [], onSelect: vi.fn(), onDelete: vi.fn(async () => true), onInsertAll: vi.fn() });
+            const reopen = () => manager.open({ shadow, modalHost, getCurrentRecords: () => [record('a')], loadAll: async () => [], onSelect: vi.fn(), onDeleteMany: vi.fn(async () => []), onInsertAll: vi.fn() });
             reopen();
             const reopened = shadow.querySelector<HTMLElement>('.mock-modal--page-annotation-manager')!;
             expect({ left: reopened.style.left, top: reopened.style.top, width: reopened.style.width, height: reopened.style.height }).toEqual(expected);
@@ -139,7 +140,7 @@ describe('PageAnnotationManagerPopover', () => {
         const { shadow, modalHost, manager, onInsertAll } = await openManager({ getCurrentRecords: () => [record('a')] });
         const first = shadow.querySelector<HTMLElement>('.mock-modal--page-annotation-manager')!;
         first.querySelector<HTMLButtonElement>('[data-action="page-annotation-insert-all"]')!.click();
-        manager.open({ shadow, modalHost, getCurrentRecords: () => [record('b')], loadAll: async () => [], onSelect: vi.fn(), onDelete: vi.fn(async () => true), onInsertAll: vi.fn() });
+        manager.open({ shadow, modalHost, getCurrentRecords: () => [record('b')], loadAll: async () => [], onSelect: vi.fn(), onDeleteMany: vi.fn(async () => []), onInsertAll: vi.fn() });
         const second = Array.from(shadow.querySelectorAll<HTMLElement>('.mock-modal--page-annotation-manager')).at(-1)!;
         expect(second).not.toBe(first);
         await vi.waitFor(() => expect(first.isConnected).toBe(false));
@@ -292,10 +293,12 @@ describe('PageAnnotationManagerPopover', () => {
         expect(button).not.toBeNull();
         button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
         button.click();
-        await vi.waitFor(() => expect(onInsertAll).toHaveBeenCalledWith([first, second], true));
+        expect(onInsertAll).not.toHaveBeenCalled();
+        dialog.querySelector<HTMLButtonElement>('[data-action="page-annotation-confirm"]')!.click();
+        await vi.waitFor(() => expect(onInsertAll).toHaveBeenCalledWith([first], true));
     });
 
-    it('inserts the whole current conversation even when search hides other rows', async () => {
+    it('limits insertion to search results when nothing is checked', async () => {
         const current = record('a');
         const other = record('b');
         const { shadow, onInsertAll } = await openManager({
@@ -310,8 +313,118 @@ describe('PageAnnotationManagerPopover', () => {
         (dialog.querySelector('[data-action="page-annotation-insert-all"]') as HTMLButtonElement).click();
 
         await vi.waitFor(() => expect(onInsertAll).toHaveBeenCalledTimes(1));
-        expect(onInsertAll).toHaveBeenCalledWith([current, other]);
-        expect(dialog.querySelector('[data-action="page-annotation-insert-all"]')?.textContent).toBe('Insert to input');
+        expect(onInsertAll).toHaveBeenCalledWith([current]);
+        expect(dialog.querySelector('[data-action="page-annotation-insert-all"]')?.textContent).toContain('1');
+    });
+
+    it('keeps the row and keyboard focus stable and inserts checked rows in conversation order', async () => {
+        const rows = ['a', 'b', 'c'].map(id => record(id));
+        const { shadow, onInsertAll } = await openManager({ getCurrentRecords: () => rows });
+        const checks = shadow.querySelectorAll<HTMLInputElement>('[data-action="page-annotation-select"]');
+        checks[2]!.focus();
+        checks[2]!.click();
+        expect(shadow.activeElement).toBe(checks[2]);
+        expect(shadow.querySelector<HTMLInputElement>('[data-action="page-annotation-select-all"]')?.indeterminate).toBe(true);
+        checks[0]!.click();
+        shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-insert-all"]')!.click();
+        await vi.waitFor(() => expect(onInsertAll).toHaveBeenCalledWith([rows[0], rows[2]]));
+    });
+
+    it('limits select all to filtered results and clears the selection on scope change', async () => {
+        const { shadow } = await openManager({ getCurrentRecords: () => [record('a'), record('b')] });
+        const search = shadow.querySelector<HTMLInputElement>('input[type=search]')!;
+        search.value = 'Comment a';
+        search.dispatchEvent(new Event('input'));
+        shadow.querySelector<HTMLInputElement>('[data-action="page-annotation-select-all"]')!.click();
+        expect(shadow.querySelectorAll('[data-action="page-annotation-select"]:checked')).toHaveLength(1);
+        search.value = '';
+        search.dispatchEvent(new Event('input'));
+        expect(shadow.querySelectorAll('input:checked')).toHaveLength(0);
+        shadow.querySelector<HTMLButtonElement>('[data-view="all"]')!.click();
+        expect(shadow.querySelector('[data-action="page-annotation-insert-all"]')).toBeNull();
+        expect(shadow.querySelector('.page-annotation-manager__delete')).toBeNull();
+    });
+
+    it('cancels a row delete and refuses a changed version during confirmation', async () => {
+        const onDeleteMany = vi.fn(async () => []);
+        let rows = [record('a'), record('b')];
+        const { shadow, manager } = await openManager({ getCurrentRecords: () => rows, onDeleteMany });
+        const remove = shadow.querySelectorAll<HTMLButtonElement>('.page-annotation-manager__delete')[1]!;
+        remove.click();
+        expect(remove.dataset.action).toBe('page-annotation-confirm');
+        remove.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(shadow.activeElement).toBe(remove);
+        remove.click();
+        rows = [rows[0]!, record('b', 200)];
+        manager.refresh();
+        shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-confirm"]')?.click();
+        expect(onDeleteMany).not.toHaveBeenCalled();
+        expect(shadow.querySelector('[role=alert]')).not.toBeNull();
+        shadow.querySelectorAll<HTMLButtonElement>('.page-annotation-manager__delete')[1]!.click();
+        shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-confirm"]')!.click();
+        await vi.waitFor(() => expect(onDeleteMany).toHaveBeenCalledWith([rows[1]]));
+    });
+
+    it('uses the same hit target for both clicks, disarming on another row or an outside click', async () => {
+        const rows = [record('a'), record('b')];
+        const onDeleteMany = vi.fn(async () => []);
+        const { shadow } = await openManager({ getCurrentRecords: () => rows, onDeleteMany });
+        const [first, second] = shadow.querySelectorAll<HTMLButtonElement>('.page-annotation-manager__delete');
+        // The overlay fades in, but scaling the shell moves the second hit.
+        expect(shadow.querySelector<HTMLElement>('.mock-modal--page-annotation-manager')!.style.transform).not.toContain('scale(0.92)');
+        expect(first!.querySelector('svg')).not.toBeNull();
+        first!.click();
+        expect(first!.textContent).toContain('Confirm delete');
+        second!.click();
+        expect(first!.dataset.action).toBe('page-annotation-delete-one');
+        shadow.querySelector<HTMLInputElement>('input[type=search]')!.click();
+        expect(second!.dataset.action).toBe('page-annotation-delete-one');
+        expect(onDeleteMany).not.toHaveBeenCalled();
+        first!.click();
+        first!.click();
+        first!.click();
+        expect(onDeleteMany).toHaveBeenCalledExactlyOnceWith([rows[0]]);
+    });
+
+    it('restores keyboard focus to batch delete on Escape', async () => {
+        const { shadow } = await openManager({ getCurrentRecords: () => [record('a')] });
+        shadow.querySelector<HTMLInputElement>('[data-action="page-annotation-select"]')!.click();
+        const remove = '[data-action="page-annotation-delete-selected"]';
+        shadow.querySelector<HTMLButtonElement>(remove)!.click();
+        shadow.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        expect(shadow.activeElement).toBe(shadow.querySelector(remove));
+        expect(shadow.querySelector('[data-action="page-annotation-confirm"]')).toBeNull();
+    });
+
+    it('expands another conversation for review without dismissing the panel or editing its records', async () => {
+        const other = { ...record('b'), quoteText: 'Full '.repeat(45), document: {
+            platform: 'chatgpt' as const, conversationId: 'other', title: 'Another conversation',
+        } };
+        const { shadow } = await openManager({ getCurrentRecords: () => [record('a')], loadAll: async () => [other] });
+        shadow.querySelector<HTMLButtonElement>('[data-view="all"]')!.click();
+        await vi.waitFor(() => expect(shadow.querySelector('.page-annotation-manager__open')).not.toBeNull());
+        const button = shadow.querySelector<HTMLButtonElement>('.page-annotation-manager__open')!;
+        button.click();
+        expect(button.getAttribute('aria-expanded')).toBe('true');
+        expect(button.textContent).toContain(other.quoteText.trim());
+        expect(shadow.querySelector('[data-action="page-annotation-delete-one"]')).toBeNull();
+    });
+
+    it('keeps only failed rows selected after a batch deletion and ignores repeated confirmation', async () => {
+        let rows = [record('a'), record('b')];
+        const onDeleteMany = vi.fn(async () => {
+            rows = [rows[1]!];
+            return rows;
+        });
+        const { shadow } = await openManager({ getCurrentRecords: () => rows, onDeleteMany });
+        shadow.querySelector<HTMLInputElement>('[data-action="page-annotation-select-all"]')!.click();
+        shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-delete-selected"]')!.click();
+        const confirm = shadow.querySelector<HTMLButtonElement>('[data-action="page-annotation-confirm"]')!;
+        confirm.click();
+        confirm.click();
+        await vi.waitFor(() => expect(shadow.querySelectorAll('[data-action="page-annotation-select"]:checked')).toHaveLength(1));
+        expect(onDeleteMany).toHaveBeenCalledTimes(1);
+        expect(shadow.querySelector('[role=alert]')).not.toBeNull();
     });
 
     it('ignores a stale all-view read when annotations refresh during loading', async () => {

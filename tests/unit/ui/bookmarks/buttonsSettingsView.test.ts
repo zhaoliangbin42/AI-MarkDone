@@ -28,6 +28,9 @@ describe('Buttons settings through its group and row controls', () => {
         button.click();
         expect(f.shadow.activeElement).toBe(button);
         expect(button.getAttribute('aria-pressed')).toBe('true');
+        const css = Array.from(f.shadow.querySelectorAll('style'), node => node.textContent).join('');
+        expect(css).toMatch(/@container\s*\(max-width:\s*560px\)[\s\S]*?nav\s*\{[^}]*flex-wrap:\s*wrap/);
+        expect(css).not.toContain('nav{flex-direction:row;overflow-x:auto');
     });
     it('preserves dormant pins and restores their collapsed preview when a button is enabled again', async () => {
         const f = fixture();
@@ -151,4 +154,24 @@ it('keeps Refresh visibility with Directory buttons while hiding the old drawer 
 it('uses the complete production formula window for the typing sample',async()=>{
  const asset={source:'E=mc^2',displayMode:false,fontSizePx:36,width:90,height:30,viewBox:'0 0 90 30',svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><path d="M0 0"/></svg>'};
  const view=new ButtonsSettingsView(async()=>true,async()=>asset);views.push(view);document.body.append(view.root);const shadow=view.root.shadowRoot!;shadow.querySelector<HTMLButtonElement>('[data-group="Formula"]')!.click();(shadow.querySelectorAll<HTMLButtonElement>('.contexts button')[1]).click();await vi.waitFor(()=>expect(shadow.querySelector('.formula-assistant .formula-preview svg')).toBeTruthy());expect(shadow.querySelector('.formula-preview-header')).toBeTruthy();expect(shadow.querySelectorAll('.formula-assistant .formula-export-actions button')).toHaveLength(2);expect(shadow.querySelector('.math-hover')).toBeNull();
+});
+
+it('offers only enabled typing examples and never displays an empty assistant when preview is off', () => {
+    const f = fixture();
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const typing = settings.chatgptBehavior.inputEnhancement;
+    typing.formulaPreview = false;
+    f.view.setState(settings);
+    f.group('Formula');
+    f.shadow.querySelectorAll<HTMLButtonElement>('.contexts button')[1]!.click();
+    expect(f.shadow.querySelector('.formula-example-select')).toBeNull();
+    expect(f.shadow.querySelector('.formula-assistant:empty:not([hidden])')).toBeNull();
+    expect(f.shadow.querySelector('.preview .hint')?.textContent).toBe('settingsFormulaPreviewDisabled');
+    typing.formulaSuggestions = false;
+    f.view.setState(settings);
+    expect(f.shadow.querySelector('.formula-assistant')).toBeNull();
+    typing.formulaPreview = true;
+    f.view.setState(settings);
+    expect([...f.shadow.querySelectorAll<HTMLOptionElement>('.formula-example-select option')].map(item => item.value))
+        .toEqual(['inline','display']);
 });

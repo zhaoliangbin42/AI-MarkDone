@@ -2,7 +2,7 @@ import { omitMarkdownImages } from '../../core/content/chatgptMarkdownCleanup';
 import type { RichBlockV1 } from '../../contracts/richContent';
 import type { ChatTurn, ConversationMetadata, TranslateFn } from './saveMessagesTypes';
 import { buildMessageExportDocument } from './messageExportDocument';
-import { sanitizeExportFilename } from './saveMessagesDocument';
+import { messageExportBasename } from './messageExportFilename';
 import { projectRichContentMarkdown } from '../content/richContentProjection';
 import {
     DEFAULT_FORMULA_SOURCE_FORMAT,
@@ -62,7 +62,7 @@ export function buildMarkdownExport(
     });
 
     return {
-        filename: `${sanitizeExportFilename(metadata.title)}.md`,
+        filename: `${messageExportBasename(document.title, document.sections)}.md`,
         markdown,
     };
 }

@@ -44,6 +44,7 @@ const SECTIONS: readonly SectionDefinition[] = [
         id: 'navigation', settingsCategory: 'reading',
         items: [
             { id: 'navigation-directory', hasNote: true },
+            { id: 'navigation-outline', hasNote: true },
             { id: 'navigation-preview' },
             { id: 'navigation-stepper', shortcut: '← / →' },
             { id: 'navigation-send-position' },

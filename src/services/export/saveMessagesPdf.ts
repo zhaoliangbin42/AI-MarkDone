@@ -1,6 +1,7 @@
 import type { PdfPrintPlan } from '../../drivers/content/export/printPdf';
 import type { ConversationMetadata, TranslateFn } from './saveMessagesTypes';
 import type { ExportDocumentV1 } from './imageExportContracts';
+import { messageExportBasename } from './messageExportFilename';
 import { projectRichContentMarkdown } from '../content/richContentProjection';
 import { isLocalRichImage } from '../renderer/renderMarkdown';
 import {
@@ -244,7 +245,10 @@ export function buildPdfPrintPlanFromDocument(
         html += renderExportMessageSection(section, document.labels, 'pdf');
     }
 
-    return { containerId: CONTAINER_ID, html, imageUnavailableLabel: t('pdfImageUnavailable') };
+    return {
+        containerId: CONTAINER_ID, html, imageUnavailableLabel: t('pdfImageUnavailable'),
+        documentTitle: messageExportBasename(document.title, document.sections),
+    };
 }
 
 const addedImageRef = /^assets\/added-\d+\.(?:png|jpe?g|webp|gif)$/;
@@ -263,6 +267,7 @@ export function createPdfMarkdownDraft(
     markdown: string;
     render(markdown: string, layout: PdfDraftLayout, images?: ReadonlyMap<string, string>): PdfPrintPlan;
 } {
+    const defaultName = messageExportBasename(document.title, document.sections);
     const assets = new Map<string, string>();
     const sections = document.sections.map(section => {
         const prompt = section.userText.replace(/\r\n?/g, '\n').split('\n').map(line => `> ${line}`).join('\n');
@@ -328,7 +333,7 @@ ${source}`;
                 containerId: CONTAINER_ID,
                 html: `<style>${css}</style>${pdfHeader(titleHtml, metadata, t)}<div class="reader-markdown">${template.innerHTML}</div>`,
                 imageUnavailableLabel: imageLabel,
-                documentTitle: title,
+                documentTitle: title === document.title ? defaultName : title,
                 contentWidthMm: paperDimensions(normalized.paperSize).width - 2 * normalized.marginMm,
             };
         },

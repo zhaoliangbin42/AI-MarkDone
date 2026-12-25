@@ -782,6 +782,7 @@ export class MessageToolbarOrchestrator {
                             adapter: this.adapter,
                             shadow,
                             anchor: anchorWrap || anchorBtn,
+                            opener: anchorBtn,
                             commentInsert: this.readerPanel.getCommentExportContext(),
                         });
                     },
@@ -1313,7 +1314,8 @@ export class MessageToolbarOrchestrator {
                     const contentCleanup = this.contentCleanup;
                     const item = await resolveItem();
                     const currentTurn: ChatTurn | null = item && item.meta?.sourceQuality !== 'reconstructed' ? {
-                        user: item.userPrompt, assistant: await resolveReaderItemMarkdown(item), index: 0,
+                        user: item.userPrompt, assistant: await resolveReaderItemMarkdown(item),
+                        index: (item.meta?.position || (messageElement ? this.resolveCanonicalPosition(messageElement) : null) || 0) - 1,
                         ...(contentCleanup.preserveLinks && item.sourceContent !== undefined
                             ? { assistantSource: await resolveContent(item.sourceContent) }
                             : {}),

@@ -50,6 +50,8 @@ describe('PDF export draft', () => {
         await expect(exportTurnsPdf(turns, [1, 0, 1], metadata, { t })).resolves.toMatchObject({ ok: true });
         const [directPlan, printOptions] = vi.mocked(printPdf).mock.calls[0]!;
         expect(printOptions).toMatchObject({ onCleanup: release });
+        expect(directPlan.documentTitle).toBe('Original_title_1-2');
+        expect(preview.documentTitle).toBe(directPlan.documentTitle);
         for (const html of [preview.html, directPlan.html]) {
             expect(html.match(/Answer one/g)).toHaveLength(1);
             expect(html.match(/Answer two/g)).toHaveLength(1);

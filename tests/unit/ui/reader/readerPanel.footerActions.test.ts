@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReaderPanel } from '@/ui/content/reader/ReaderPanel';
 import { locateIcon, panelLeftIcon, sendIcon } from '@/assets/icons';
 import { SendPopover } from '@/ui/content/sending/SendPopover';
+import { createAppearanceSnapshot } from '@/style/appearance';
 
 describe('ReaderPanel actions placement', () => {
     afterEach(() => {
@@ -119,6 +120,10 @@ describe('ReaderPanel actions placement', () => {
 
             expect(directChildren[0]?.getAttribute('data-action')).toBe('reader-sticky-toggle');
             expect(directChildren[0]?.innerHTML).toContain('M9 3v18');
+            (directChildren[0] as HTMLButtonElement).click();
+            expect(shadow.querySelector('.reader-sticky-panel[data-open="1"]')).toBeTruthy();
+            const styles = Array.from(shadow.querySelectorAll('style'), style => style.textContent).join('');
+            expect(styles).toMatch(/\.reader-sticky-panel\s*\{[^}]*background: var\(--_reader-surface\)/);
             expect(panelLeftIcon).toContain('M9 3v18');
             expect(directChildren[1]?.getAttribute('data-role')).toBe('footer-left-actions');
         } finally {
@@ -160,10 +165,56 @@ describe('ReaderPanel actions placement', () => {
         }
     });
 
+    it('dismisses only the focused Send draft on Escape and returns to its Reader button', async () => {
+        const panel = new ReaderPanel();
+        const popover = new SendPopover();
+        const sendPort = { submit: vi.fn(async () => ({ ok: true as const })), writeDraft: vi.fn() };
+        const hostKey = vi.fn();
+        document.addEventListener('keydown', hostKey);
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Q1', content: 'md1' }], 0, 'light', {
+                actions: [{
+                    id: 'send', label: 'Send', icon: sendIcon, placement: 'footer_left', rerenderOnClick: false,
+                    onClick: ({ anchorEl, shadow }) => {
+                        if (anchorEl?.parentElement && shadow) popover.open({ shadow, anchor: anchorEl.parentElement, opener: anchorEl, sendPort, theme: 'light' });
+                    },
+                }],
+            });
+            const shadow = document.getElementById('aimd-reader-panel-host')!.shadowRoot!;
+            const trigger = shadow.querySelector<HTMLButtonElement>('[data-role="footer-left-actions"] button')!;
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            trigger.focus();
+            trigger.click();
+            await Promise.resolve();
+            const input = shadow.querySelector<HTMLTextAreaElement>('.send-popover__input')!;
+            input.focus();
+            input.value = '未发送的草稿';
+            const escape = (options: KeyboardEventInit = {}) =>
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true, ...options }));
+            expect(escape({ isComposing: true })).toBe(true);
+            expect(escape({ keyCode: 229 })).toBe(true);
+            input.addEventListener('keydown', event => event.preventDefault(), { once: true });
+            escape();
+            expect(panel.isVisible()).toBe(true);
+            expect(popover.isOpen()).toBe(true);
+            expect(sendPort.writeDraft).not.toHaveBeenCalled();
+            expect(escape()).toBe(false);
+            expect(panel.isVisible()).toBe(true);
+            expect(popover.isOpen()).toBe(false);
+            expect(sendPort.writeDraft).toHaveBeenCalledExactlyOnceWith('未发送的草稿');
+            expect(sendPort.submit).not.toHaveBeenCalled();
+            expect(shadow.activeElement === trigger).toBe(true);
+            expect(hostKey).not.toHaveBeenCalled();
+        } finally {
+            document.removeEventListener('keydown', hostKey);
+            panel.hide();
+        }
+    });
+
     it('keeps the real send popover mounted through the reader footer action seam', async () => {
         const panel = new ReaderPanel();
         const popover = new SendPopover();
-        const sendPort = { submit: vi.fn(async () => ({ ok: true as const })) };
+        const sendPort = { submit: vi.fn(async () => ({ ok: true as const })), writeDraft: vi.fn() };
 
         try {
             await panel.show([{ id: 'a', userPrompt: 'Q1', content: 'md1' }], 0, 'light', {
@@ -187,10 +238,37 @@ describe('ReaderPanel actions placement', () => {
             const footerLeft = shadow.querySelector<HTMLElement>('.reader-footer__left')!;
             const btn = footerLeft.querySelector('[data-role="footer-left-actions"] button') as HTMLButtonElement;
 
+            btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
             btn.click();
 
-            expect(footerLeft.querySelector('.send-popover')).toBeTruthy();
-            expect(footerLeft.querySelector<HTMLTextAreaElement>('.send-popover .send-popover__input')?.value).toBe('hello');
+            const input = footerLeft.querySelector<HTMLTextAreaElement>('.send-popover .send-popover__input')!;
+            expect(input?.value).toBe('hello');
+            const body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            body.scrollTop = 80;
+            input.focus();
+            input.value = 'Unsent content';
+            input.setSelectionRange(2, 8);
+            const appearance = createAppearanceSnapshot('dark', { accentColor: '#cc3388', baseFontScale: 1.25 });
+            panel.setAppearance(appearance);
+            popover.setAppearance(appearance);
+            expect.soft(shadow.querySelector('.reader-body') === body).toBe(true);
+            expect.soft(shadow.activeElement === input).toBe(true);
+            expect.soft(input.isConnected).toBe(true);
+            expect([input.value, input.selectionStart, input.selectionEnd, body.scrollTop]).toEqual(['Unsent content', 2, 8, 80]);
+            panel.setContentMaxWidthPx(620);
+            expect(input.isConnected).toBe(true);
+            expect(shadow.querySelector('.reader-body') === body).toBe(true);
+            expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['Unsent content', 2, 8]);
+            const fullscreen = shadow.querySelector<HTMLButtonElement>('[data-action="reader-fullscreen"]')!;
+            const originalLabel = fullscreen.getAttribute('aria-label');
+            fullscreen.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            fullscreen.click();
+            expect(shadow.querySelector('.reader-body') === body).toBe(true);
+            expect(fullscreen.getAttribute('aria-label')).not.toBe(originalLabel);
+            expect(fullscreen.title).toBe(fullscreen.getAttribute('aria-label'));
+            expect(sendPort.writeDraft).toHaveBeenCalledExactlyOnceWith('Unsent content');
+            expect(sendPort.submit).not.toHaveBeenCalled();
+            popover.close(shadow);
         } finally {
             panel.hide();
         }

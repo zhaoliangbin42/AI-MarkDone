@@ -199,7 +199,7 @@ export async function exportTurnsPng(
                 render: current,
             }),
         }, async ({ artifacts, document, manifest }) => {
-            const filenames = planMessagePngFilenames(metadata.title, document.sections.length, artifacts.length);
+            const filenames = planMessagePngFilenames(document.title, document.sections, artifacts.length);
             const total = artifacts.length;
             if (artifacts.length === 1) {
                 const artifact = artifacts[0]!;

@@ -934,9 +934,7 @@ describe('ReaderPanel comments', () => {
         items = Array.from(shadow.querySelectorAll<HTMLElement>('.reader-comment-list__item'));
         expect(items[0]?.textContent).toContain('Earlier text source');
         expect(items[1]?.textContent).toContain('Later text source');
-        expect(onChange).toHaveBeenCalledWith({
-            commentExport: expect.objectContaining({ sortMode: 'position' }),
-        });
+        expect(onChange).toHaveBeenCalledWith({ commentExport: { sortMode: 'position' } });
 
         items[0]?.querySelector<HTMLButtonElement>('[data-action="open"]')?.click();
         shadow.querySelector<HTMLElement>('.mock-modal[role="dialog"]')

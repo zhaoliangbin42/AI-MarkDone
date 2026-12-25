@@ -87,7 +87,9 @@ dist-firefox/
 
 Chrome 与 Firefox manifest 都把 `content-runtime.js`、`content-features.js`、`content-feature-chunks/*.js` 与 `export-renderer.html` 声明为受支持 host 可访问的扩展资源。classic `content.js` 通过 `runtime.getURL()` 加载固定的 `content-runtime.js`，随后由现有 loader 从扩展地址按需加载固定的 `content-features.js`。模块构建使用相对 base，使 preload 从扩展 origin 解析。公式 iframe 仍在自己的扩展文档内加载 renderer entry 与 capability chunk。`scripts/verify-extension-entry-format.ts` 校验 classic 入口、动态模块和入口导出，并拒绝随包交付的实验消息 PNG capability 或 worker。`npm run verify:bundle-size` 对两端实际产物检查原体积阈值。
 
-Google Drive Backup v1 是浏览器兼容性边界内的显式差异：Google Chrome 使用 `chrome.identity.getAuthToken()` 与 manifest `oauth2.client_id/scopes`，由浏览器托管授权缓存；Firefox 使用 `identity.launchWebAuthFlow()` 与 `identity.getRedirectURL()`，必要时把 Firefox allizom redirect 转成 MDN 允许的 loopback redirect。两端都不得把 refresh token、client secret、cookie、Google account id 或 Drive 文件内容写入协议响应、snapshot 或 `storage.sync`。
+Chrome 与 Firefox 使用相同的手动备份流程，授权范围为 `drive.file`，无需定时任务权限。
+
+Google Drive 认证路径随浏览器变化。Google Chrome 使用 `chrome.identity.getAuthToken()` 与 manifest `oauth2.client_id/scopes`，由浏览器托管授权缓存；Firefox 使用 `identity.launchWebAuthFlow()` 与 `identity.getRedirectURL()`，必要时把 Firefox allizom redirect 转成 MDN 允许的 loopback redirect。两端都不得把 refresh token、client secret、cookie、Google account id 或 Drive 文件内容写入协议响应、snapshot 或 `storage.sync`。
 
 Chrome 与 Firefox 共用 content-side `message-card-v1` 消息 PNG 渲染、语义导出和 `fflate` ZIP。authoritative TeX 公式走普通 extension page iframe 与 `MessageChannel` transferable chunks。`dom-only` 公式 PNG 共用 content-side compatibility adapter。渲染宿主的私有端口仅发送到扩展 origin，收到同协议版本的 `ready` 后提交任务。连接超时或 iframe 被替换时沿用一次重连，取消等待时释放尚未连接的 iframe。旧的带状消息 PNG renderer 和 static worker 由基准命令在临时目录构建，应用于两种浏览器的实验夹具。
 

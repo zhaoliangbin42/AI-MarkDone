@@ -102,6 +102,82 @@ describe('SaveMessagesDialog', () => {
         vi.unstubAllGlobals();
     });
 
+    it('exits an export listbox through its trigger and restores it after the selected format rerenders', async () => {
+        const dialog = new SaveMessagesDialog();
+        await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light');
+        const shadow = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+        const trigger = () => shadow.querySelector<HTMLButtonElement>('[data-role="export-format-control"] [aria-haspopup="listbox"]')!;
+        const open = () => {
+            trigger().focus();
+            pointerClick(trigger());
+            trigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));
+            return shadow.activeElement as HTMLButtonElement;
+        };
+        for (const shiftKey of [true, false]) {
+            const option = open();
+            expect(option.getAttribute('role')).toBe('option');
+            const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, composed: true, cancelable: true });
+            expect(option.dispatchEvent(tab)).toBe(true);
+            expect(trigger().getAttribute('aria-expanded')).toBe('false');
+            // jsdom lacks native tab movement. The browser continues from the trigger.
+            expect.soft(shadow.activeElement === trigger()).toBe(true);
+        }
+        open().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        expect(shadow.activeElement === trigger()).toBe(true);
+        expect(shadow.querySelector<HTMLElement>('.panel-window')?.dataset.motionState).not.toBe('closing');
+        const active = open();
+        active.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, composed: true }));
+        (shadow.activeElement as HTMLButtonElement).click();
+        expect(shadow.activeElement === trigger()).toBe(true);
+        expect(trigger().textContent).toContain('PNG');
+        expect(trigger().getAttribute('aria-expanded')).toBe('false');
+        dialog.close();
+        shadow.querySelector('.panel-window')!.dispatchEvent(new Event('animationend', { bubbles: true }));
+    });
+
+    it('fits export menus to the scrolling body on pointer and keyboard open, then recomputes after scrolling', async () => {
+        const dialog = new SaveMessagesDialog();
+        await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light');
+        const shadow = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+        const body = shadow.querySelector<HTMLElement>('.workflow-dialog__body')!;
+        const control = shadow.querySelector<HTMLElement>('[data-role="export-format-control"]')!;
+        const trigger = control.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!;
+        const menu = control.querySelector<HTMLElement>('[role="listbox"]')!;
+        const escape = () => shadow.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', bubbles: true, cancelable: true, composed: true,
+        }));
+        const leaked = vi.fn();
+        document.addEventListener('keydown', leaked);
+        try {
+            vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 72, 300, 420));
+            const rect = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(38, 360, 244, 48));
+            trigger.focus();
+            pointerClick(trigger);
+            expect(menu.dataset.placement).toBe('above');
+            expect(menu.style.getPropertyValue('--_export-menu-room')).toBe('288px');
+            const scroll = vi.spyOn(menu, 'scrollTop', 'set');
+            escape();
+            await flushUi();
+            expect(scroll).not.toHaveBeenCalled();
+            expect(trigger.getAttribute('aria-expanded')).toBe('false');
+            rect.mockReturnValue(new DOMRect(38, 116, 244, 48));
+            trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, composed: true }));
+            expect(menu.dataset.placement).toBe('below');
+            expect(menu.style.getPropertyValue('--_export-menu-room')).toBe('328px');
+            expect(shadow.activeElement?.getAttribute('data-format')).toBe('png');
+            await flushUi();
+            expect(scroll).not.toHaveBeenCalled();
+            escape();
+            expect(leaked).not.toHaveBeenCalled();
+            expect(trigger.getAttribute('aria-expanded')).toBe('false');
+            expect(shadow.activeElement === trigger).toBe(true);
+        } finally {
+            document.removeEventListener('keydown', leaked);
+            dialog.close();
+            shadow.querySelector('.panel-window')!.dispatchEvent(new Event('animationend', { bubbles: true }));
+        }
+    });
+
     it('folds advanced choices by default, retains disclosure and values during editing, and resets on reopen', async () => {
         const dialog = new SaveMessagesDialog();
         await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light');
@@ -145,6 +221,9 @@ describe('SaveMessagesDialog', () => {
         await vi.waitFor(() => expect(shadow.querySelector('[data-action="pdf-editor-print"]')).toBeTruthy());
         expect(preparePdfExportDraft).toHaveBeenCalledWith(expect.any(Array), [0], expect.any(Object), expect.objectContaining({ visuals: 'include' }));
         const source = shadow.querySelector<HTMLTextAreaElement>('.panel-window--pdf-editor textarea')!;
+        const styles = Array.from(shadow.querySelectorAll('style'), node => node.textContent).join('');
+        expect(styles).toMatch(/\.panel-window--pdf-editor\s*\{[^}]*overflow-y:\s*auto/);
+        expect(styles).toMatch(/grid-template-rows:\s*repeat\(2, minmax\(var\(--_pdf-pane-min-height\), 1fr\)\)/);
         expect(source.value).toContain('Original name');
         source.value = '# Edited name\n\n$y^3$\n\nEdited body';
         source.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
@@ -447,6 +526,32 @@ describe('SaveMessagesDialog', () => {
         expect(exportTurnsMarkdown).not.toHaveBeenCalled();
     });
 
+    it.each(['partial', 'get', 'unknown', undefined, 'complete'] as const)(
+        'uses the scope of the frozen conversation when selecting all (%s)', async historyStatus => {
+            await setLocale('en');
+            const source = { read: vi.fn(), refresh: vi.fn() };
+            const dialog = new SaveMessagesDialog();
+            vi.mocked(collectFreshReaderContent).mockResolvedValueOnce({
+                items: [{ id: 'a', userPrompt: 'One', content: 'Answer' }, { id: 'b', userPrompt: 'Two', content: 'Other' }],
+                startIndex: 0, metadataSource: 'chatgpt-content-v1', status: 'ready', coverage: 'complete', historyStatus,
+            });
+            await dialog.open({ getPlatformId: () => 'chatgpt' } as any, 'light', { conversationContentSource: source as any });
+            const shadow = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+            const counter = () => shadow.querySelector('.counter')?.textContent;
+            try {
+                expect(counter()).toBe(historyStatus === 'complete' ? '1 / 2 selected' : '2 available · 1 selected');
+                pointerClick(shadow.querySelector<HTMLElement>('[data-action="select-all-turns"]')!);
+                expect(counter()).toBe(historyStatus === 'complete' ? '2 / 2 selected' : '2 available · 2 selected');
+                await setLocale('zh_CN');
+                expect(counter()).toBe(historyStatus === 'complete' ? '已选 2 / 2' : '已获取 2 条 · 已选 2 条');
+                expect(source.read).not.toHaveBeenCalled();
+                expect(source.refresh).not.toHaveBeenCalled();
+            } finally {
+                dialog.close();
+                shadow.querySelector('.panel-window')!.dispatchEvent(new Event('animationend', { bubbles: true }));
+            }
+        });
+
     it('opens an export from the currently recognized content snapshot', async () => {
         await setLocale('en');
         const adapter = { getPlatformId: () => 'chatgpt' } as any;
@@ -584,6 +689,25 @@ describe('SaveMessagesDialog', () => {
         await expect(dlg.open(adapter, 'light', { conversationContentSource })).resolves.toBe(true);
 
         expect(document.getElementById('aimd-save-messages-dialog-host')).toBeTruthy();
+    });
+
+    it.each([[7, 6], [0, -1]])('keeps the original position for an isolated fallback reply (%i)', async (position, expectedIndex) => {
+        await setLocale('en');
+        vi.mocked(collectFreshReaderContent).mockResolvedValueOnce({
+            items: [], startIndex: 0, metadataSource: 'dom',
+        });
+        const dlg = new SaveMessagesDialog();
+        await dlg.open({ getPlatformId: () => 'chatgpt' } as any, 'light', {
+            currentReaderItem: { id: 'only', userPrompt: 'Prompt', content: 'Reply', meta: { position } },
+        });
+        const shadow = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+        if (position > 0) expect(shadow.querySelector('.message-chip')?.textContent).toBe(String(position));
+        pointerClick(shadow.querySelector<HTMLElement>('[data-action="save-turns"]')!);
+        await Promise.resolve();
+        expect(exportTurnsMarkdown).toHaveBeenLastCalledWith(
+            [expect.objectContaining({ index: expectedIndex })], [0], expect.anything(), expect.anything(),
+        );
+        dlg.close();
     });
 
     it('does not replace the shared ChatGPT pool with the clicked message when the pool is empty', async () => {
@@ -872,12 +996,16 @@ describe('SaveMessagesDialog', () => {
     it('reuses the current overlay session when reopened instead of leaving the previous shell in closing state', async () => {
         await setLocale('en');
         const adapter = { getPlatformId: () => 'chatgpt' } as any;
+        const opener = document.createElement('button');
+        document.body.append(opener);
+        opener.focus();
 
         const dlg = new SaveMessagesDialog();
         await dlg.open(adapter, 'light');
 
         const firstHost = document.getElementById('aimd-save-messages-dialog-host')!;
         const firstPanel = firstHost.shadowRoot!.querySelector<HTMLElement>('.panel-window--save')!;
+        firstPanel.querySelector<HTMLButtonElement>('[data-action="save-turns"]')!.focus();
 
         dlg.close();
         expect(firstPanel.dataset.motionState).toBe('closing');
@@ -889,6 +1017,9 @@ describe('SaveMessagesDialog', () => {
 
         expect(secondHost).toBe(firstHost);
         expect(secondPanel.dataset.motionState).not.toBe('closing');
+        dlg.close();
+        secondPanel.dispatchEvent(new Event('animationend', { bubbles: true }));
+        expect(document.activeElement === opener).toBe(true);
     });
 
     it('layers the scoped flat workflow after the shared surface materials', async () => {

@@ -13,6 +13,8 @@ function setup(load=async():Promise<AnnotationPanelState>=>({preferences:null,se
 }
 it('shows only highlights and never includes notes in counts or filters',()=>{
  const {panel}=setup();panel.open();const root=document.querySelector('#aimd-annotation-panel')!.shadowRoot!;
+ expect(root.textContent).toMatch(/header strong\s*\{[^}]*font-size:\s*var\(--aimd-text-base\)/);
+ expect(root.textContent).toMatch(/\.filters button\s*\{[^}]*font-size:\s*var\(--aimd-text-sm\)/);
  expect(root.querySelectorAll('article')).toHaveLength(1);expect(root.querySelector('img')).toBeNull();
  expect(root.querySelector('[data-filter="notes"]')).toBeNull();expect(root.querySelector('.count')!.textContent).toBe('1');
  expect(root.querySelector('.items')!.textContent).not.toContain('my note');

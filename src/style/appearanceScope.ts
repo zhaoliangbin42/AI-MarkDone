@@ -23,6 +23,20 @@ type AppearanceTarget =
 const DEFAULT_PAGE_STYLE_ID = 'aimd-page-token-vars';
 const DEFAULT_SHADOW_STYLE_ID = 'aimd-appearance-tokens';
 
+// A batch of message toolbars shares one appearance. Keep only the latest CSS,
+// without retaining a history of custom colors or any ShadowRoot.
+let lastShadowTokens: { fingerprint: string; css: string } | undefined;
+
+function shadowTokenCss(snapshot: AppearanceSnapshot): string {
+    if (lastShadowTokens?.fingerprint !== snapshot.fingerprint) {
+        lastShadowTokens = {
+            fingerprint: snapshot.fingerprint,
+            css: getTokenCss(snapshot.theme, snapshot.overrides),
+        };
+    }
+    return lastShadowTokens.css;
+}
+
 function replaceHostScope(css: string, selector: string): string {
     return css.replace(/:host/g, selector);
 }
@@ -91,9 +105,13 @@ export class AppearanceScope {
         if (this.lastFingerprint === snapshot.fingerprint && this.isApplied()) return false;
 
         if (this.target.kind === 'shadow-root') {
+            const { host } = this.target.root;
+            if (host.getAttribute('data-aimd-theme') !== snapshot.theme) {
+                host.setAttribute('data-aimd-theme', snapshot.theme);
+            }
             this.appliedStyle = ensureStyle(
                 this.target.root,
-                getTokenCss(snapshot.theme, snapshot.overrides),
+                shadowTokenCss(snapshot),
                 { id: this.target.styleId, cache: 'shared', sharedKey: DEFAULT_SHADOW_STYLE_ID },
             );
             this.lastFingerprint = snapshot.fingerprint;
@@ -130,6 +148,9 @@ export class AppearanceScope {
 
     dispose(): void {
         if (this.target.kind === 'shadow-root') {
+            if (this.target.root.host.getAttribute('data-aimd-theme') === this.lastTheme) {
+                this.target.root.host.removeAttribute('data-aimd-theme');
+            }
             removeStyle(this.target.root, this.target.styleId);
         } else {
             if (this.target.kind === 'light-dom-portal') {
@@ -152,6 +173,7 @@ export class AppearanceScope {
                 && this.appliedStyle.dataset.aimdAppearanceFingerprint === this.lastFingerprint
                 && portalThemeMatches;
         }
+        if (this.target.root.host.getAttribute('data-aimd-theme') !== this.lastTheme) return false;
         if (this.appliedStyle instanceof HTMLStyleElement) {
             return this.appliedStyle.getRootNode() === this.target.root;
         }

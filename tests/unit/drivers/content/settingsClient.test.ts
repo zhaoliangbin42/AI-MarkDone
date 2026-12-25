@@ -41,6 +41,54 @@ describe('SettingsClient', () => {
         sendExtRequest.mockClear();
     });
 
+    it('publishes the background-normalized Reader snapshot before resolving a write', async () => {
+        const saved = structuredClone(DEFAULT_SETTINGS);
+        saved.reader.bodyFontSizePx = 22;
+        saved.reader.readingStyle = 'nord';
+        sendExtRequest.mockImplementationOnce(async request => ({
+            kind: 'response', response: { v: 1, id: request.id, type: request.type, ok: true, data: { category: 'reader', settings: saved } },
+        }));
+        const { SettingsClient } = await import('@/drivers/content/settings/settingsClient');
+        const client = new SettingsClient();
+        const listener = vi.fn();
+        client.subscribe(listener);
+        const result = await client.setCategoryResult('reader', { bodyFontSizePx: 200 });
+        expect(result.ok).toBe(true);
+        expect(listener).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining({ reader: saved.reader }) }));
+        expect(sendExtRequest).toHaveBeenCalledOnce();
+        client.dispose();
+    });
+
+    it('waits for a canonical read after a concurrent storage event or a legacy Reader acknowledgement', async () => {
+        const { SettingsClient } = await import('@/drivers/content/settings/settingsClient');
+        const client = new SettingsClient();
+        const current = structuredClone(DEFAULT_SETTINGS);
+        current.reader.readingStyle = 'nord';
+        let confirm!: () => void;
+        const reply = (request: any, data: any) => ({
+            kind: 'response', response: { v: 1, id: request.id, type: request.type, ok: true, data },
+        });
+        sendExtRequest.mockImplementationOnce(async request => reply(request, { settings: DEFAULT_SETTINGS }));
+        await client.init();
+        try {
+            for (const legacy of [false, true]) {
+                sendExtRequest.mockImplementationOnce(async request => reply(request, {
+                    category: 'reader', ...(!legacy ? { settings: DEFAULT_SETTINGS } : {}),
+                })).mockImplementationOnce(request => new Promise(resolve => {
+                    confirm = () => resolve(reply(request, { settings: current }));
+                }));
+                const finished = vi.fn();
+                const pending = client.setCategoryResult('reader', { showOutlineInReader: true }).then(finished);
+                if (!legacy) storageListener?.({ app_settings: { newValue: current } }, 'sync');
+                await vi.waitFor(() => expect(sendExtRequest.mock.calls.at(-1)?.[0].type).toBe('settings:getAll'));
+                expect(finished).not.toHaveBeenCalled();
+                confirm();
+                await pending;
+                expect(client.getCached()?.reader.readingStyle).toBe('nord');
+            }
+        } finally { client.dispose(); }
+    });
+
     it('applies a confirmed Enter policy to the open composer before storage or a second read arrives', async () => {
         const initial = structuredClone(DEFAULT_SETTINGS);
         initial.chatgptBehavior.inputEnhancement.enterKeyNewline = false;

@@ -294,6 +294,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 用途：
 
 - settings 读取、分类更新、重置
+- 两种 Reader 和设置页通过 `settings:setCategory` 发送 `reader` 变更字段。后台按存储队列中最新值合并 `selectionToolbar` 和 `commentExport` 子字段，再校验、持久化并返回 `{ category, settings }`。页面只在已确认值上叠加尚未完成的本地预览，写入失败撤回对应变更。
 - 当前存储 schema / `settingsVersion` 为 `6`；`SettingsCategory` 新增 `shortcuts`。该分类为 `{ enabled, overrides, disabled }`，覆盖表以稳定命令 ID 为键，值为 `{ code, primary, shift, alt, control? }` 或 `null`；`code` 是物理 `KeyboardEvent.code`，不传 DOM 或原始事件。缺省键使用平台默认，`null` 清空绑定，`disabled` 暂停命令并保留组合。分类更新若携带 `overrides`，它是完整替换表，删除键即恢复默认；v1–v5 迁移保留既有复制/方向键偏好。旧面板完整 behavior 快照或配置导入中未变化的兼容镜像不视为新快捷键编辑，避免关闭总开关期间清空保留的组合。
 - 快捷键分类写入严格校验命令、组合与作用范围冲突；冲突检查涵盖 Mac 与其他平台映射。设置文件白名单只接受 `shortcuts.enabled`、有界的整个 `shortcuts.overrides` 表和 `shortcuts.disabled`，导入合并后再次校验有效配置；普通分类写入与导入均在持久化前检查 sync quota。页面与独立 Reader 通过规范化 settings / storage change 同步配置，动作执行不引入新的跨 runtime 快捷键协议。
 - settings UI 只把成功读取的规范化结果视为 canonical state；断连时保留 last-good、锁定编辑并显示恢复动作，不能用默认值伪装成功，也不能在写入失败时保留 optimistic state
@@ -320,6 +321,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 - `bookmarks:bulkMove`
 - `bookmarks:export`
 - `bookmarks:exportSelected`
+  - 资料库对所选书签的导出、移动、删除和重命名（`bookmarks:bulkMove`、`bookmarks:bulkRemove`、`bookmarks:save` 更新和 `bookmarks:page:save` 更新）可在 payload 内附带 `expectedSelectionHash`。该 SHA-256 摘要由共享的选择模块计算，覆盖排序后的书签身份和内容，递归删除时还包含所选文件夹及全部后代路径。后台在同一存储队列内按当前数据重算，范围或内容变化返回 `CONFLICT`。旧请求缺少此字段时沿用原行为。摘要不持久化。
 - `bookmarks:import`
 - `bookmarks:repair`
 - `bookmarks:folders:list`
@@ -360,6 +362,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 关键语义：
 
 - `cloudBackup:status`
+  - 仅查询连接和最近手动备份状态。状态查询不触发登录、上传或恢复。
   - 返回本地保存的连接/最近备份状态，并附带 provider 的只读配置诊断；其中 `connectedAccount` 表示用户曾连接的 Google Drive 账号摘要，`sessionState` 表示当前 provider 策略是否可继续执行用户触发的 Drive 操作
   - `sessionState` 可为 `unknown`、`readyInThisSession`、`needsConfirmation`、`error`。UI 不应把 `connected=true` 解读为长期 token 可用；当 `connectedAccount` 存在但 session 未 ready 时，下一次用户触发的 Drive 操作可以自然进入 Google 确认流程
   - Google Drive provider 会在不触发登录的前提下检查当前认证策略：Chromium build 要求 `identity` permission、manifest `oauth2.client_id/scopes`、Web OAuth client ID、Google API host permission、`getAuthToken` 或 `launchWebAuthFlow/getRedirectURL` 与稳定 extension ID；Firefox 要求 `launchWebAuthFlow`、`getRedirectURL` 与已配置 Web OAuth client ID；Firefox allizom redirect 会转成 MDN 允许的 loopback redirect 后再传给 Google OAuth
@@ -380,6 +383,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
   - 必须清除 background 保存的连接状态和账号摘要，并尽量取得当前 token 调用 Google OAuth revoke endpoint 取消服务器侧授权；若浏览器提供 `clearAllCachedAuthTokens` 或 `removeCachedAuthToken`，可 best-effort 清理 identity 缓存
 - `bookmarks:bulkRemove`
   - payload 现在支持：
+    - `expectedSelectionHash?` 与上述选择校验约定一致
     - `items`
       - 需要删除的 bookmark 选中项
     - `folderPaths?`
@@ -396,6 +400,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
   - 包装为 schemaVersion 3 snapshot，上传到 Google Drive 原有可见文件夹 `AI-MarkDone/Backups/bookmarks`；校验和恢复仍接受 schemaVersion 1/2 的书签专用快照
   - 使用 Drive resumable upload，上传成功后回读并校验 `snapshotId` 与 `payloadHash`
 - `cloudBackup:listSnapshots`
+  - 历史轮换文件按修改时间显示。移入回收站前重新核对目标文件及快照身份，并检查 Drive 回执。
   - 读取全部 Drive 分页；重复备份目录名或 snapshot ID 返回冲突，不能任选一个同名目录或文件用于恢复或删除
 - `cloudBackup:previewRestore`
   - 下载并校验 snapshot
@@ -469,6 +474,7 @@ partition behavior must pass actual Chrome/Firefox installation acceptance.
 ### Mark library organization (2026-09-14)
 
 - `markLibrary:get` returns `{ catalog }`; an absent namespace returns an empty schema-v1 catalog with revision 0 without writing storage.
+- Folder and conversation dialogs retain the catalog revision from opening through submission. A refresh during editing cannot silently advance the expected revision.
 - `markLibrary:mutate` accepts `{ expectedRevision, operation }` and returns the acknowledged catalog. Operations are `folder-put` (explicit `create` for new stable IDs), `folder-remove`, `move` (whole conversation documents and target folder ID), and `rename` (document and nullable custom title).
 - `aimd:mark_library:catalog:v1` contains `schemaVersion`, `revision`, `folders` and `conversations`. Folder records hold stable `id`, `parentId`, `name` and timestamps. Conversation records hold the existing ChatGPT document identity/source metadata, `folderId`, `customTitle` and `updatedAt`.
 - The background writer uses the shared queue and reads the latest revision before validation. Reject stale revisions, duplicate siblings, missing parents, cycles, depth beyond four and deletion of occupied folders. Folder updates cannot recreate a concurrently deleted ID. A malformed catalog is preserved and reported as corrupted.

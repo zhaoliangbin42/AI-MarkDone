@@ -51,6 +51,25 @@ describe('ReaderPanel navigation', () => {
         } finally { panel.hide(); }
     });
 
+    it('anchors the expanded grid to the whole footer when compact controls span rows', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show(Array.from({ length: 40 }, (_, i) => ({ id: String(i), userPrompt: 'Question', content: 'Answer' })), 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const pager = shadow.querySelector<HTMLElement>('.reader-footer__center')!;
+            const footer = shadow.querySelector<HTMLElement>('.reader-footer')!;
+            const header = shadow.querySelector<HTMLElement>('.panel-header')!;
+            vi.spyOn(pager, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 224, 300, 40));
+            vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 160, 320, 100));
+            vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 52));
+            pager.dispatchEvent(new Event('pointerenter'));
+            const pages = pager.querySelector<HTMLElement>('.reader-pages')!;
+            expect(pages.hidden).toBe(false);
+            expect(pages.style.getPropertyValue('--_reader-pages-max-height')).toBe('108px');
+            expect(pages.querySelector('.reader-pages__grid')).toBeTruthy();
+        } finally { panel.hide(); }
+    });
+
     it('closes the expanded pager on Escape without closing Reader, then releases pending hover cleanup', async () => {
         const panel = new ReaderPanel();
         try {
@@ -274,9 +293,14 @@ describe('ReaderPanel navigation', () => {
             expect(dots).toBeTruthy();
             expect(dotsRule).toContain('.reader-dots {');
             expect(dotsRule).toContain('flex-wrap: nowrap;');
+            expect(dotsRule).toContain('justify-content: safe center;');
+            expect(styleText).toMatch(/\.aimd-outline-item\s*\{[^}]*height:\s*var\(--aimd-space-5\)/);
+            expect(styleText).toContain('.reader-dots > :nth-child(5)');
+            expect(styleText).toContain('.reader-dot:not(.reader-dot--bookmarked) { background: var(--_reader-muted);');
             expect(dotsRule).toContain('overflow-y: hidden;');
             expect(dotsRule).toContain('overflow-x: auto;');
             expect(dotsRule).toContain('white-space: nowrap;');
+            expect(styleText).toMatch(/\.reader-dots \.reader-dot::before\s*\{[^}]*inset: calc\(var\(--_reader-dot-gap\) \/ -2\)/);
             expect(scrollIntoView).toHaveBeenCalled();
         } finally {
             panel.hide();
@@ -726,6 +750,27 @@ describe('ReaderPanel navigation', () => {
         } finally { panel.hide(); }
     });
 
+    it('tracks a deep heading without measuring the entire preceding outline', async () => {
+        const panel = new ReaderPanel();
+        try {
+            const content = Array.from({ length: 128 }, (_, index) => '## Part ' + index).join('\n\n');
+            await panel.show([{ id: 'long', userPrompt: 'Q', content }], 0, 'light');
+            const shadow = document.getElementById('aimd-reader-panel-host')!.shadowRoot!;
+            const body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            const headings = [...shadow.querySelectorAll<HTMLElement>('.reader-markdown h2')];
+            expect(headings.length).toBe(128);
+            let reads = 0;
+            headings.forEach((heading, index) => vi.spyOn(heading, 'getBoundingClientRect').mockImplementation(() => {
+                reads++;
+                return { top: (index - 117) * 100 } as DOMRect;
+            }));
+            body.dispatchEvent(new Event('scroll'));
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            expect(shadow.querySelectorAll('.reader-outline-rail__item')[117]?.getAttribute('data-active')).toBe('1');
+            expect(reads).toBeLessThanOrEqual(8);
+        } finally { panel.hide(); }
+    });
+
     it('rebinds headings after Reader rerenders and after a same-root heading replacement', async () => {
         const panel = new ReaderPanel();
         try {
@@ -736,7 +781,8 @@ describe('ReaderPanel navigation', () => {
             panel.setContentMaxWidthPx(900);
             let body = shadow.querySelector<HTMLElement>('.reader-body')!;
             const heading = shadow.querySelector<HTMLElement>('.reader-markdown h2')!;
-            expect(heading).not.toBe(oldHeading);
+            expect(heading).toBe(oldHeading);
+            oldMeasure.mockClear();
             const replacement = heading.cloneNode(true) as HTMLElement;
             heading.replaceWith(replacement);
             vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
@@ -756,6 +802,7 @@ describe('ReaderPanel navigation', () => {
             body = shadow.querySelector<HTMLElement>('.reader-body')!;
             expect(shadow.querySelectorAll('.reader-outline-rail__item')).toHaveLength(2);
             const reenabledHeading = shadow.querySelector<HTMLElement>('.reader-markdown h2')!;
+            expect(reenabledHeading).not.toBe(replacement);
             vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
             vi.spyOn(reenabledHeading, 'getBoundingClientRect').mockReturnValue({ top: 12 } as DOMRect);
             body.dispatchEvent(new Event('scroll'));

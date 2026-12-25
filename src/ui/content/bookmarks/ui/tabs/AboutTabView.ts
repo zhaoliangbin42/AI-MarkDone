@@ -7,11 +7,6 @@ export type AboutTabViewActions = {
     getAssetUrl: (assetPath: string) => string;
 };
 
-function tr(key: string, fallback: string): string {
-    const value = t(key);
-    return value === key ? fallback : value;
-}
-
 function decorateStoryPoints(fragment: DocumentFragment): void {
     for (const paragraph of fragment.querySelectorAll<HTMLParagraphElement>('.info-copy')) {
         const match = paragraph.textContent?.match(/^(\d+)\.\s+/);
@@ -50,18 +45,15 @@ export class AboutTabView {
 
         const heroEyebrow = document.createElement('div');
         heroEyebrow.className = 'info-eyebrow';
-        heroEyebrow.textContent = tr('aboutHeroEyebrow', 'Independent project');
+        heroEyebrow.textContent = t('aboutHeroEyebrow');
 
         const heroTitle = document.createElement('h3');
         heroTitle.className = 'info-hero__title';
-        heroTitle.textContent = tr('aboutHeroTitle', 'Built from real workflow friction');
+        heroTitle.textContent = t('aboutHeroTitle');
 
         const heroBody = document.createElement('p');
         heroBody.className = 'info-hero__body';
-        heroBody.textContent = tr(
-            'aboutHeroDesc',
-            'AI-MarkDone is a personal project for making long AI conversations easier to read, organize, and reuse.',
-        );
+        heroBody.textContent = t('aboutHeroDesc');
         hero.append(heroEyebrow, heroTitle, heroBody);
 
         const profileCard = document.createElement('section');
@@ -74,7 +66,7 @@ export class AboutTabView {
             <div class="info-profile__content">
               <div class="info-profile__identity">
                 <strong class="info-profile__name">Benko Zhao</strong>
-                <span class="info-profile__role">${tr('aboutProfileRole', 'Creator of AI-MarkDone')}</span>
+                <span class="info-profile__role">${t('aboutProfileRole')}</span>
               </div>
               <p class="info-profile__bio">${t('aboutProfileBio')}</p>
             </div>

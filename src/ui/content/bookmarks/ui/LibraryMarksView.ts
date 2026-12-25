@@ -1,3 +1,4 @@
+import { libraryScrollOwner } from './libraryScroll';
 import { highlightsClient } from '../../../../drivers/shared/clients/highlightsClient';
 import { readerAnnotationsClient } from '../../../../drivers/shared/clients/readerAnnotationsClient';
 import { unwrapRuntimeClientResult } from '../../../../drivers/shared/clients/clientResult';
@@ -19,6 +20,7 @@ import { createIcon } from '../../components/Icon';
 import { t } from '../../components/i18n';
 import { chevronLeftIcon, chevronRightIcon, searchIcon, messageSquareTextIcon, highlighterIcon, xIcon, chevronDownIcon, checkIcon, editIcon, moveIcon, bookOpenIcon, trashIcon } from '../../../../assets/workspaceIcons';
 import { libraryDate } from './libraryDate';
+import { bindLibrarySearch, renderLibraryMatch } from './librarySearch';
 import { highlightAnchor } from '../../highlights/HighlightSession';
 export type LibraryMarkType = 'annotations' | 'highlights';
 type AnnotationEntry = {
@@ -37,6 +39,14 @@ type ConversationGroup = {
 };
 const recordOf = (entry: MarkEntry) => entry.type === 'annotations' ? entry.record : entry.highlight;
 const keyOf = (entry: MarkEntry) => `${entry.type}:${readerAnnotationDocumentKey(entry.document)}:${recordOf(entry).id}`;
+function sameVersion(before: MarkEntry, after: MarkEntry): boolean {
+    const a = recordOf(before), b = recordOf(after);
+    if (a.revision !== b.revision || a.updatedAt !== b.updatedAt || a.quoteText !== b.quoteText
+        || a.target?.assistantMessageId !== b.target?.assistantMessageId || a.createdAt !== b.createdAt) return false;
+    return before.type === 'annotations'
+        ? after.type === 'annotations' && before.record.comment === after.record.comment
+        : after.type === 'highlights' && before.highlight.color === after.highlight.color;
+}
 function originalUrl(document: ReaderAnnotationDocument): string {
     const url = document.lastKnownUrl;
     if (url && isChatGPTPageUrl(url)) {
@@ -51,6 +61,8 @@ export class LibraryMarksView {
     readonly root = document.createElement('section');
     private readonly heading = document.createElement('h2');
     private readonly search = document.createElement('input');
+    private readonly resetSearch: () => void;
+    private query = '';
     private readonly notice = document.createElement('div');
     private readonly collection = document.createElement('div');
     private readonly detail = document.createElement('aside');
@@ -75,7 +87,8 @@ export class LibraryMarksView {
     private pending = false;
     private refreshPending = false;
     private selected: string | null = null;
-    private editing = false;
+    private editor: HTMLTextAreaElement | null = null;
+    private confirmingDiscard = false;
     private loaded = false;
     private unsubscribes: Array<() => void> = [];
     constructor(private readonly options: {
@@ -83,23 +96,30 @@ export class LibraryMarksView {
         annotations?: LibraryAnnotationPort;
         openTemplates: () => void;
     }) {
-        this.folders = new MarkFolderNavigation(options.modal, () => { this.page = this.groupPage = 1; this.expandedConversation = undefined; this.batchKeys.clear(); this.selectedGroups.clear(); this.closeDetail(); this.renderList(); }, () => { this.closeDetail(); this.selectedGroups.clear(); this.batchKeys.clear(); this.renderList(); });
+        this.folders = new MarkFolderNavigation(options.modal, () => this.changeFilter(), () => {
+            if (!this.editor) this.closeDetail();
+            this.clearBatchSelection();
+        });
         this.root.className = 'library-marks';
         this.root.hidden = true;
         const header = document.createElement('header');
         header.className = 'library-heading';
         header.append(this.heading);
-        this.manage = this.button(t('libraryManage'), () => { this.batchMode = true; this.groupMode = false; this.batch.replaceChildren(); this.closeDetail(); this.renderList(); }, checkIcon);
+        this.manage = this.button(t('libraryManage'), () => this.startBatch(), checkIcon);
         header.append(this.manage);
         this.batch.className = 'library-batch library-selection-bar';
         this.batch.hidden = true;
         const field = document.createElement('label');
-        field.className = 'search-field';
+        field.className = 'search-field aimd-field-shell';
         this.search.type = 'search';
+        this.search.className = 'aimd-field-control';
         this.search.placeholder = t('librarySearchMarks');
         this.search.setAttribute('aria-label', t('librarySearchMarks'));
         field.append(createIcon(searchIcon), this.search);
-        this.search.addEventListener('input', () => { this.page = this.groupPage = 1; this.expandedConversation = undefined; this.batchKeys.clear(); this.selectedGroups.clear(); this.closeDetail(); this.renderList(); });
+        this.resetSearch = bindLibrarySearch(this.search, value => {
+            this.query = value;
+            this.changeFilter();
+        }, [this.collection, this.batch, this.manage, this.folders.root]);
         this.collection.className = 'library-collection';
         this.notice.className = 'library-marks-notice';
         this.notice.setAttribute('role', 'alert');
@@ -120,10 +140,11 @@ export class LibraryMarksView {
         this.pageGroups = [];
         this.loaded = false;
         this.page = 1;
-        this.search.value = '';
+        this.resetSearch();
+        this.query = this.search.value = '';
         this.refreshPending = false;
         this.finishRefresh = null;
-        this.closeDetail();
+        this.resetDetail();
         this.expandedConversation = undefined;
         this.groupPage = 1;
         this.groupMode = false;
@@ -140,35 +161,86 @@ export class LibraryMarksView {
         this.heading.textContent = t(type === 'annotations' ? 'libraryAnnotations' : 'libraryHighlights');
         if (type === 'highlights')
             this.unsubscribes.push(highlightsClient.subscribe(() => { if (!this.pending)
-                void this.reload(); }));
+                void this.retryRefresh(); }));
         else {
             const changed = (changes: Record<string, unknown>, area: string) => {
                 if (!this.pending && area === 'local' && Object.keys(changes).some(key => key.startsWith('aimd:reader_annotations:document:')))
-                    void this.reload();
+                    void this.retryRefresh();
             };
             browser?.storage?.onChanged?.addListener(changed);
             this.unsubscribes.push(() => browser?.storage?.onChanged?.removeListener(changed));
             if (this.options.annotations)
                 this.unsubscribes.push(this.options.annotations.subscribe(() => { if (!this.pending)
-                    void this.reload(); }));
+                    void this.retryRefresh(); }));
         }
         this.unsubscribes.push(markLibraryClient.subscribe(() => { if (!this.isBusy())
-            void this.reload(); }));
+            void this.retryRefresh(); }));
         void this.reload();
     }
     destroy(): void { this.activate(null); }
     isBusy(): boolean { return this.pending || this.folders.pending; }
+    hasOpenEditor(): boolean { return !!this.editor; }
+
+    private changeFilter(): void {
+        this.page = this.groupPage = 1;
+        this.expandedConversation = undefined;
+        libraryScrollOwner(this.collection).scrollTop = 0;
+        // Filtering does not replace the editor or change its target.
+        if (!this.editor) this.closeDetail();
+        this.clearBatchSelection();
+    }
+
+    private startBatch(group?: string): void {
+        this.afterEdit(() => {
+            this.batchMode = true;
+            this.groupMode = false;
+            if (group) {
+                this.expandedConversation = group;
+                this.page = 1;
+            }
+            this.resetDetail();
+            this.renderList();
+        });
+    }
+
+    afterEdit(leave: () => void): void {
+        const field = this.editor;
+        if (this.confirmingDiscard || (field && this.pending)) return;
+        if (!field || field.readOnly || field.value === field.defaultValue) {
+            leave();
+            return;
+        }
+        this.confirmingDiscard = true;
+        const reviewed = field.value;
+        field.focus({ preventScroll: true });
+        void this.options.modal.confirm({
+            kind: 'warning', danger: true, title: t('readerCommentEditTitle'),
+            message: t('readerCommentDiscardConfirm'),
+            cancelText: t('readerCommentKeepWriting'), confirmText: t('readerCommentDiscardDraft'),
+        }).then(discard => {
+            this.confirmingDiscard = false;
+            if (discard && this.editor === field && field.isConnected && field.value === reviewed && !this.pending) leave();
+        });
+    }
+
     closeDetail(): boolean {
-        if (this.pending)
-            return true;
-        const wasOpen = !this.detail.hidden;
-        this.refreshPending = false;
-        this.finishRefresh = null;
+        if (this.pending) return true;
+        if (this.detail.hidden) return false;
+        this.afterEdit(() => this.resetDetail());
+        return true;
+    }
+
+    private resetDetail(): void {
+        this.releaseEditor();
         this.selected = null;
-        this.editing = false;
         this.detail.hidden = true;
         this.detail.replaceChildren();
-        return wasOpen;
+    }
+    private releaseEditor(): void {
+        if (!this.editor) return;
+        this.editor = null;
+        this.collection.before(this.notice);
+        if (!this.refreshPending) this.notice.hidden = true;
     }
     focusSearch(): void { this.search.focus(); }
     private async reload(): Promise<boolean> {
@@ -206,19 +278,21 @@ export class LibraryMarksView {
             const catalog = await catalogRead;
             if (generation !== this.generation)
                 return false;
+            const priorSelection = this.batchKeys.size ? this.selectedEntries() : undefined;
             this.entries = entries.sort((a, b) => recordOf(b).updatedAt - recordOf(a).updatedAt || keyOf(a).localeCompare(keyOf(b)));
+            const previousScope = this.folders.scope;
             this.folders.setAvailable(catalog !== null);
             if (catalog) this.folders.update(catalog);
             else { this.folders.scope = undefined; this.folders.update(this.folders.catalog); }
-            const available = new Set(this.entries.map(keyOf));
-            for (const key of this.batchKeys)
-                if (!available.has(key))
-                    this.batchKeys.delete(key);
+            if (previousScope !== this.folders.scope) {
+                this.selectedGroups.clear();
+                this.batchKeys.clear();
+            }
             this.loaded = true;
             this.notice.hidden = true;
-            this.renderList();
+            this.renderList(priorSelection);
             if (!catalog) this.showError(t('libraryFoldersUnavailable'));
-            if (this.selected && !this.editing) {
+            if (this.selected && !this.editor) {
                 const entry = this.entries.find(entry => keyOf(entry) === this.selected);
                 if (entry)
                     this.renderDetail(entry);
@@ -276,9 +350,19 @@ export class LibraryMarksView {
         this.titles.set(key, title);
         return title;
     }
-    private renderList(): void {
+    private selectedEntries(): Map<string, MarkEntry> {
+        const selected = new Map<string, MarkEntry>();
+        for (const group of this.filteredGroups) {
+            for (const entry of group.entries) {
+                const key = keyOf(entry);
+                if (this.batchKeys.has(key)) selected.set(key, entry);
+            }
+        }
+        return selected;
+    }
+    private renderList(priorSelection?: Map<string, MarkEntry>): void {
         this.titles.clear();
-        const query = this.search.value.trim().toLocaleLowerCase();
+        const query = this.query.trim().toLocaleLowerCase();
         const groups = new Map<string, ConversationGroup>();
         for (const entry of this.entries) {
             if (this.folders.scope !== undefined && this.folders.folderFor(entry.document) !== this.folders.scope)
@@ -290,7 +374,7 @@ export class LibraryMarksView {
                 groups.set(key, group);
             }
             const record = recordOf(entry);
-            if (`${this.titleFor(entry.document)} ${record.quoteText} ${entry.type === 'annotations' ? entry.record.comment : ''}`.toLocaleLowerCase().includes(query))
+            if (!query || `${this.titleFor(entry.document)} ${record.quoteText} ${entry.type === 'annotations' ? entry.record.comment : ''}`.toLocaleLowerCase().includes(query))
                 group.entries.push(entry);
         }
         // Retained organization remains movable even after the last source record is removed.
@@ -299,19 +383,34 @@ export class LibraryMarksView {
             if (!groups.has(key) && (this.folders.scope === undefined || this.folders.folderFor(item.document) === this.folders.scope))
                 groups.set(key, { key, document: item.document, entries: [], updatedAt: item.updatedAt });
         }
-        this.groupDocuments = new Map([...groups.values()].map(g => [g.key, g.document]));
         const ordered = [...groups.values()].filter(g => !query || g.entries.length || this.titleFor(g.document).toLocaleLowerCase().includes(query)).sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key));
+        this.groupDocuments = new Map(ordered.map(g => [g.key, g.document]));
         this.filteredGroups = ordered;
-        for (const key of this.selectedGroups)
-            if (!groups.has(key))
+        if (priorSelection) {
+            // Reconcile all filtered pages, not just the currently expanded group.
+            const current = this.selectedEntries();
+            for (const key of this.batchKeys) {
+                const old = priorSelection.get(key), next = current.get(key);
+                if (!old || !next || !sameVersion(old, next)) this.batchKeys.delete(key);
+            }
+        }
+        for (const key of this.selectedGroups) {
+            if (!this.groupDocuments.has(key) || groups.get(key)?.entries.some(e => !this.batchKeys.has(keyOf(e)))) {
                 this.selectedGroups.delete(key);
+            }
+        }
         const groupPages = Math.max(1, Math.ceil(ordered.length / 20));
         this.groupPage = Math.min(this.groupPage, groupPages);
         this.pageGroups = ordered.slice((this.groupPage - 1) * 20, this.groupPage * 20);
-        if (this.expandedConversation === undefined || (this.expandedConversation !== null && !groups.has(this.expandedConversation))) {
+        if (this.expandedConversation === undefined || (this.expandedConversation !== null && !this.pageGroups.some(group => group.key === this.expandedConversation))) {
             this.expandedConversation = this.pageGroups[0]?.key ?? null;
             this.page = 1;
         }
+        const root = this.collection.getRootNode();
+        const focused = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const selectedGroup = focused instanceof HTMLInputElement && this.collection.contains(focused)
+            ? focused.dataset.conversationKey : undefined;
+        let restoreCheck: HTMLInputElement | undefined;
         this.collection.replaceChildren();
         let pageEntries: MarkEntry[] = [];
         for (const group of this.pageGroups) {
@@ -320,13 +419,13 @@ export class LibraryMarksView {
             const header = document.createElement('div');
             header.className = 'library-conversation-header';
             const toggle = this.button(this.titleFor(group.document), () => { if (this.isBusy())
-                return; this.expandedConversation = this.expandedConversation === group.key ? null : group.key; this.page = 1; this.closeDetail(); this.renderList(); [...this.collection.querySelectorAll<HTMLButtonElement>('[data-conversation-id]')].find(b => b.dataset.conversationId === group.document.conversationId)?.focus(); });
+                return; this.expandedConversation = this.expandedConversation === group.key ? null : group.key; this.page = 1; if (!this.editor) this.closeDetail(); this.renderList(); [...this.collection.querySelectorAll<HTMLButtonElement>('[data-conversation-id]')].find(b => b.dataset.conversationId === group.document.conversationId)?.focus(); });
             toggle.className = 'library-conversation-toggle';
             toggle.dataset.conversationId = group.document.conversationId;
             toggle.setAttribute('aria-expanded', String(this.expandedConversation === group.key));
             const label = document.createElement('span');
-            label.textContent = this.titleFor(group.document);
-            label.title = label.textContent;
+            label.title = this.titleFor(group.document);
+            renderLibraryMatch(label, label.title, query);
             const count = document.createElement('span');
             count.className = 'library-conversation-count';
             count.textContent = String(group.entries.length);
@@ -334,24 +433,30 @@ export class LibraryMarksView {
             if (this.batchMode && this.groupMode) {
                 const check = document.createElement('input');
                 check.type = 'checkbox';
+                check.dataset.conversationKey = group.key;
+                if (selectedGroup === group.key) restoreCheck = check;
                 check.setAttribute('aria-label', t('librarySelectConversation', this.titleFor(group.document)));
+                check.disabled = this.pending;
                 check.checked = this.selectedGroups.has(group.key);
                 check.indeterminate = !check.checked && group.entries.some(entry => this.batchKeys.has(keyOf(entry)));
-                check.addEventListener('change', () => { if (check.checked) {
-                    this.selectedGroups.add(group.key);
-                    group.entries.forEach(e => this.batchKeys.add(keyOf(e)));
-                }
-                else {
-                    this.selectedGroups.delete(group.key);
-                    group.entries.forEach(e => this.batchKeys.delete(keyOf(e)));
-                } this.renderList(); });
+                check.addEventListener('change', () => {
+                    if (this.pending) return;
+                    if (check.checked) {
+                        this.selectedGroups.add(group.key);
+                        group.entries.forEach(e => this.batchKeys.add(keyOf(e)));
+                    } else {
+                        this.selectedGroups.delete(group.key);
+                        group.entries.forEach(e => this.batchKeys.delete(keyOf(e)));
+                    }
+                    this.renderList();
+                });
                 header.append(check);
             }
             header.append(toggle);
             if (!this.batchMode) {
                 const actions = document.createElement('div');
                 actions.className = 'library-conversation-actions';
-                const entriesButton = this.iconButton(t('librarySelectEntries'), () => { this.batchMode = true; this.groupMode = false; this.batch.replaceChildren(); this.expandedConversation = group.key; this.page = 1; this.closeDetail(); this.renderList(); }, checkIcon);
+                const entriesButton = this.iconButton(t('librarySelectEntries'), () => this.startBatch(group.key), checkIcon);
                 const rename = this.iconButton(t('libraryRenameConversation'), () => void this.renameConversation(group.document), editIcon);
                 const move = this.iconButton(t('libraryMoveConversations'), () => void this.folders.moveConversations([readMarkDocumentTitle(group.document)]), moveIcon);
                 rename.disabled = move.disabled = !this.folders.available;
@@ -369,12 +474,13 @@ export class LibraryMarksView {
             }
             section.append(header);
             if (this.expandedConversation === group.key) {
-                const rendered = this.renderRecords(group.entries);
+                const rendered = this.renderRecords(group.entries, query);
                 section.append(rendered.list);
                 pageEntries = rendered.pageEntries;
             }
             this.collection.append(section);
         }
+        restoreCheck?.focus({ preventScroll: true });
         this.renderBatch(pageEntries);
         if (!ordered.length) {
             const empty = document.createElement('p');
@@ -385,25 +491,39 @@ export class LibraryMarksView {
         if (groupPages > 1) {
             const pager = document.createElement('div');
             pager.className = 'library-pagination';
-            const prev = this.button(t('libraryPreviousConversations'), () => { this.groupPage--; this.expandedConversation = undefined; this.renderList(); }, chevronLeftIcon);
+            const prev = this.button(t('libraryPreviousConversations'), () => this.pageBy(-1, true), chevronLeftIcon);
             prev.disabled = this.groupPage === 1;
-            const next = this.button(t('libraryNextConversations'), () => { this.groupPage++; this.expandedConversation = undefined; this.renderList(); }, chevronRightIcon);
+            const next = this.button(t('libraryNextConversations'), () => this.pageBy(1, true), chevronRightIcon);
             next.disabled = this.groupPage === groupPages;
             pager.append(prev, document.createTextNode(`${this.groupPage} / ${groupPages}`), next);
             this.collection.append(pager);
         }
     }
+    private pageBy(delta: -1 | 1, conversations = false): void {
+        if (conversations) {
+            this.groupPage += delta;
+            this.expandedConversation = undefined;
+        } else this.page += delta;
+        const scroll = libraryScrollOwner(this.collection);
+        scroll.scrollTop = 0;
+        this.renderList();
+        const target = this.collection.querySelector<HTMLElement>(conversations ? '.library-conversation-toggle' : '.library-mark-record');
+        const anchor = target?.closest('.library-conversation-group');
+        if (anchor) scroll.scrollTop = Math.max(0, anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top);
+        target?.focus({ preventScroll: true });
+    }
     private async renameConversation(source: ReaderAnnotationDocument): Promise<void> {
         const document = readMarkDocumentTitle(source);
+        const revision = this.folders.catalog.revision;
         await this.options.modal.prompt({ canDismiss: () => !this.folders.pending, kind: 'info', title: t('libraryRenameConversation'), message: t('libraryRenameConversationHint'), defaultValue: this.titleFor(document), confirmText: t('btnSave'), cancelText: t('btnCancel'), validate: value => ({ ok: value.length <= 512, message: t('libraryNameTooLong') }), onSubmit: async (title) => { try {
-                await this.folders.commit({ type: 'rename', document, title: title.trim() || null });
+                await this.folders.commit({ type: 'rename', document, title: title.trim() || null }, revision);
                 return null;
             }
             catch {
-                return t('libraryFolderSaveFailed');
+                return this.folders.failureMessage(revision);
             } } });
     }
-    private renderRecords(filtered: MarkEntry[]): {
+    private renderRecords(filtered: MarkEntry[], query: string): {
         list: HTMLElement;
         pageEntries: MarkEntry[];
     } {
@@ -425,9 +545,9 @@ export class LibraryMarksView {
             const content = document.createElement('span');
             content.className = 'library-record-content';
             const title = document.createElement('strong');
-            title.textContent = entry.type === 'annotations' ? entry.record.comment : record.quoteText;
+            renderLibraryMatch(title, entry.type === 'annotations' ? entry.record.comment : record.quoteText, query);
             const source = document.createElement('span');
-            source.textContent = entry.type === 'annotations' ? record.quoteText : '';
+            renderLibraryMatch(source, entry.type === 'annotations' ? record.quoteText : '', query);
             source.hidden = !source.textContent;
             content.append(title, source);
             const savedAt = libraryDate(record.updatedAt);
@@ -451,15 +571,17 @@ export class LibraryMarksView {
                 this.renderList();
                 [...this.collection.querySelectorAll<HTMLButtonElement>('[data-record-key]')].find(button => button.dataset.recordKey === key)?.focus({ preventScroll: true });
             }
-            else if (!this.batchMode)
-                this.renderDetail(entry); });
+            else if (!this.batchMode) {
+                if (this.editor && this.selected === keyOf(entry)) this.editor.focus();
+                else this.afterEdit(() => this.showLatest(entry));
+            } });
             list.append(row);
         }
         const pager = document.createElement('div');
         pager.className = 'library-pagination';
-        const prev = this.button(t('libraryPreviousPage'), () => { this.page--; this.renderList(); }, chevronLeftIcon);
+        const prev = this.button(t('libraryPreviousPage'), () => this.pageBy(-1), chevronLeftIcon);
         prev.disabled = this.page === 1;
-        const next = this.button(t('libraryNextPage'), () => { this.page++; this.renderList(); }, chevronRightIcon);
+        const next = this.button(t('libraryNextPage'), () => this.pageBy(1), chevronRightIcon);
         next.disabled = this.page === pages;
         const controls = document.createElement('span');
         controls.append(prev, next);
@@ -474,9 +596,14 @@ export class LibraryMarksView {
         }
         return { list, pageEntries };
     }
+    private showLatest(entry: MarkEntry): void {
+        const latest = this.entries.find(item => keyOf(item) === keyOf(entry));
+        if (latest) this.renderDetail(latest);
+        else this.resetDetail();
+    }
     private renderDetail(entry: MarkEntry): void {
+        this.releaseEditor();
         this.selected = keyOf(entry);
-        this.editing = false;
         this.detail.hidden = false;
         this.detail.replaceChildren();
         const header = document.createElement('header');
@@ -525,17 +652,24 @@ export class LibraryMarksView {
         this.detail.append(actions);
     }
     private editAnnotation(entry: AnnotationEntry): void {
-        this.editing = true;
         const text = document.createElement('textarea');
+        this.editor = text;
         text.className = 'library-annotation-editor';
-        text.value = entry.record.comment;
+        text.defaultValue = entry.record.comment;
         text.setAttribute('aria-label', t('readerCommentUserComment'));
         this.detail.querySelector('.library-annotation-text')?.replaceWith(text);
         const actions = this.detail.querySelector('.library-detail-actions')!;
         actions.replaceChildren();
-        actions.append(this.button(t('btnCancel'), () => this.renderDetail(entry)), this.button(t('btnSave'), () => {
-            if (!text.value.trim())
+        actions.before(this.notice);
+        actions.append(this.button(t('btnCancel'), () => this.afterEdit(() => this.showLatest(entry))), this.button(t('btnSave'), () => {
+            if (!text.value.trim() || text.readOnly || this.confirmingDiscard) return;
+            const current = this.entries.find(item => keyOf(item) === keyOf(entry));
+            if (!current || !sameVersion(entry, current)) {
+                this.notice.textContent = t('libraryAnnotationChanged');
+                this.notice.hidden = false;
+                text.focus();
                 return;
+            }
             void this.run(async () => {
                 const record = { ...entry.record, comment: text.value, updatedAt: Date.now() };
                 if (record.revision === undefined && this.options.annotations)
@@ -545,16 +679,25 @@ export class LibraryMarksView {
                     if (!isReaderAnnotationRecord(saved.annotation) || saved.annotation.id !== record.id || saved.annotation.revision <= record.revision!)
                         throw new Error('Invalid annotation acknowledgement');
                 }
-            }, true, () => { this.editing = false; const latest = this.entries.find(item => keyOf(item) === keyOf(entry)); if (latest)
-                this.renderDetail(latest); });
+                // The write is confirmed. If the list read fails, Retry may only re-read.
+                text.readOnly = true;
+                actions.replaceChildren();
+            }, true, () => { if (this.editor === text) this.showLatest(entry); });
         }));
         text.focus();
     }
     private async remove(entry: MarkEntry): Promise<void> {
         if (this.pending)
             return;
-        if (!this.refreshPending && !await this.options.modal.confirm({ kind: 'warning', title: t('libraryDeleteMarkTitle'), message: t('libraryDeleteMark'), confirmText: t('btnDelete'), cancelText: t('btnCancel'), danger: true }))
+        if (this.refreshPending) return this.retryRefresh();
+        if (!await this.options.modal.confirm({ kind: 'warning', title: t('libraryDeleteMarkTitle'), message: t('libraryDeleteMark'), confirmText: t('btnDelete'), cancelText: t('btnCancel'), danger: true }))
             return;
+        const latest = this.entries.find(item => keyOf(item) === keyOf(entry));
+        if (!this.root.isConnected || !latest || this.selected !== keyOf(entry) || !sameVersion(entry, latest)) {
+            this.notice.textContent = t('librarySelectionChanged');
+            this.notice.hidden = false;
+            return;
+        }
         await this.run(() => this.deleteEntry(entry), true, () => { this.detail.hidden = true; this.selected = null; });
     }
     private async deleteEntry(entry: MarkEntry): Promise<void> {
@@ -715,9 +858,23 @@ export class LibraryMarksView {
             await this.retryRefresh();
             return;
         }
-        const selected = this.entries.filter(entry => this.batchKeys.has(keyOf(entry)));
+        const reviewed = this.selectedEntries();
+        const selected = [...reviewed.values()];
+        if (!selected.length) return;
         if (!color && !await this.options.modal.confirm({ kind: 'warning', title: t('libraryDeleteMarkTitle'), message: t('libraryBatchDeleteScope', [String(selected.length), String(new Set(selected.map(entry => readerAnnotationDocumentKey(entry.document))).size)]), confirmText: t('btnDelete'), cancelText: t('btnCancel'), danger: true }))
             return;
+        if (!color) {
+            const current = this.selectedEntries();
+            if (!this.root.isConnected || !this.batchMode) return;
+            if (current.size !== reviewed.size || selected.some(entry => {
+                const latest = current.get(keyOf(entry));
+                return !latest || !sameVersion(entry, latest);
+            })) {
+                this.notice.textContent = t('librarySelectionChanged');
+                this.notice.hidden = false;
+                return;
+            }
+        }
         let succeeded = 0;
         let failed = 0;
         await this.run(async () => {
@@ -758,7 +915,7 @@ export class LibraryMarksView {
         const type = this.type;
         this.pending = true;
         this.search.disabled = true;
-        this.root.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button,textarea').forEach(el => { el.disabled = true; });
+        this.root.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement | HTMLInputElement>('button,textarea,input[type="checkbox"]').forEach(el => { el.disabled = true; });
         this.folders.setBusy(true);
         try {
             await action();
@@ -781,7 +938,7 @@ export class LibraryMarksView {
             this.pending = false;
             this.folders.setBusy(false);
             this.search.disabled = false;
-            this.root.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button,textarea').forEach(el => { el.disabled = false; });
+            this.root.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement | HTMLInputElement>('button,textarea,input[type="checkbox"]').forEach(el => { el.disabled = false; });
             this.renderList();
         }
     }

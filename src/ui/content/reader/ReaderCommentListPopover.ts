@@ -184,7 +184,8 @@ ${getFlatWorkflowCss()}
 .reader-comment-list__text {
   min-width: 0;
   color: var(--aimd-text-primary);
-  font-size: var(--aimd-text-sm);
+  font-size: var(--aimd-text-item);
+  font-weight: var(--aimd-font-regular);
   line-height: var(--aimd-leading-normal);
   overflow-wrap: anywhere;
   overflow: hidden;

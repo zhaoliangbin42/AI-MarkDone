@@ -103,6 +103,8 @@ describe('Directory timeline groups', () => {
         const list = root.querySelector<HTMLElement>('.rail__list')!;
         const oldest = () => list.querySelector<HTMLButtonElement>('[data-position="1"]')!;
         expect(list.querySelectorAll('.rail__item')).toHaveLength(35);
+        const styles = Array.from(root.querySelectorAll('style'), style => style.textContent).join('');
+        expect(styles).toMatch(/\.rail__item\s*\{[^}]*flex: none;[^}]*height: var\(--aimd-space-5\)/);
         expect(list.querySelector('.rail__group')).toBeNull();
         list.dispatchEvent(new Event('pointerenter'));
         expect(list.dataset.expanded).toBe('1');

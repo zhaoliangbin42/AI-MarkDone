@@ -110,6 +110,41 @@ function driveJson(value: unknown, init: ResponseInit = {}): Response {
     });
 }
 
+// Simulate a pre-existing, previously rotated Library file without creating it through the extension.
+async function existingLibraryFile() {
+    installChromeIdentity(vi.fn((_details, callback) => callback('cached-token')));
+    const { createLibraryCloudBackupSnapshot } = await import('../../../../src/core/cloudBackup/snapshot');
+    const snapshot = await createLibraryCloudBackupSnapshot({
+        version: '4.0', exportDate: new Date(5000).toISOString(), bookmarks: [], bookmarkFolders: ['Saved'],
+        highlights: [], annotations: [], markCatalog: { schemaVersion: 1, revision: 1, folders: [], conversations: [] },
+    }, new Date(5000));
+    const name = `aimd-library-1970-01-01T00-00-05-000Z-${snapshot.snapshotId}.json`;
+    const file = {
+        name, id: 'old-file', size: '1024', createdTime: new Date(0).toISOString(), modifiedTime: snapshot.createdAt,
+        parents: ['folder'], trashed: false, appProperties: { aimdKind: 'automatic-v1', snapshotId: snapshot.snapshotId, fileName: name },
+    };
+    const changes = { missing: false, acknowledge: true };
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+        const { pathname, searchParams } = new URL(url);
+        const method = init.method ?? 'GET';
+        requests.push(method);
+        if (pathname.endsWith('/files') && method === 'GET') {
+            const list = searchParams.get('q')?.includes('name contains');
+            return driveJson({ files: !list ? [{ id: 'folder' }] : changes.missing ? [] : [file] });
+        }
+        if (pathname.endsWith('/old-file') && method === 'GET') {
+            return driveJson(searchParams.get('alt') === 'media' ? snapshot : file);
+        }
+        if (pathname.endsWith('/old-file') && method === 'PATCH') {
+            expect(JSON.parse(String(init.body))).toEqual({ trashed: true });
+            return driveJson({ id: file.id, trashed: changes.acknowledge });
+        }
+        throw new Error(`unexpected request ${method} ${pathname}`);
+    }));
+    return { provider: createGoogleDriveProvider(), snapshot, file, changes, requests };
+}
+
 describe('Google Drive cloud backup provider', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -122,6 +157,15 @@ describe('Google Drive cloud backup provider', () => {
         expect(idFromGoogleDriveSnapshotFileName(
             'aimd-bookmarks-2026-05-10T12-34-56-789Z-123e4567-e89b-12d3-a456-426614174000.json',
         )).toBe('123e4567-e89b-12d3-a456-426614174000');
+    });
+
+    it('lists and reads a previously rotated Library snapshot without writing to Drive', async () => {
+        const { provider, snapshot, file, requests } = await existingLibraryFile();
+        expect(await provider.listSnapshots()).toEqual([{
+            snapshotId: snapshot.snapshotId, name: file.name, createdAt: file.modifiedTime, size: 1024,
+        }]);
+        expect(await provider.downloadSnapshot(snapshot.snapshotId)).toEqual(snapshot);
+        expect(requests.every(method => method === 'GET')).toBe(true);
     });
 
     it('falls back to the Drive file name when the snapshot id cannot be parsed', () => {
@@ -989,6 +1033,29 @@ describe('Google Drive cloud backup provider', () => {
         } satisfies Partial<CloudBackupProviderError>);
     });
 
+    it.each(['missing', 'moved', 'renamed', 'replaced', 'rotated'])(
+        'refuses to trash a stale Drive selection (%s)', async reason => {
+            const { provider, snapshot, file, changes, requests } = await existingLibraryFile();
+            await provider.listSnapshots();
+            if (reason === 'missing') changes.missing = true;
+            if (reason === 'moved') file.parents = ['elsewhere'];
+            if (reason === 'renamed') file.name = 'renamed.json';
+            if (reason === 'rotated') file.appProperties.snapshotId = crypto.randomUUID();
+            if (reason === 'replaced') file.id = 'other';
+            await expect(provider.deleteSnapshot(snapshot.snapshotId)).rejects.toMatchObject({
+                code: reason === 'missing' || reason === 'renamed' ? 'NOT_FOUND' : 'CONFLICT',
+            });
+            expect(requests).not.toContain('PATCH');
+        },
+    );
+
+    it('requires confirmation that Drive trashed the selected file', async () => {
+        const { provider, snapshot, changes, requests } = await existingLibraryFile();
+        changes.acknowledge = false;
+        await expect(provider.deleteSnapshot(snapshot.snapshotId)).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(requests.filter(method => method === 'PATCH')).toHaveLength(1);
+    });
+
     it('moves user-managed backup snapshots to Drive trash instead of permanently deleting them', async () => {
         const getAuthToken = vi.fn((_details, callback) => callback('cached-token'));
         installChromeIdentity(getAuthToken);
@@ -1004,16 +1071,22 @@ describe('Google Drive cloud backup provider', () => {
                     }],
                 });
             }
+            if (method === 'GET' && String(url).includes('/drive/v3/files/drive-file-1')) return driveJson({
+                id: 'drive-file-1', trashed: false, mimeType: 'application/json', parents: ['drive-file-1'],
+                name: 'aimd-bookmarks-2026-06-01T00-00-00-000Z-123e4567-e89b-12d3-a456-426614174000.json',
+            }, { headers: { ETag: '"original"' } });
             if (method === 'PATCH' && String(url).includes('/drive/v3/files/drive-file-1')) return driveJson({ id: 'drive-file-1', trashed: true });
             throw new Error(`unexpected fetch ${method} ${url}`);
         });
         vi.stubGlobal('fetch', fetch);
         const provider = createGoogleDriveProvider();
 
-        await provider.deleteSnapshot('123e4567-e89b-12d3-a456-426614174000');
+        await expect(provider.deleteSnapshot('123e4567-e89b-12d3-a456-426614174000')).resolves.toBeUndefined();
 
         const trashCall = fetch.mock.calls.find(([url, init]) => String(url).includes('/drive/v3/files/drive-file-1') && (init as RequestInit | undefined)?.method === 'PATCH');
         expect(trashCall).toBeTruthy();
+        expect(String(trashCall?.[0])).toContain('fields=id,trashed');
+        expect((trashCall?.[1] as RequestInit).headers).toMatchObject({ 'If-Match': '"original"' });
         expect((trashCall?.[1] as RequestInit).body).toBe(JSON.stringify({ trashed: true }));
         expect(fetch.mock.calls.some(([url, init]) => String(url).includes('/drive/v3/files/drive-file-1') && (init as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
     });

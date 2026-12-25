@@ -52,7 +52,6 @@ export function getPublicTokenCss(): string {
   --aimd-workspace-sidebar: var(--aimd-sys-workspace-sidebar);
   --aimd-workspace-card: var(--aimd-sys-workspace-card);
   --aimd-workspace-border: var(--aimd-sys-workspace-border);
-  --aimd-workspace-edge: var(--aimd-sys-workspace-edge);
   --aimd-workspace-edge-shadow: var(--aimd-sys-workspace-edge-shadow);
   --aimd-workspace-scrim: var(--aimd-sys-workspace-scrim);
   --aimd-workspace-raised: var(--aimd-sys-workspace-raised);
@@ -66,7 +65,8 @@ export function getPublicTokenCss(): string {
   --aimd-color-white: var(--aimd-sys-color-white);
   --aimd-text-primary: var(--aimd-sys-color-text-primary);
   --aimd-text-secondary: var(--aimd-sys-color-text-secondary);
-  --aimd-text-tertiary: color-mix(in srgb, var(--aimd-text-secondary) 72%, transparent);
+  --aimd-text-tertiary: color-mix(in srgb, var(--aimd-text-secondary) 86%, transparent);
+  --aimd-text-accent: var(--aimd-sys-color-accent-ink);
   --aimd-border-default: var(--aimd-sys-color-border-default);
   --aimd-border-subtle: var(--aimd-sys-color-border-subtle);
   --aimd-border-strong: var(--aimd-sys-color-border-strong);
@@ -82,13 +82,10 @@ export function getPublicTokenCss(): string {
   --aimd-state-success-text: color-mix(in srgb, var(--aimd-state-success-border) 72%, var(--aimd-text-primary));
   --aimd-state-error-border: var(--aimd-sys-color-state-error-border);
   --aimd-focus-ring: var(--aimd-sys-color-focus-ring);
-  --aimd-overlay-bg: var(--aimd-sys-color-overlay);
-  --aimd-overlay-backdrop: none;
   --aimd-shadow-xs: var(--aimd-sys-shadow-xs);
   --aimd-shadow-sm: var(--aimd-sys-shadow-sm);
   --aimd-shadow-lg: var(--aimd-sys-shadow-lg);
   --aimd-shadow-focus: var(--aimd-sys-shadow-focus);
-  --aimd-shadow-picker-selection: var(--aimd-sys-shadow-picker-selection);
   --aimd-shadow-panel: var(--aimd-sys-shadow-panel);
   --aimd-shadow-interactive-halo: var(--aimd-sys-shadow-interactive-halo);
   --aimd-shadow-bookmark-marker: var(--aimd-sys-shadow-bookmark-marker);
@@ -100,12 +97,14 @@ export function getPublicTokenCss(): string {
   --aimd-font-family-mono: var(--aimd-sys-type-family-mono);
   --aimd-text-xs: var(--aimd-sys-type-label-small-size);
   --aimd-text-sm: var(--aimd-sys-type-label-medium-size);
+  --aimd-text-item: var(--aimd-sys-type-body-small-size);
   --aimd-text-base: var(--aimd-sys-type-body-medium-size);
   --aimd-text-lg: var(--aimd-sys-type-title-medium-size);
   --aimd-text-xl: var(--aimd-sys-type-title-large-size);
   --aimd-leading-label: var(--aimd-sys-type-label-line-height);
   --aimd-leading-normal: var(--aimd-sys-type-body-line-height);
   --aimd-leading-reading: var(--aimd-sys-type-reading-line-height);
+  --aimd-font-regular: var(--aimd-sys-type-weight-regular);
   --aimd-font-medium: var(--aimd-sys-type-weight-medium);
   --aimd-font-semibold: var(--aimd-sys-type-weight-semibold);
   --aimd-radius-xs: var(--aimd-sys-shape-corner-xs);
@@ -170,7 +169,7 @@ export function getPublicTokenCss(): string {
   --aimd-text-link: var(--aimd-sys-color-link);
   --aimd-text-link-hover: var(--aimd-sys-color-link-hover);
   --aimd-button-label-size: var(--aimd-text-sm);
-  --aimd-button-label-size-compact: var(--aimd-text-xs);
+  --aimd-button-label-size-compact: calc((var(--aimd-text-xs) + var(--aimd-text-sm)) / 2);
   --aimd-button-secondary-bg: var(--aimd-bg-secondary);
   --aimd-button-secondary-hover: color-mix(in srgb, var(--aimd-bg-secondary) 70%, var(--aimd-interactive-hover));
   --aimd-button-secondary-text: var(--aimd-text-primary);

@@ -6,6 +6,7 @@ import { ANNOTATION_PANEL_FILTERS, type AnnotationPanelFilter, type AnnotationPa
 import { annotationPanelClient } from '../../../drivers/shared/clients/annotationPanelClient';
 import { createHighlightSwatches, getHighlightSwatchesCss, type HighlightColor } from '../components/HighlightSwatches';
 import { subscribeLocaleChange, t } from '../components/i18n';
+import { getChoiceStateCss, getSurfaceFrameCss } from '../components/styles/surfaceMaterialCss';
 import { xIcon, moreHorizontalIcon } from '../../../assets/workspaceIcons';
 import { panelLeftIcon, pinIcon } from '../../../assets/icons';
 export type AnnotationPanelItem = {
@@ -70,25 +71,29 @@ export function clampAnnotationPanelGeometry(rect: Geometry, viewport: {
     return { width, height, left: Math.max(viewport.left + gap, Math.min(rect.left, viewport.left + viewport.width - gap - width)), top: Math.max(viewport.top + gap, Math.min(rect.top, viewport.top + viewport.height - gap - height)) };
 }
 const css = `
-:host { position:fixed; z-index:var(--aimd-z-panel); color:var(--aimd-text-primary); font-family:var(--aimd-font-family-sans); }
+:host { container:sticky-panel / size; position:fixed; z-index:var(--aimd-z-panel); color:var(--aimd-text-primary); font-family:var(--aimd-font-family-sans); }
 * { box-sizing:border-box; }
-.panel { width:100%; height:100%; display:flex; flex-direction:column; background:var(--aimd-bg-surface); border:1px solid var(--aimd-border-subtle); border-radius:var(--aimd-radius-xl); box-shadow:var(--aimd-shadow-lg); overflow:hidden; font-size:var(--aimd-text-sm); }
+${getSurfaceFrameCss()}
+.panel { width:100%; height:100%; display:flex; flex-direction:column; overflow:hidden; font-size:var(--aimd-text-sm); }
 header { display:flex; flex-wrap:wrap; align-items:center; gap:var(--aimd-space-1); padding:var(--aimd-space-2); cursor:move; touch-action:none; border-bottom:1px solid var(--aimd-border-subtle); }
 header, .filters, footer, .status { flex-shrink:0; }
 .status:empty { display:none; }
-header strong { flex:1; min-width:max-content; font-size:var(--aimd-text-sm); } .count { color:var(--aimd-text-secondary); font-variant-numeric:tabular-nums; }
+header strong { flex:1 0 auto; min-width:0; max-width:100%; overflow-wrap:anywhere; font-size:var(--aimd-text-base); font-weight:var(--aimd-font-semibold); line-height:var(--aimd-leading-normal); }
+.count { color:var(--aimd-text-secondary); font-variant-numeric:tabular-nums; }
 button { cursor:pointer; font:inherit; color:inherit; background:transparent; border:0; border-radius:var(--aimd-radius-sm); padding:var(--aimd-space-1) var(--aimd-space-2); }
-button:hover,button[aria-pressed='true'] { background:var(--aimd-interactive-hover); color:var(--aimd-interactive-primary); }
+button:hover { background:var(--aimd-interactive-hover); }
+button[aria-pressed='true'] { background:var(--aimd-interactive-selected); color:var(--aimd-text-accent); }
+${getChoiceStateCss()}
 button:focus-visible,header:focus-visible { outline:2px solid var(--aimd-focus-ring); outline-offset:-2px; } button:disabled { opacity:.5; cursor:default; }
 .icon { width:var(--aimd-size-control-icon-panel); height:var(--aimd-size-control-icon-panel); display:grid; place-items:center; padding:var(--aimd-space-1); } svg { width:var(--aimd-space-4); height:var(--aimd-space-4); }
 .filters { display:flex; flex-wrap:wrap; gap:var(--aimd-space-1); padding:var(--aimd-space-2); border-bottom:1px solid var(--aimd-border-subtle); }
-.filters button { display:flex; gap:var(--aimd-space-1); align-items:center; font-size:var(--aimd-text-xs); }
+.filters button { display:flex; gap:var(--aimd-space-1); align-items:center; font-size:var(--aimd-text-sm); min-height:var(--aimd-size-control-compact); border-radius:var(--aimd-radius-lg); }
 .dot { width:var(--aimd-space-2); height:var(--aimd-space-2); border-radius:var(--aimd-radius-full); flex:none; background:var(--aimd-border-strong); }
 [data-color='yellow'] { --_mark-color:var(--aimd-highlight-yellow); } [data-color='blue'] { --_mark-color:var(--aimd-highlight-blue); } [data-color='red'] { --_mark-color:var(--aimd-highlight-red); }
 [data-color] .dot { background:var(--_mark-color); }
 .items { flex:1; min-height:0; overflow:hidden auto; overscroll-behavior:contain; padding:0 var(--aimd-space-3); }
 article { padding:var(--aimd-space-3) 0; border-bottom:1px solid var(--aimd-border-subtle); overflow-wrap:anywhere; }
-.meta { display:flex; align-items:center; gap:var(--aimd-space-2); color:var(--aimd-text-secondary); font-size:var(--aimd-text-xs); margin-bottom:var(--aimd-space-2); }
+.meta { display:flex; align-items:center; gap:var(--aimd-space-2); color:var(--aimd-text-secondary); font-size:var(--aimd-text-sm); margin-bottom:var(--aimd-space-2); font-variant-numeric:tabular-nums; }
 .meta .item-more { margin-inline-start:auto; color:var(--aimd-text-secondary); }
 .actions > button { min-height:var(--aimd-size-control-icon-panel); }
 .actions[hidden] { display:none; }
@@ -96,8 +101,8 @@ article { padding:var(--aimd-space-3) 0; border-bottom:1px solid var(--aimd-bord
 .quote[data-plain='true'] { white-space:pre-wrap; }
 :host([data-mode='docked']) { z-index:var(--aimd-z-base); }
 .note { white-space:pre-wrap; line-height:var(--aimd-leading-normal); padding:var(--aimd-space-2); margin:var(--aimd-space-2) 0 0; background:var(--aimd-bg-secondary); border-radius:var(--aimd-radius-sm); }
-.actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--aimd-space-1); margin-top:var(--aimd-space-2); font-size:var(--aimd-text-xs); }
-.status { margin:0; padding:var(--aimd-space-2) var(--aimd-space-3); color:var(--aimd-text-secondary); font-size:var(--aimd-text-xs); overflow-wrap:anywhere; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--aimd-space-1); margin-top:var(--aimd-space-2); }
+.status { margin:0; padding:var(--aimd-space-2) var(--aimd-space-3); color:var(--aimd-text-secondary); line-height:var(--aimd-leading-normal); overflow-wrap:anywhere; }
 footer[hidden] { display:none; }
 footer { border-top:1px solid var(--aimd-border-subtle); padding:var(--aimd-space-2); padding-right:var(--aimd-space-6); display:flex; flex-wrap:wrap; }
 .resize { position:absolute; right:0; bottom:0; width:var(--aimd-space-6); height:var(--aimd-space-6); cursor:nwse-resize; touch-action:none; padding:var(--aimd-space-1); }
@@ -111,6 +116,13 @@ footer { border-top:1px solid var(--aimd-border-subtle); padding:var(--aimd-spac
 :host([data-mode='docked']) .dock-resize { display:block; }
 .dock-resize:hover,.dock-resize:focus-visible { background:var(--aimd-interactive-hover); }
 [data-action='dock'] svg { transform:rotate(180deg); }
+/* Let filters and excerpts share a scrollport when wrapping consumes the panel. */
+@container sticky-panel (max-height: 360px) {
+  .panel { overflow-y:auto; overscroll-behavior:contain; }
+  header { position:sticky; top:0; background:var(--aimd-workspace-card); z-index:var(--aimd-z-base); }
+  .items { flex:none; overflow:visible; padding-bottom:var(--aimd-space-6); }
+  .items:empty { display:none; }
+}
 ${getMarkdownThemeCss('.quote')}
 ${getHighlightSwatchesCss()}
 `;
@@ -159,7 +171,7 @@ export class AnnotationPanel {
         const style = document.createElement('style');
         style.textContent = css;
         const panel = document.createElement('section');
-        panel.className = 'panel';
+        panel.className = 'panel aimd-material-surface';
         panel.setAttribute('aria-label', t('annotationPanelTitle'));
         this.header.tabIndex = 0;
         this.header.setAttribute('aria-label', t('annotationPanelMove'));
@@ -330,6 +342,7 @@ export class AnnotationPanel {
             else
                 this.filters.add(color); this.filterMemory.set(this.snapshot.documentKey ?? '', [...this.filters]); this.revision++; this.present(); this.save(false); });
                 b.dataset.filter = color;
+                b.classList.add('aimd-material-choice');
                 if (color !== 'all') {
                     b.dataset.color = color;
                     const dot = document.createElement('i'); dot.className = 'dot'; b.append(dot);
@@ -502,7 +515,12 @@ export class AnnotationPanel {
     private setGeometry(rect: Geometry): void {
         const v = this.viewport();
         const docked = this.isDocked();
-        const r = clampAnnotationPanelGeometry(rect, v);
+        // Keep the page tools reachable even if restoring a docked panel automatically floats it.
+        const tools = !docked && document.getElementById('aimd-chatgpt-message-stepper')?.getBoundingClientRect();
+        const available = tools && tools.height > 0 && tools.top > v.top
+            ? { ...v, height: Math.min(v.height, tools.top - v.top) }
+            : v;
+        const r = clampAnnotationPanelGeometry(rect, available);
         if (docked) { r.left = v.left + v.width - r.width; r.top = v.top; r.height = v.height; }
         Object.assign(this.host.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
         this.port.dockWidthChanged?.(docked ? r.width : 0);

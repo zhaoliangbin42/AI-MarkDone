@@ -149,7 +149,7 @@ describe('copyMessagePng', () => {
 
         expect(result).toEqual({ ok: true, noop: false, fallback: 'download' });
         expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({
-            filename: 'PNG_Copy-message-001.png',
+            filename: 'PNG_Copy_2.png',
             blob: expect.any(Blob),
         }));
     });
@@ -175,13 +175,13 @@ describe('copyMessagePng', () => {
         expect(copyImageBlobToClipboard).not.toHaveBeenCalled();
         expect(zipBlobs).toHaveBeenCalledWith({
             files: [
-                { filename: 'PNG_Copy-part-001-of-2.png', chunks: artifacts[0].chunks },
-                { filename: 'PNG_Copy-part-002-of-2.png', chunks: artifacts[1].chunks },
+                { filename: 'PNG_Copy_2-part-001-of-2.png', chunks: artifacts[0].chunks },
+                { filename: 'PNG_Copy_2-part-002-of-2.png', chunks: artifacts[1].chunks },
             ],
             signal: undefined,
         });
         expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({
-            filename: 'PNG_Copy-png.zip',
+            filename: 'PNG_Copy_2-png.zip',
         }));
     });
 

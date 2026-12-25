@@ -86,6 +86,198 @@ describe('Library through the production panel and bookmark controller', () => {
         for (const host of [...document.querySelectorAll<HTMLElement>('[id^="aimd-"]')]) host.shadowRoot?.querySelector('.panel-window')?.dispatchEvent(new Event('animationend', { bubbles: true }));
         await settle(); document.body.replaceChildren(); vi.unstubAllGlobals();
     });
+    it('retains focus on a bookmark checkbox after selecting and clearing a single item', async () => {
+        click('Manage selection');
+        const checkbox = () => root.querySelectorAll<HTMLInputElement>('.library-bookmark-record input[type="checkbox"]')[2]!;
+        checkbox().focus();
+        for (const checked of [true, false]) {
+            checkbox().click();
+            await settle();
+            expect(checkbox().checked).toBe(checked);
+            expect(root.activeElement).toBe(checkbox());
+        }
+    });
+    it.each(['Annotations', 'Highlights'])('keeps the selected %s conversation focused through a batch update', async label => {
+        annotations = [{ document: highlights[0]!.document, annotation: { ...highlights[0]!.highlight, id: 'note', comment: 'Original', lastKnownAnchorState: 'anchored' } }];
+        click(label);
+        await settle();
+        click('Manage selection'); click('Switch to conversations');
+        const checkbox = () => root.querySelector<HTMLInputElement>('.library-conversation-header input[type="checkbox"]')!;
+        checkbox().focus();
+        checkbox().click();
+        await settle();
+        expect(checkbox().checked).toBe(true);
+        expect(root.activeElement).toBe(checkbox());
+    });
+    it('moves focus to the first available highlight on the next records page', async () => {
+        click('Highlights'); await settle();
+        const marks = root.querySelector('.library-marks')!;
+        click('Next page', marks);
+        expect(marks.querySelectorAll('.library-mark-record')).toHaveLength(1);
+        expect(root.activeElement).toBe(marks.querySelector('.library-mark-record'));
+    });
+    it('keeps folder selection focused and returns from navigation with Escape or a folder click', async () => {
+        click('Manage selection');
+        const toggle = root.querySelector<HTMLButtonElement>('[data-action="workspace-navigation"]')!;
+        toggle.click();
+        const checkbox = root.querySelector<HTMLInputElement>('.library-folder-row input')!;
+        checkbox.focus();
+        checkbox.click();
+        await settle();
+        expect(root.activeElement).toBe(root.querySelector('.library-folder-row input'));
+        root.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(root.activeElement).toBe(toggle);
+        toggle.click();
+        click('Work');
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(panel.isVisible()).toBe(true);
+    });
+    it('removes a highlight from batch actions when an external edit makes it stop matching', async () => {
+        click('Highlights'); await settle();
+        const input = root.querySelector<HTMLInputElement>('.library-marks input[type="search"]')!;
+        input.value = 'Highlight 2';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        click('Manage selection');
+        const batch = root.querySelector<HTMLElement>('.library-marks .library-selection-bar')!;
+        clickAction('select-all-results', batch);
+        expect(batch.textContent).toContain('2 selected');
+        highlights[2]!.highlight.quoteText = 'Different passage';
+        vi.mocked(highlightsClient.subscribe).mock.calls.at(-1)![0]();
+        await settle();
+        expect(batch.textContent).toContain('1 selected');
+        batch.querySelector<HTMLButtonElement>('[data-color="red"]')!.click();
+        await settle();
+        expect(highlightsClient.update).toHaveBeenCalledOnce();
+        expect(highlights[2]!.highlight.color).toBe('blue');
+    });
+    async function startEdit() {
+        annotations = highlights.slice(0, 2).map(({document,highlight}, index) => ({
+            document, annotation: { ...highlight, id: 'note-' + index, comment: 'Original ' + index, lastKnownAnchorState:'anchored' as const },
+        }));
+        click('Annotations'); await settle();
+        const marks = root.querySelector<HTMLElement>('.library-marks')!;
+        const row = marks.querySelector<HTMLButtonElement>('.library-record')!;
+        row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        row.click(); click('Edit', marks);
+        const editor = marks.querySelector<HTMLTextAreaElement>('textarea')!;
+        editor.value = 'Unfinished edits';
+        editor.dispatchEvent(new Event('input', { bubbles:true }));
+        return { marks, editor };
+    }
+    it('keeps an unsaved annotation during search and folder changes without prompting on typing', async () => {
+        const { marks, editor } = await startEdit();
+        const search = marks.querySelector<HTMLInputElement>('input[type="search"]')!;
+        search.value = 'Something else';
+        search.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        click('Unfiled');
+        await settle();
+        expect(editor.isConnected).toBe(true);
+        expect(editor.value).toBe('Unfinished edits');
+        expect(root.querySelector('.mock-modal')).toBeNull();
+        expect(readerAnnotationsClient.update).not.toHaveBeenCalled();
+    });
+    it.each(['Escape','panel','type','record','cancel','batch','detail'])('protects edits on %s and respects the discard decision', async action => {
+        const { marks, editor } = await startEdit();
+        const key = (isComposing: boolean) => editor.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', bubbles: true, composed: true, cancelable: true, isComposing,
+        }));
+        key(true);
+        expect(root.querySelector('.mock-modal')).toBeNull();
+        const leave = () => {
+            if (action === 'Escape') return key(false);
+            const el = action === 'panel' ? root.querySelector('.workspace-corner-actions [data-action="close"]')
+                : action === 'type' ? root.querySelector('[data-action="library-highlights"]')
+                : action === 'record' ? marks.querySelectorAll('.library-mark-record')[1]
+                : action === 'cancel' ? marks.querySelector('.library-detail-actions button')
+                : action === 'batch' ? marks.querySelector('.library-heading button')
+                : marks.querySelector('.library-detail-header button');
+            el!.dispatchEvent(new MouseEvent('pointerdown', {bubbles:true,composed:true}));
+            (el as HTMLButtonElement).focus(); (el as HTMLButtonElement).click();
+        };
+        leave(); await settle();
+        expect(root.querySelector('.mock-modal__message')?.textContent).toContain('unsaved');
+        clickAction('modal-cancel'); await settle();
+        root.querySelector('.mock-modal[data-motion-state="closing"]')?.dispatchEvent(new Event('animationend', { bubbles: true }));
+        await vi.waitFor(() => expect(root.querySelector('.mock-modal')).toBeNull());
+        expect(root.activeElement === editor).toBe(true);
+        expect(editor.value).toBe('Unfinished edits');
+        leave(); await settle();
+        clickAction('modal-confirm'); await settle();
+        expect(action === 'panel' ? panel.isVisible() : editor.isConnected).toBe(false);
+        expect(readerAnnotationsClient.update).not.toHaveBeenCalled();
+        expect(annotations[0]!.annotation.comment).toBe('Original 0');
+    });
+    it('keeps an edit through an external revision but will not overwrite the newer value', async () => {
+        const {marks,editor} = await startEdit();
+        annotations[0]!.annotation.comment = 'Newer';
+        annotations[0]!.annotation.revision++;
+        vi.mocked(markLibraryClient.subscribe).mock.calls.at(-1)![0]();
+        await settle(); click('Save', marks); await settle();
+        expect(readerAnnotationsClient.update).not.toHaveBeenCalled();
+        expect(editor.value).toBe('Unfinished edits');
+        expect(editor.isConnected).toBe(true);
+        click('Cancel', marks); clickAction('modal-confirm'); await settle();
+        expect(marks.querySelector('.library-annotation-text')?.textContent).toBe('Newer');
+    });
+    it('locks the confirmed edit until a failed refresh is retried without a second write', async () => {
+        const {marks,editor} = await startEdit();
+        vi.mocked(readerAnnotationsClient.list).mockResolvedValueOnce({ok:false,message:'Failed'} as any);
+        click('Save',marks); await settle();
+        expect(editor.readOnly).toBe(true);
+        expect(marks.querySelector('.library-detail')?.textContent).toContain('Saved. Refresh failed');
+        expect(marks.querySelector('.library-detail-actions button')).toBeNull();
+        click('Retry',marks); await settle();
+        expect(marks.querySelector('.library-annotation-text')?.textContent).toBe('Unfinished edits');
+        expect(readerAnnotationsClient.update).toHaveBeenCalledOnce();
+    });
+    it('finishes an acknowledged edit when a background notification recovers the failed refresh', async () => {
+        const {marks,editor} = await startEdit();
+        vi.mocked(readerAnnotationsClient.list).mockResolvedValueOnce({ok:false,message:'Failed'} as any);
+        click('Save', marks); await settle();
+        expect(editor.readOnly).toBe(true);
+        vi.mocked(markLibraryClient.subscribe).mock.calls.at(-1)![0]();
+        await settle();
+        expect(marks.querySelector('.library-annotation-text')?.textContent).toBe('Unfinished edits');
+        expect(readerAnnotationsClient.update).toHaveBeenCalledOnce();
+    });
+    it('keeps the open editor across settings and locale refresh without saving', async () => {
+        const {editor} = await startEdit();
+        click('Settings');
+        await setLocale('zh_CN');
+        await settle();
+        clickAction('set-bookmarks-tab');
+        expect(editor.isConnected).toBe(true);
+        expect(editor.value).toBe('Unfinished edits');
+        expect(readerAnnotationsClient.update).not.toHaveBeenCalled();
+    });
+    it('returns to the beginning on the next page of highlights', async () => {
+        click('Highlights'); await settle();
+        const list = root.querySelector<HTMLElement>('.library-marks .library-collection')!;
+        list.scrollTop = 1600;
+        click('Next page', list);
+        expect(list.scrollTop).toBe(0);
+    });
+    it('does not delete a single highlight replaced during confirmation', async () => {
+        click('Highlights'); await settle();
+        root.querySelector<HTMLButtonElement>('.library-mark-record')!.click();
+        click('Delete', root.querySelector('.library-detail')!);
+        highlights[0]!.highlight.revision++;
+        vi.mocked(highlightsClient.subscribe).mock.calls.at(-1)![0]();
+        await settle(); clickAction('modal-confirm'); await settle();
+        expect(highlightsClient.remove).not.toHaveBeenCalled();
+    });
+    it('does not delete after the selected records changed during confirmation', async () => {
+        click('Highlights'); await settle();
+        click('Manage selection'); click('Select this page');
+        click('Delete', root.querySelector('.library-batch')!);
+        highlights[0]!.highlight.revision++;
+        vi.mocked(highlightsClient.subscribe).mock.calls.at(-1)![0]();
+        await settle(); clickAction('modal-confirm'); await settle();
+        expect(highlightsClient.remove).not.toHaveBeenCalled();
+        expect(root.querySelector('.library-batch')?.textContent).toContain('19 selected');
+    });
     it('keeps navigation mounted across modules and mounts only one page of records', async () => {
         const sidebar = root.querySelector('.bookmarks-sidebar');
         expect(root.querySelector('.library-folder-navigation .library-folder-heading')?.textContent).toContain('Bookmark folders');
@@ -101,8 +293,10 @@ describe('Library through the production panel and bookmark controller', () => {
         const input = root.querySelector<HTMLInputElement>('.mock-modal__input')!;
         const original = input.value; input.value = 'Revised';
         root.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!.click(); await settle();
-        expect(input.value).toBe('Revised'); expect(root.querySelector('.mock-modal__error')?.textContent).toBe('Write failed');
+        await vi.waitFor(() => expect(root.querySelector('.mock-modal__error')?.textContent).toBe('Write failed'));
+        expect(input.value).toBe('Revised');
         root.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!.click(); await settle();
+        await vi.waitFor(() => expect(controller.getSnapshot().vm.bookmarks.some(record => record.title === 'Revised')).toBe(true));
         controller.setQuery('Revised');
         expect(root.querySelector('.library-record')?.textContent).toContain('Revised');
         expect(records.find(record => record.title === original)).toBeUndefined();
@@ -111,11 +305,13 @@ describe('Library through the production panel and bookmark controller', () => {
     it('moves from a scoped folder and finds the record in its target folder', async () => {
         click('Work'); menuAction('Move bookmark'); await settle();
         const picker = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
+        const styles = Array.from(picker.querySelectorAll('style'), style => style.textContent).join('');
+        expect(styles).toMatch(/\.workflow-dialog [^{]*h2\s*\{[^}]*font-size: var\(--aimd-modal-title-size\)/);
         expect(picker.querySelector<HTMLButtonElement>('.picker-main[data-path="Work"]')!.disabled).toBe(true);
         picker.querySelector<HTMLButtonElement>('.picker-main[data-path="Archive"]')!.click();
         picker.querySelector<HTMLButtonElement>('[data-action="bookmark-save-submit"]')!.click(); await settle();
         expect(controller.getSnapshot().vm.selectedFolderPath).toBe('Work');
-        expect(controller.getSnapshot().vm.bookmarks).toHaveLength(24);
+        await vi.waitFor(() => expect(controller.getSnapshot().vm.bookmarks).toHaveLength(24));
         click('Archive'); expect(root.querySelectorAll('.library-record')).toHaveLength(1);
     });
     it('selects the current page only and retains that selection when paging', async () => {
@@ -205,6 +401,35 @@ describe('Library through the production panel and bookmark controller', () => {
         expect(root.querySelector('.library-batch')?.textContent).toContain('2 conversations');
         click('Unfiled');
         expect(root.querySelector('.library-batch')?.textContent).toContain('0 conversations');
+    });
+    it('protects the current filter and selection while composing a search', async () => {
+        click('Highlights'); await settle();
+        click('Manage selection'); click('Select this page');
+        const marks = root.querySelector('.library-marks')!;
+        const search = marks.querySelector<HTMLInputElement>('input[type="search"]')!;
+        search.dispatchEvent(new CompositionEvent('compositionstart'));
+        search.value = '尚未确认';
+        search.dispatchEvent(new InputEvent('input', { isComposing: true }));
+        vi.mocked(markLibraryClient.subscribe).mock.calls.at(-1)![0]();
+        await settle();
+        expect(marks.querySelector('.library-batch')?.textContent).toContain('20 selected');
+        clickAction('delete-selected', marks as HTMLElement);
+        expect(root.querySelector('.mock-modal')).toBeNull();
+        search.dispatchEvent(new CompositionEvent('compositionend'));
+        expect(marks.querySelector('.library-batch')?.textContent).toContain('0 selected');
+        expect(marks.querySelector('.library-mark-record')).toBeNull();
+    });
+    it('locks conversation checkboxes while applying a confirmed batch', async () => {
+        click('Highlights'); await settle();
+        click('Manage selection'); click('Switch to conversations'); click('Select this page');
+        const box = () => root.querySelector<HTMLInputElement>('.library-conversation-header input')!;
+        root.querySelector<HTMLButtonElement>('.library-batch [data-color="yellow"]')!.click();
+        expect(box().disabled).toBe(true);
+        box().click();
+        expect(box().checked).toBe(true);
+        await vi.waitFor(() => expect(highlightsClient.update).toHaveBeenCalledTimes(21));
+        await settle();
+        expect(box().disabled).toBe(false);
     });
     it('retains selection across pages and retries only failed batch recolors', async () => {
         click('Highlights'); await settle();
@@ -378,6 +603,42 @@ describe('Library through the production panel and bookmark controller', () => {
         click('Highlights');await settle();click('Research');expect(root.querySelectorAll('.library-mark-record')).toHaveLength(20);
         click('Unfiled');expect(root.querySelectorAll('.library-mark-record')).toHaveLength(0);
     });
+    it('keeps IME keystrokes out of Library writes and wraps focus in the active rename prompt', async () => {
+        click('Highlights');
+        await settle();
+        const trigger = root.querySelector<HTMLButtonElement>('[aria-label="Rename conversation"]')!;
+        trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        trigger.focus();
+        trigger.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const dialog = root.querySelector<HTMLElement>('.mock-modal')!;
+        const input = dialog.querySelector('input')!;
+        const press = (target: HTMLElement, key: string, options: KeyboardEventInit = {}) =>
+            target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true, ...options }));
+        expect.soft(root.activeElement === input).toBe(true);
+        input.value = '研';
+        expect(press(input, 'Enter', { isComposing: true })).toBe(true);
+        await settle();
+        expect(markLibraryClient.mutate).not.toHaveBeenCalled();
+        expect(press(input, 'Escape', { isComposing: true })).toBe(true);
+        expect(press(input, 'Enter', { keyCode: 229 })).toBe(true);
+        expect(dialog.dataset.motionState).not.toBe('closing');
+        expect(markLibraryClient.mutate).not.toHaveBeenCalled();
+        const save = dialog.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!;
+        const close = dialog.querySelector<HTMLButtonElement>('.mock-modal__close')!;
+        save.focus();
+        expect(press(save, 'Tab')).toBe(false);
+        expect(root.activeElement === close).toBe(true);
+        expect(press(close, 'Tab', { shiftKey: true })).toBe(false);
+        expect(root.activeElement === save).toBe(true);
+        input.focus();
+        input.value = '研究';
+        press(input, 'Enter');
+        await settle();
+        expect(markLibraryClient.mutate).toHaveBeenCalledOnce();
+        expect(catalog.conversations[0].customTitle).toBe('研究');
+    });
+
     it('reconciles a delivered rename after its acknowledgement is lost without repeating the write', async () => {
         click('Highlights');await settle();click('Rename conversation',root.querySelector('.library-conversation-group')!);await settle();
         root.querySelector<HTMLInputElement>('.mock-modal__input')!.value='Saved name';
@@ -385,6 +646,40 @@ describe('Library through the production panel and bookmark controller', () => {
         root.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!.click();await settle();
         expect(markLibraryClient.mutate).toHaveBeenCalledOnce();expect(root.querySelector('.library-conversation-toggle')?.textContent).toContain('Saved name');
     });
+    it('keeps the Settings trigger focused after choosing an option and consumes only the first Escape', async () => {
+        click('Settings');
+        await settle();
+        const theme = root.querySelector<HTMLElement>('[data-role="settings-theme-mode"]')!;
+        expect(theme.getAttribute('role')).toBe('radiogroup');
+        expect(theme.querySelector<HTMLInputElement>('input:checked')?.value).toBe('auto');
+        const languageButton = () => root.querySelector<HTMLButtonElement>('[data-action="toggle-settings-menu"][data-menu="language"]')!;
+        let trigger = languageButton();
+        const open = () => {
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            trigger.focus();
+            trigger.click();
+            trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));
+            const option = root.activeElement as HTMLButtonElement;
+            expect(option.getAttribute('role')).toBe('option');
+            return option;
+        };
+        const option = open();
+        option.click();
+        await settle();
+        trigger = languageButton();
+        expect(root.activeElement === trigger).toBe(true);
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        const selected = open();
+        selected.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, composed: true }));
+        expect(trigger.getAttribute('aria-expanded')).toBe('true');
+        selected.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        expect(root.activeElement === trigger).toBe(true);
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        expect(panel.isVisible()).toBe(true);
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        expect(panel.isVisible()).toBe(false);
+    });
+
     it('returns from information pages by clicking any settings category', async () => {
         click('Settings');await settle();
         for(const info of ['faq','changelog','about']){

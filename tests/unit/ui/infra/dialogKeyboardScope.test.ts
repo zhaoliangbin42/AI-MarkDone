@@ -52,6 +52,32 @@ describe('attachDialogKeyboardScope', () => {
         root.remove();
     });
 
+    it('preserves the focused control when the scope is inside a shadow tree', async () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const root = document.createElement('div');
+        const close = document.createElement('button');
+        const field = document.createElement('input');
+        root.append(close, field);
+        shadow.append(root);
+        const handle = attachDialogKeyboardScope({ root, onEscape: () => {} });
+        try {
+            field.focus();
+            await Promise.resolve();
+            expect(shadow.activeElement).toBe(field);
+            root.append(document.createElement('span'));
+            await Promise.resolve();
+            expect(shadow.activeElement).toBe(field);
+            field.remove();
+            await Promise.resolve();
+            expect(shadow.activeElement).toBe(close);
+        } finally {
+            handle.detach();
+            host.remove();
+        }
+    });
+
     it('repairs focus back into the root when focus escapes (focusin/mutations)', async () => {
         const root = document.createElement('div');
         root.tabIndex = -1;

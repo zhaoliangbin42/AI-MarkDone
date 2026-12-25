@@ -29,6 +29,36 @@ it('searches via input, previews through the directory and navigates by identity
  hit.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));hit.click();await vi.waitFor(()=>expect(reveal).toHaveBeenCalledOnce());expect(navigate).not.toHaveBeenCalled();
  await vi.waitFor(()=>expect(document.getElementById('aimd-conversation-search')).toBeNull());
 });
+it.each(['Enter', '.hit', '.close', '.backdrop'])('isolates the closing search event from ChatGPT (%s)', async action => {
+    const f = fixture();
+    const ui = new ChatGPTConversationSearchController(f.surface,
+        { navigate: vi.fn(), cancelActive: vi.fn() },
+        { showSearchPreview: vi.fn(), hideSearchPreview: vi.fn() }, { reveal: () => true });
+    disposers.push(() => ui.dispose());
+    ui.open();
+    const shadow = document.getElementById('aimd-conversation-search')!.shadowRoot!;
+    const input = shadow.querySelector('input')!;
+    input.value = 'matching';
+    input.dispatchEvent(new Event('input'));
+    await waitForSearchResults(shadow);
+    const leak = vi.fn();
+    document.addEventListener('click', leak);
+    document.addEventListener('keydown', leak);
+    try {
+        if (action === 'Enter') {
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: action, bubbles: true, composed: true, cancelable: true }));
+        } else {
+            const target = shadow.querySelector<HTMLElement>(action)!;
+            target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            target.click();
+        }
+        expect(shadow.host.isConnected).toBe(false);
+        expect(leak).not.toHaveBeenCalled();
+    } finally {
+        document.removeEventListener('click', leak);
+        document.removeEventListener('keydown', leak);
+    }
+});
 it('waits for composition and closes stale search on document change',async()=>{
  const f=fixture();const ui=new ChatGPTConversationSearchController(f.surface,{navigate:vi.fn(),cancelActive:vi.fn()},{showSearchPreview:vi.fn(),hideSearchPreview:vi.fn()});disposers.push(()=>ui.dispose());ui.open();
  const shadow=document.getElementById('aimd-conversation-search')!.shadowRoot!;const input=shadow.querySelector('input')!;
@@ -53,27 +83,62 @@ it('pushes the outline out with the reply and excludes hidden role headings', as
     bottom=50;document.dispatchEvent(new Event('scroll'));await vi.waitFor(()=>expect(host.hidden).toBe(true));
 });
 
-it('uses title-only expansion in a narrow left gutter and rechecks it after resize or scale changes', async () => {
+it('tracks the page edge outside an open sidebar, or leaves a gap beside the reply', async () => {
     const f = fixture();
     const sidebar = document.createElement('aside'); document.body.append(sidebar);
     vi.spyOn(sidebar, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 240, width: 240, height: 900 } as DOMRect);
-    let left = 420;
+    let left = 480;
     vi.mocked(f.root.getBoundingClientRect).mockImplementation(() => ({ left, top: 40, bottom: 800, right: left + 600, width: 600, height: 760 } as DOMRect));
     const ui = new ChatGPTReplyOutlineController(f.surface); disposers.push(() => ui.dispose()); ui.init();
     const host = document.getElementById('aimd-reply-outline')!;
-    const nav = host.shadowRoot!.querySelector('nav')!;
-    await vi.waitFor(() => expect(nav.dataset.layout).toBe('labels'));
-    expect(host.style.getPropertyValue('--_outline-width')).toBe('320px');
-    expect(host.style.getPropertyValue('--_outline-shift')).toBe('156px');
-    left = 600; window.dispatchEvent(new Event('resize'));
-    await vi.waitFor(() => expect(nav.dataset.layout).toBe('rail'));
-    ui.setSettings(true, 200);
-    await vi.waitFor(() => expect(nav.dataset.layout).toBe('labels'));
-    expect(host.style.getPropertyValue('--_outline-width')).toBe('320px');
-    expect(host.style.getPropertyValue('--_outline-shift')).toBe('148px');
+    const right = () => innerWidth - parseFloat(host.style.right);
+    await vi.waitFor(() => expect(right()).toBe(240 + 16 + 32));
+    ui.setSettings(true, 100, 'reply');
+    await vi.waitFor(() => expect(right()).toBe(left - 32));
+    ui.setSettings(true, 200, 'page');
+    await vi.waitFor(() => expect(right()).toBe(240 + 16 + 64));
     left = 270; window.dispatchEvent(new Event('resize'));
-    await vi.waitFor(() => expect(host.hidden).toBe(false));
-    expect(Number.parseFloat(host.style.right)).toBeLessThan(innerWidth - left);
+    await vi.waitFor(() => expect(host.hidden).toBe(true));
+    sidebar.remove(); window.dispatchEvent(new Event('resize'));
+    await vi.waitFor(() => expect(right()).toBe(80));
+    expect(host.hidden).toBe(false);
+});
+
+it('requires intent on hover and can expand on click without jumping on first click', async () => {
+    const f = fixture();
+    const jump = vi.fn(); f.root.querySelector('h2')!.scrollIntoView = jump;
+    const ui = new ChatGPTReplyOutlineController(f.surface); disposers.push(() => ui.dispose()); ui.init();
+    const host = document.getElementById('aimd-reply-outline')!;
+    const nav = host.shadowRoot!.querySelector('nav')!;
+    await vi.waitFor(() => expect(nav.querySelector('button')).toBeTruthy());
+    const button = nav.querySelector('button')!;
+    vi.useFakeTimers();
+    try {
+        nav.dispatchEvent(new MouseEvent('pointerenter'));
+        vi.advanceTimersByTime(60);
+        nav.dispatchEvent(new MouseEvent('pointerleave'));
+        vi.advanceTimersByTime(500);
+        expect(nav.dataset.open).not.toBe('1');
+        nav.dispatchEvent(new MouseEvent('pointerenter'));
+        vi.advanceTimersByTime(350);
+        expect(nav.dataset.open).toBe('1');
+        document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}));
+        expect(nav.dataset.open).not.toBe('1');
+        ui.setSettings(true, 100, 'page', 'click');
+        nav.dispatchEvent(new MouseEvent('pointerenter'));
+        vi.advanceTimersByTime(500);
+        expect(nav.dataset.open).not.toBe('1');
+        button.dispatchEvent(new MouseEvent('pointerdown', { bubbles:true }));
+        button.focus(); button.click();
+        expect(jump).not.toHaveBeenCalled();
+        expect(nav.dataset.open).toBe('1');
+        button.click();
+        expect(jump).toHaveBeenCalledOnce();
+        expect(nav.dataset.open).not.toBe('1');
+        button.focus(); expect(nav.dataset.open).toBe('1');
+        document.body.dispatchEvent(new MouseEvent('pointerdown', {bubbles:true}));
+        expect(nav.dataset.open).not.toBe('1');
+    } finally { vi.useRealTimers(); }
 });
 
 it('reserves the actual viewport height below the reply when wrapped headings expand', async () => {
@@ -91,13 +156,13 @@ it('reserves the actual viewport height below the reply when wrapped headings ex
     }
 });
 
-it('gives narrow-screen headings a readable width instead of limiting them to the gutter', async () => {
+it('leaves the reply selectable when no safe gutter is available', async () => {
     const f=fixture(); const previous=innerWidth; vi.stubGlobal('innerWidth',390);
     vi.mocked(f.root.getBoundingClientRect).mockReturnValue({left:14,right:376,top:40,bottom:900,width:362,height:860} as DOMRect);
     const ui=new ChatGPTReplyOutlineController(f.surface);disposers.push(()=>ui.dispose());ui.init();
     try {
         const host=document.getElementById('aimd-reply-outline')!;
-        await vi.waitFor(()=>expect(Number.parseFloat(host.style.getPropertyValue('--_outline-width'))).toBeGreaterThanOrEqual(240));
+        await vi.waitFor(()=>expect(host.hidden).toBe(true));
     } finally { vi.stubGlobal('innerWidth',previous); }
 });
 
@@ -105,11 +170,11 @@ it('keeps the reveal anchor stable when wrapping increases the outline height', 
     const f=fixture();vi.mocked(f.root.getBoundingClientRect).mockReturnValue({left:300,top:-100,bottom:140,right:900,width:600,height:240} as DOMRect);
     const ui=new ChatGPTReplyOutlineController(f.surface);disposers.push(()=>ui.dispose());ui.init();
     const host=document.getElementById('aimd-reply-outline')!;
-    await vi.waitFor(()=>expect(host.style.top).toBe('80px'));
+    await vi.waitFor(()=>expect(host.style.top).toBe('96px'));
     vi.spyOn(host.shadowRoot!.querySelector('nav')!,'getBoundingClientRect').mockReturnValue({height:400} as DOMRect);
     window.dispatchEvent(new Event('resize'));
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
-    expect(host.style.top).toBe('80px');
+    expect(host.style.top).toBe('96px');
 });
 
 it('retains the full heading hierarchy for indentation guides while keeping compact markers bounded', async () => {
@@ -247,4 +312,51 @@ it('materializes the matching user message before revealing a question occurrenc
  await vi.waitFor(()=>expect(reveal).toHaveBeenCalledOnce());
  const range=reveal.mock.calls[0]![0];expect(user.contains(range.startContainer)).toBe(true);expect(range.toString()).toBe('CAPA');
  expect(navigate).toHaveBeenCalledOnce();expect(document.querySelector('#aimd-conversation-search')).toBeNull();
+});
+
+it.each(['unrelated', 'target', 'branch'] as const)('handles %s changes while locating a duplicate in virtualized history', async change => {
+    const f = fixture();
+    const turn = f.frame.snapshot!.turns[0]!;
+    const text = 'Start CAPA then CAPA end';
+    const active = { ...turn, assistantMarkdown: text };
+    const entry = { ...f.frame.obtainedTurns[0], turn: active };
+    f.root.innerHTML = '<p>' + text + '</p>';
+    Object.assign(f.frame, {
+        projectionId: 'original', snapshot: { turns: [active], contentToken: 'first' },
+        obtainedTurns: [{ ...entry, materialization: null }],
+    });
+    let finish!: (result: any) => void;
+    const navigate = vi.fn((_target: unknown, _options?: { signal?: AbortSignal }) => new Promise<any>(resolve => { finish = resolve; }));
+    const reveal = vi.fn((_range: Range) => true);
+    const ui = new ChatGPTConversationSearchController(f.surface, { navigate, cancelActive: vi.fn() },
+        { showSearchPreview: vi.fn(), hideSearchPreview: vi.fn() }, { reveal });
+    disposers.push(() => ui.dispose());
+    ui.open();
+    const shadow = document.getElementById('aimd-conversation-search')!.shadowRoot!;
+    const input = shadow.querySelector('input')!;
+    input.value = 'CAPA';
+    input.dispatchEvent(new Event('input'));
+    await waitForSearchResults(shadow);
+    const hit = shadow.querySelectorAll<HTMLButtonElement>('.hit')[1]!;
+    hit.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+    hit.click();
+    const signal = navigate.mock.calls[0]![1]!.signal!;
+    const updated = { ...active, ordinal: 4, assistantMarkdown: change === 'target' ? 'A different answer' : text };
+    const older = { ...turn, identity: { turnId: 'older', userMessageId: 'u0', assistantMessageId: 'a0' } };
+    Object.assign(f.frame, {
+        projectionId: change === 'branch' ? 'other' : 'original',
+        snapshot: { turns: [older, updated], contentToken: 'more-history' },
+        obtainedTurns: [{ ...entry, turn: updated }],
+    });
+    f.emit();
+    expect(signal.aborted).toBe(change !== 'unrelated');
+    finish({ ok: true });
+    await Promise.resolve();
+    if (change === 'unrelated') {
+        expect(reveal).toHaveBeenCalledOnce();
+        expect(reveal.mock.calls[0]![0].startOffset).toBe(text.lastIndexOf('CAPA'));
+    } else {
+        expect(reveal).not.toHaveBeenCalled();
+        expect(shadow.host.isConnected).toBe(true);
+    }
 });

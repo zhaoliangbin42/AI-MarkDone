@@ -17,43 +17,44 @@ const SECTION_ICONS: Readonly<Record<string, string>> = {
 };
 
 const CSS = `
-.aimd-feature-overview { min-width: 0; width: 100%; color: var(--aimd-text-primary); container-type: inline-size; }
-.features-panel { background: var(--aimd-bg-surface); }
-.aimd-feature-overview .feature-overview-heading { margin: 0; font-size: calc(var(--aimd-text-xl) * 1.5); font-weight: var(--aimd-font-semibold); line-height: var(--aimd-leading-normal); }
-.feature-overview-lead { margin: var(--aimd-space-2) 0 var(--aimd-space-5); color: var(--aimd-text-secondary); font-size: var(--aimd-text-base); line-height: var(--aimd-leading-reading); }
-.feature-overview-search-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--aimd-space-3); }
+.aimd-feature-overview { min-width: 0; width: 100%; color: var(--aimd-text-primary); container-type: inline-size; overflow-wrap: anywhere; }
+.aimd-feature-overview .feature-overview-heading { margin: 0; font-size: var(--aimd-panel-title-size); font-weight: var(--aimd-font-semibold); line-height: var(--aimd-leading-normal); }
+.feature-overview-search-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--aimd-space-3); margin-block-start: var(--aimd-space-4); }
 .feature-overview-search { flex: 1; min-width: 0; }
 .feature-overview-count { flex: none; margin: 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); font-variant-numeric: tabular-nums; }
 .feature-overview-navigation { display: flex; flex-wrap: wrap; gap: var(--aimd-space-2); margin: var(--aimd-space-4) 0 var(--aimd-space-6); }
 .feature-overview-jump { display: inline-flex; align-items: center; gap: var(--aimd-space-2); border: 1px solid var(--aimd-workspace-border); border-radius: var(--aimd-radius-lg); background: var(--aimd-workspace-card); padding: var(--aimd-space-2) var(--aimd-space-3); color: var(--aimd-text-secondary); font: inherit; font-size: var(--aimd-text-sm); cursor: pointer; }
-.feature-overview-jump:hover, .feature-overview-jump:focus-visible { color: var(--aimd-interactive-primary); background: var(--aimd-interactive-selected); }
+.feature-overview-jump:hover, .feature-overview-jump:focus-visible { color: var(--aimd-text-accent); background: var(--aimd-interactive-selected); }
 .feature-overview-section { margin-bottom: calc(var(--aimd-space-4) * 2); scroll-margin-block-start: var(--aimd-space-4); }
 .feature-overview-section:focus { outline: none; }
-.feature-overview-section-heading { display: flex; align-items: flex-start; gap: var(--aimd-space-3); margin-bottom: var(--aimd-space-3); padding: var(--aimd-space-4); border: 1px solid var(--aimd-border-subtle); border-radius: var(--aimd-radius-lg); background: var(--aimd-bg-secondary); }
-.feature-overview-section-heading > .aimd-icon { color: var(--aimd-interactive-primary); width: var(--aimd-space-6); height: var(--aimd-space-6); flex: none; margin-top: var(--aimd-space-1); }
+.feature-overview-section-heading { display: flex; align-items: flex-start; gap: var(--aimd-space-3); margin-bottom: var(--aimd-space-3); padding: var(--aimd-space-4); border: 1px solid var(--aimd-border-subtle); border-radius: var(--aimd-radius-xl); background: var(--aimd-workspace-card); }
+.feature-overview-section-heading > .aimd-icon { color: var(--aimd-text-accent); width: var(--aimd-space-6); height: var(--aimd-space-6); flex: none; margin-top: var(--aimd-space-1); }
 .feature-overview-section-title { flex: 1; min-width: 0; }
 .feature-overview-section h3 { margin: 0; font-size: var(--aimd-text-lg); line-height: var(--aimd-leading-normal); font-weight: var(--aimd-font-semibold); }
 .feature-overview-section-summary { margin: var(--aimd-space-1) 0 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-reading); }
-.feature-overview-settings { display: inline-flex; align-items: center; gap: var(--aimd-space-1); flex: none; border: none; border-radius: var(--aimd-radius-md); padding: var(--aimd-space-2); background: transparent; color: var(--aimd-interactive-primary); font: inherit; font-size: var(--aimd-text-xs); cursor: pointer; }
+.feature-overview-settings { display: inline-flex; align-items: center; gap: var(--aimd-space-1); flex: none; border: none; border-radius: var(--aimd-radius-md); padding: var(--aimd-space-2); background: transparent; color: var(--aimd-text-accent); font: inherit; font-size: var(--aimd-text-sm); cursor: pointer; }
 .feature-overview-settings:hover { background: var(--aimd-interactive-selected); }
 .feature-overview-settings .aimd-icon { width: var(--aimd-space-4); height: var(--aimd-space-4); }
 .feature-overview-table { width: 100%; table-layout: fixed; border-collapse: collapse; border-top: 1px solid var(--aimd-border-subtle); }
 .feature-overview-function-column { width: 28%; }
 .feature-overview-table th, .feature-overview-table td { min-width: 0; padding: var(--aimd-space-4) 0; vertical-align: top; text-align: start; border-bottom: 1px solid var(--aimd-border-subtle); overflow-wrap: anywhere; }
-.feature-overview-table thead th { padding: var(--aimd-space-2) 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); font-weight: var(--aimd-font-medium); }
+.feature-overview-table thead th { padding: var(--aimd-space-2) 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); font-weight: var(--aimd-font-medium); }
 .feature-overview-table th:first-child { padding-inline-end: var(--aimd-space-6); }
 .feature-overview-item h4 { margin: 0; font-size: var(--aimd-text-base); font-weight: var(--aimd-font-semibold); line-height: var(--aimd-leading-normal); }
-.feature-overview-description { margin: 0; color: var(--aimd-text-primary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-reading); text-wrap: pretty; }
-.feature-overview-entry { margin: var(--aimd-space-2) 0 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); line-height: var(--aimd-leading-reading); text-wrap: pretty; }
-.feature-overview-note { margin: var(--aimd-space-1) 0 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); line-height: var(--aimd-leading-reading); overflow-wrap: anywhere; text-wrap: pretty; }
+.feature-overview-description { margin: 0; color: var(--aimd-text-primary); font-size: var(--aimd-text-item); line-height: var(--aimd-leading-reading); text-wrap: pretty; }
+.feature-overview-entry { margin: var(--aimd-space-2) 0 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-reading); text-wrap: pretty; }
+.feature-overview-note { margin: var(--aimd-space-1) 0 0; color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-reading); overflow-wrap: anywhere; text-wrap: pretty; }
 .feature-overview-shortcut { display: inline-block; margin-top: var(--aimd-space-2); padding: var(--aimd-space-1) var(--aimd-space-2); border: 1px solid var(--aimd-border-subtle); border-radius: var(--aimd-radius-md); background: var(--aimd-bg-surface); color: var(--aimd-text-secondary); font-family: var(--aimd-font-family-mono); font-size: var(--aimd-text-xs); line-height: var(--aimd-leading-label); }
 .feature-overview-empty { padding: calc(var(--aimd-space-4) * 2) 0; text-align: center; color: var(--aimd-text-secondary); }
 .feature-overview-empty p { margin: 0 0 var(--aimd-space-3); }
 .aimd-feature-overview [hidden] { display: none; }
 .feature-overview-jump:focus-visible, .feature-overview-settings:focus-visible { outline: 2px solid var(--aimd-focus-ring); outline-offset: 2px; }
 @container (max-width: 720px) {
-  .feature-overview-navigation { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-  .feature-overview-jump { flex: none; white-space: nowrap; }
+  .feature-overview-navigation {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--aimd-size-control-icon-panel) * 4)), 1fr));
+  }
+  .feature-overview-jump { min-width: 0; text-align: start; overflow-wrap: anywhere; }
   .feature-overview-section-heading { flex-wrap: wrap; }
   .feature-overview-settings { margin-inline-start: calc(var(--aimd-space-4) * 2); }
 }
@@ -71,8 +72,9 @@ const CSS = `
 }
 @container (max-width: 360px) {
   .feature-overview-search { flex-basis: 100%; }
-  .feature-overview-section-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .feature-overview-settings { grid-column: 2; justify-self: start; margin-inline-start: 0; }
+  .feature-overview-section-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--aimd-space-2); padding: var(--aimd-space-3); }
+  .feature-overview-section-heading > .aimd-icon { display: none; }
+  .feature-overview-settings { justify-self: start; margin-inline-start: 0; padding-inline: 0; }
 }
 `;
 
@@ -97,14 +99,12 @@ export class FeatureOverviewTabView {
         const heading = document.createElement('h2');
         heading.className = 'feature-overview-heading';
         heading.textContent = t('featureOverviewTitle');
-        const lead = document.createElement('p');
-        lead.className = 'feature-overview-lead';
-        lead.textContent = t('featureOverviewLead');
         const searchRow = document.createElement('div');
         searchRow.className = 'feature-overview-search-row';
         const field = document.createElement('label');
-        field.className = 'search-field feature-overview-search';
+        field.className = 'search-field aimd-field-shell feature-overview-search';
         this.search.type = 'search';
+        this.search.className = 'aimd-field-control';
         this.search.dataset.role = 'feature-search';
         this.search.placeholder = t('featureOverviewSearchPlaceholder');
         this.search.setAttribute('aria-label', t('featureOverviewSearchLabel'));
@@ -117,7 +117,7 @@ export class FeatureOverviewTabView {
         const navigation = document.createElement('nav');
         navigation.className = 'feature-overview-navigation';
         navigation.setAttribute('aria-label', t('featureOverviewTitle'));
-        this.root.append(style, heading, lead, searchRow, navigation);
+        this.root.append(style, heading, searchRow, navigation);
 
         for (const section of getFeatureOverviewSections()) {
             const element = document.createElement('section');

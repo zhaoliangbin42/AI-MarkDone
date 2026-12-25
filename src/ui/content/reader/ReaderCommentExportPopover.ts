@@ -116,8 +116,8 @@ ${getFlatWorkflowCss()}
 .reader-comment-export__option input { margin-top: var(--aimd-space-1); }
 .reader-comment-export__option:has(input:checked) { background: var(--aimd-workspace-surface); }
 .reader-comment-export__option-text { display: grid; gap: var(--aimd-space-1); min-width: 0; }
-.reader-comment-export__note { color: var(--aimd-text-primary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-normal); }
-.reader-comment-export__source { color: var(--aimd-text-secondary); font-size: var(--aimd-text-xs); line-height: var(--aimd-leading-normal); }
+.reader-comment-export__note { color: var(--aimd-text-primary); font-size: var(--aimd-text-item); line-height: var(--aimd-leading-normal); }
+.reader-comment-export__source { color: var(--aimd-text-secondary); font-size: var(--aimd-text-sm); line-height: var(--aimd-leading-normal); }
 .reader-comment-export__note,
 .reader-comment-export__source { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
 .reader-comment-export__selection .flat-workflow__list { overflow: hidden; }

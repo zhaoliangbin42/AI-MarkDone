@@ -1,10 +1,64 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppearanceSnapshot } from '@/style/appearance';
 import { AppearanceScope } from '@/style/appearanceScope';
 
 describe('AppearanceScope', () => {
+    it('keeps Shadow host selectors aligned with the active theme, including same-value repair', () => {
+        const host = document.createElement('div');
+        const root = host.attachShadow({ mode: 'open' });
+        const scope = AppearanceScope.forShadowRoot(root);
+        const snapshot = createAppearanceSnapshot('dark', { accentColor: '#f0e' });
+        scope.apply(snapshot);
+        expect(host.dataset.aimdTheme).toBe('dark');
+        host.removeAttribute('data-aimd-theme');
+        expect(scope.apply(snapshot)).toBe(true);
+        expect(host.dataset.aimdTheme).toBe('dark');
+        scope.apply(createAppearanceSnapshot('light'));
+        expect(host.dataset.aimdTheme).toBe('light');
+        scope.dispose();
+        expect(host.hasAttribute('data-aimd-theme')).toBe(false);
+    });
+
     afterEach(() => {
+        vi.unstubAllGlobals();
         document.getElementById('aimd-page-token-vars-test')?.remove();
+    });
+
+    it('replaces the theme in place across repeated switches and releases only its own sheet', () => {
+        class Sheet { replaceSync(_css: string): void {} }
+        vi.stubGlobal('CSSStyleSheet', Sheet);
+        const root = document.createElement('div').attachShadow({ mode: 'open' });
+        const before = new Sheet();
+        const after = new Sheet();
+        Object.defineProperty(root, 'adoptedStyleSheets', { writable: true, value: [before] });
+        const scope = AppearanceScope.forShadowRoot(root);
+        scope.apply(createAppearanceSnapshot('light'));
+        root.adoptedStyleSheets.push(after as unknown as CSSStyleSheet);
+        for (const theme of ['dark', 'light', 'dark'] as const) {
+            const previous = root.adoptedStyleSheets[1];
+            scope.apply(createAppearanceSnapshot(theme));
+            expect(root.adoptedStyleSheets).toHaveLength(3);
+            expect(root.adoptedStyleSheets[1]).not.toBe(previous);
+            expect(root.adoptedStyleSheets[2]).toBe(after);
+        }
+        scope.dispose();
+        expect(root.adoptedStyleSheets).toEqual([before, after]);
+    });
+
+    it.each([true, false])('reattaches a missing token sheet when the appearance is unchanged (constructed %s)', constructed => {
+        class Sheet { replaceSync(_css: string): void {} }
+        vi.stubGlobal('CSSStyleSheet', Sheet);
+        const root = document.createElement('div').attachShadow({ mode: 'open' });
+        if (constructed) Object.defineProperty(root, 'adoptedStyleSheets', { writable: true, value: [] });
+        const scope = AppearanceScope.forShadowRoot(root);
+        const snapshot = createAppearanceSnapshot('dark', { accentColor: '#abc' });
+        scope.apply(snapshot);
+        if (constructed) root.adoptedStyleSheets = [];
+        else root.replaceChildren();
+        expect(scope.apply(snapshot)).toBe(true);
+        expect(constructed ? root.adoptedStyleSheets : root.querySelectorAll('style')).toHaveLength(1);
+        expect(scope.apply(snapshot)).toBe(false);
+        scope.dispose();
     });
 
     it('writes a page snapshot once when normalized appearance is unchanged', () => {

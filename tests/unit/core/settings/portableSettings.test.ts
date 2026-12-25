@@ -9,18 +9,18 @@ function file(settings: unknown): string {
     return JSON.stringify({ format: 'ai-markdone-settings', formatVersion: 1, appVersion: '6.0.0', exportedAt: '2026-09-30T00:00:00.000Z', settings });
 }
 describe('portable settings', () => {
-    it('roundtrips a directory auto-loading opt-out as a boolean', () => {
-        const current = planSetCategory(DEFAULT_SETTINGS, 'chatgptBehavior', { autoLoadDirectoryOnOpen: false }).next;
-        const parsed = parseSettingsFile(JSON.stringify(createSettingsFile(current, '6.4.0')));
-        expect(mergePortableSettings(DEFAULT_SETTINGS, parsed.file.settings, ['chatgptBehavior'])
-            .chatgptBehavior.autoLoadDirectoryOnOpen).toBe(false);
+    it('ignores retired automatic loading while preserving the manual refresh preference', () => {
+        const parsed = parseSettingsFile(file({ chatgptBehavior: { autoLoadDirectoryOnOpen: true, showRefreshNavigationControl: false } }));
+        expect(parsed.ignoredCount).toBe(1);
+        expect(parsed.file.settings.chatgptBehavior).toEqual({ showRefreshNavigationControl: false });
+        expect(projectPortableSettings(DEFAULT_SETTINGS).chatgptBehavior).not.toHaveProperty('autoLoadDirectoryOnOpen');
         expect(() => parseSettingsFile(file({ chatgptBehavior: { autoLoadDirectoryOnOpen: 'false' } })))
             .toThrow('SETTINGS_FILE_INVALID');
     });
 
     it('roundtrips every new directory preference and the custom conversation-search shortcut', () => {
         const current = structuredClone(DEFAULT_SETTINGS);
-        Object.assign(current.chatgptDirectory, { mode: 'grouped', railScale: 170, outlineScale: 80, outlineEnabled: false, previewFontSizePx: 19, previewMaxChars: 1800, previewAssistant: false });
+        Object.assign(current.chatgptDirectory, { mode: 'grouped', railScale: 170, outlineScale: 80, outlineEnabled: false, outlinePosition: 'reply', outlineTrigger: 'click', outlineCollapsed: true, outlineLevels: 'two', previewFontSizePx: 19, previewMaxChars: 1800, previewAssistant: false });
         current.shortcuts = withShortcutBinding(current.shortcuts, 'navigation.search', { code: 'KeyF', primary: false, shift: true, alt: true });
         const exported = createSettingsFile(current, '6.3.0');
         expect(exported.formatVersion).toBe(1);
@@ -51,7 +51,7 @@ describe('portable settings', () => {
         const merged = mergePortableSettings(DEFAULT_SETTINGS, parsed.file.settings, ['chatgptDirectory']);
         expect(createSettingsFile(merged, '6.4.0').settings.chatgptDirectory).toMatchObject({ enabled: false, mode: 'grouped' });
     });
-    it.each([{ railScale: 55 }, { outlineScale: 210 }, { previewFontSizePx: 25 }])('rejects invalid new directory preferences %j', settings => {
+    it.each([{ railScale: 55 }, { outlineScale: 210 }, { outlinePosition: 'sidebar' }, { outlineTrigger: 'instant' }, { outlineLevels: 'three' }, { outlineCollapsed: 'yes' }, { previewFontSizePx: 25 }])('rejects invalid new directory preferences %j', settings => {
         expect(() => parseSettingsFile(file({ chatgptDirectory: settings }))).toThrow();
     });
 

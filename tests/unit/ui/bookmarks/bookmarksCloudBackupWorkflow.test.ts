@@ -34,12 +34,54 @@ describe('BookmarksCloudBackupWorkflow', () => {
             snapshotModal.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!.click();
             await vi.waitFor(() => expect(shadow.querySelector('.import-merge-review')).toBeTruthy());
             const review = shadow.querySelector('.import-merge-review')!;
+            expect(review.textContent).not.toMatch(/importedStatus|importMergeImportedBookmarksDetail|Import successful|Imported successfully|导入成功|已新增或更新/i);
+            expect(review.querySelector('[data-role="planned-bookmarks"]')?.textContent).toContain('1');
+            expect(review.querySelectorAll('.merge-summary-item')).toHaveLength(1);
             expect(review.querySelector('.merge-summary-item')?.classList.contains('aimd-material-card')).toBe(true);
             expect(review.querySelector('.merge-entry')?.classList.contains('aimd-material-card')).toBe(true);
+            expect(review.firstElementChild?.textContent).toContain('cloudBackupWillSkip');
             expect(client.applyRestore).not.toHaveBeenCalled();
             review.closest('.mock-modal')!.querySelector<HTMLButtonElement>('[data-action="modal-cancel"]')!.click();
             await Promise.resolve();
             expect(client.applyRestore).not.toHaveBeenCalled();
+        } finally {
+            host.remove();
+        }
+    });
+
+    it('keeps the Drive gear and file manager read-only on open, even with stale scheduling data', async () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const modal = new ModalHost(shadow);
+        const client = {
+            status: vi.fn(async () => ({ ok: true, data: {
+                connected: true, connectedAt: '2026-12-01', accountEmail: 'owner@example.org',
+                automatic: { enabled: true, state: 'scheduled' },
+            } })),
+            backupNow: vi.fn(), deleteSnapshot: vi.fn(),
+            listSnapshots: vi.fn(async () => ({ ok: true, data: {
+                snapshots: [{ snapshotId: 'old', name: 'Library.json', createdAt: '2026-12-01', size: 2048 }],
+            } })),
+        };
+        const workflow = new BookmarksCloudBackupWorkflow({ getModalHost: () => modal, client: client as any });
+        shadow.append(new CloudBackupSettingsPanel({ modal, actions: workflow.createSettingsActions() }).getElement());
+        try {
+            await vi.waitFor(() => expect(shadow.querySelector('[data-role="cloud-backup-google-drive-backup-now"]')).toBeTruthy());
+            const gear = shadow.querySelector<HTMLButtonElement>('[data-role="cloud-backup-google-drive-settings"]')!;
+            gear.focus();
+            gear.click();
+            await vi.waitFor(() => expect(shadow.querySelector('.cloud-backup-settings-modal')).toBeTruthy());
+            expect(shadow.querySelector('[data-role="cloud-backup-automatic"]')).toBeNull();
+            expect(shadow.textContent).not.toContain('cloudBackupDailyOn');
+            shadow.querySelector<HTMLButtonElement>('.cloud-backup-settings-modal__actions button:last-child')!.click();
+            await vi.waitFor(() => expect(shadow.querySelector('.cloud-backup-manager-name')?.textContent).toBe('Library.json'));
+            expect(client.backupNow).not.toHaveBeenCalled();
+            expect(client.deleteSnapshot).not.toHaveBeenCalled();
+            modal.closeTop();
+            await vi.waitFor(() => expect(shadow.querySelectorAll('.mock-modal-overlay')).toHaveLength(1));
+            modal.closeTop();
+            await vi.waitFor(() => expect(shadow.activeElement).toBe(gear));
         } finally {
             host.remove();
         }

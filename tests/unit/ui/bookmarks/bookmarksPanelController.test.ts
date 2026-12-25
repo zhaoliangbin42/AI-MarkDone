@@ -152,6 +152,7 @@ describe('BookmarksPanelController', () => {
 
         expect(bulkMoveMock).toHaveBeenCalledWith({
             items: [{ kind: 'message', url: 'https://chat.openai.com/c/123', position: 8 }],
+            expectedSelectionHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
             targetFolderPath: 'Archive',
         });
     });
@@ -183,6 +184,7 @@ describe('BookmarksPanelController', () => {
             platform: 'ChatGPT',
             folderPath: 'Import',
             timestamp: 123456,
+            expectedSelectionHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
             options: { saveContextOnly: false, updateExisting: true },
         });
     });
@@ -487,6 +489,117 @@ describe('BookmarksPanelController', () => {
         )).toEqual(new Set());
     });
 
+    async function selectedLibrary() {
+        const { BookmarksPanelController } = await import('@/ui/content/bookmarks/BookmarksPanelController');
+        const controller = new BookmarksPanelController({} as any);
+        const url = 'https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc';
+        const records = [1, 2].map(position => ({
+            kind: 'message' as const, url, position, messageId: 'legacy-' + position,
+            urlWithoutProtocol: url.slice(8), platform: 'ChatGPT', timestamp: 1, title: 'Match ' + position,
+            userMessage: 'Q', aiResponse: 'A', folderPath: 'Work/Notes',
+        }));
+        const refresh = async () => {
+            const folderPaths = ['Work', 'Work/Notes', 'Other'];
+            listMock.mockResolvedValueOnce({ ok: true, data: { bookmarks: structuredClone(records) } });
+            foldersListMock.mockResolvedValueOnce({ ok: true, data: {
+                folderPaths, folders: folderPaths.map(path => ({ path, name: path, depth: path.split('/').length, createdAt: 1, updatedAt: 1 })),
+            } });
+            await controller.refreshAll();
+        };
+        await refresh();
+        return { controller, records, refresh };
+    }
+
+    it.each(['row', 'invert', 'subfolder'])('excludes unchecked descendants from recursive deletion (%s)', async mode => {
+        const { controller, records } = await selectedLibrary();
+        controller.toggleFolderSelection('Work');
+        controller.toggleFolderSelection('Other');
+        if (mode === 'row') controller.toggleBookmarkSelection(records[0]!);
+        if (mode === 'invert') controller.invertBookmarkSelection([records[0]!]);
+        if (mode === 'subfolder') controller.toggleFolderSelection('Work/Notes');
+        expect(controller.getSelectedFolderPaths()).toEqual(['Other']);
+        expect(controller.getSelectedBookmarkItems()).toHaveLength(mode === 'subfolder' ? 0 : 1);
+        await controller.batchDelete();
+        expect(bulkRemoveMock).toHaveBeenCalledWith(expect.objectContaining({ folderPaths: ['Other'] }));
+    });
+
+    it('does not silently expand a selected folder when new records arrive', async () => {
+        const { controller, records, refresh } = await selectedLibrary();
+        controller.toggleFolderSelection('Work');
+        records.push({ ...records[0]!, position: 3, messageId: 'new' });
+        await refresh();
+        expect(controller.getSelectedFolderPaths()).toEqual([]);
+        expect(controller.getSelectedBookmarkItems()).toHaveLength(2);
+    });
+
+    it('drops changed search matches after a refresh but retains the other selected page', async () => {
+        const { controller, records, refresh } = await selectedLibrary();
+        controller.setQuery('Match');
+        controller.selectBookmarks(records);
+        records[0]!.title = 'Renamed';
+        await refresh();
+        expect(controller.getSelectedBookmarkItems()).toEqual([expect.objectContaining({ position: 2 })]);
+    });
+
+    it('selects the intended legacy position even with repeated stable message IDs', async () => {
+        const { controller, records, refresh } = await selectedLibrary();
+        records[1]!.messageId = records[0]!.messageId;
+        await refresh();
+        controller.toggleBookmarkSelection(records[1]!);
+        expect(controller.getSelectedBookmarkItems()).toEqual([expect.objectContaining({ position: 2 })]);
+        controller.toggleBookmarkSelection(records[0]!);
+        expect(controller.getSelectedBookmarkItems()).toHaveLength(2);
+    });
+
+    it('rejects a replacement selection while a confirmation is open', async () => {
+        const { controller, records } = await selectedLibrary();
+        controller.toggleBookmarkSelection(records[0]!);
+        const reviewed = controller.captureBatchSelection();
+        controller.clearSelection();
+        controller.toggleBookmarkSelection(records[1]!);
+        expect((await controller.batchDelete(reviewed)).ok).toBe(false);
+        expect((await controller.batchMove('Other', reviewed)).ok).toBe(false);
+        expect(bulkRemoveMock).not.toHaveBeenCalled();
+        expect(bulkMoveMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps a stale confirmation from deleting new rows via the real management bar', async () => {
+        const { BookmarksTabView } = await import('@/ui/content/bookmarks/ui/tabs/BookmarksTabView');
+        const { createNoopBookmarksTabActions } = await import('@/ui/content/bookmarks/ui/tabs/bookmarksTabActions');
+        const { controller, records, refresh } = await selectedLibrary();
+        let confirm!: (value: boolean) => void;
+        const actions = { ...createNoopBookmarksTabActions(),
+            confirmDeleteSelected: vi.fn(() => new Promise<boolean>(resolve => { confirm = resolve; })),
+            alertError: vi.fn(async () => undefined),
+        };
+        const view = new BookmarksTabView({ controller, actions });
+        const host = document.createElement('div');
+        const shadow = host.attachShadow({ mode: 'open' });
+        document.body.append(host);
+        shadow.append(view.getNavigationElement(), view.getElement());
+        const unsubscribe = controller.subscribe(snapshot => view.update(snapshot));
+        const click = (selector: string) => {
+            const target = shadow.querySelector<HTMLElement>(selector)!;
+            target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            target.click();
+        };
+        try {
+            click('[data-action="manage-library"]');
+            click('.library-bookmark-record input');
+            click('[data-action="batch-delete"]');
+            expect(actions.confirmDeleteSelected).toHaveBeenCalledWith({ bookmarks: 1, folders: 0 });
+            records[0]!.title = 'Changed while waiting';
+            await refresh();
+            confirm(true);
+            await vi.waitFor(() => expect(actions.alertError).toHaveBeenCalledOnce());
+            expect(bulkRemoveMock).not.toHaveBeenCalled();
+        } finally {
+            unsubscribe();
+            view.destroy();
+            host.remove();
+        }
+    });
+
     it('includes checked folder paths when batch deleting a selected folder', async () => {
         const { BookmarksPanelController } = await import('@/ui/content/bookmarks/BookmarksPanelController');
         const controller = new BookmarksPanelController({} as any);
@@ -527,6 +640,7 @@ describe('BookmarksPanelController', () => {
         expect(bulkRemoveMock).toHaveBeenCalledWith({
             items: [{ kind: 'message', url: 'https://chat.openai.com/c/123', position: 8 }],
             folderPaths: ['Work', 'Work/Research'],
+            expectedSelectionHash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
         });
     });
 

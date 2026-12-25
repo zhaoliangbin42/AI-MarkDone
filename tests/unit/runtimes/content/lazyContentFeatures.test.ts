@@ -15,6 +15,34 @@ import {
 import { createAppearanceSnapshot } from '@/style/appearance';
 
 describe('lazy content features', () => {
+    it('opens cold Reader and save dialogs with the appearance received during module loading', async () => {
+        let finish!: (module: unknown) => void;
+        const loader = new ContentFeatureModuleLoader(() => new Promise(resolve => { finish = resolve; }) as any);
+        const reader = createLazyReaderPanel(loader);
+        const messages = createLazySaveMessagesDialog(loader);
+        const bookmark = createLazyBookmarkSaveDialog(loader);
+        const panel = {
+            setAppearance: vi.fn(), setReaderSettingsController: vi.fn(), setPromptManagerController: vi.fn(), show: vi.fn(),
+        };
+        const exportDialog = { setAppearance: vi.fn(), open: vi.fn() };
+        const saveDialog = { setAppearance: vi.fn(), open: vi.fn() };
+        const pending = [
+            reader.show([], 0, 'light'),
+            messages.open({} as any, 'light'),
+            bookmark.open({ theme: 'light', userPrompt: 'Question' }),
+        ];
+        const latest = createAppearanceSnapshot('dark', { accentColor: '#cc3399', baseFontScale: 1.25 });
+        for (const surface of [reader, messages, bookmark]) surface.setAppearance(latest);
+        finish({
+            setContentFeatureLocale: vi.fn(), createReaderPanel: () => panel,
+            getSaveMessagesDialog: () => exportDialog, getBookmarkSaveDialog: () => saveDialog,
+        });
+        await Promise.all(pending);
+        for (const surface of [panel, exportDialog, saveDialog]) expect(surface.setAppearance).toHaveBeenLastCalledWith(latest);
+        expect.soft(panel.show).toHaveBeenCalledWith([], 0, 'dark', undefined);
+        expect.soft(exportDialog.open).toHaveBeenCalledWith({}, 'dark');
+        expect.soft(saveDialog.open).toHaveBeenCalledWith(expect.objectContaining({ theme: 'dark', userPrompt: 'Question' }));
+    });
     it('keeps the latest Reader open intent after a close during feature loading', async () => {
         let finish!: (module: unknown) => void;
         const readerInstance = {

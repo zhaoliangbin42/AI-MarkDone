@@ -157,6 +157,11 @@ export function normalizeChatGPTDirectorySettings(value: unknown): AppSettings['
         railScale: normalizeNavigationScale(record.railScale),
         outlineEnabled: record.outlineEnabled !== false,
         outlineScale: normalizeNavigationScale(record.outlineScale),
+        outlinePosition: record.outlinePosition === 'reply' ? 'reply' : DEFAULT_SETTINGS.chatgptDirectory.outlinePosition,
+        outlineCollapsed: record.outlineCollapsed === true,
+        outlineLevels: record.outlineLevels === 'one' || record.outlineLevels === 'two'
+            ? record.outlineLevels : DEFAULT_SETTINGS.chatgptDirectory.outlineLevels,
+        outlineTrigger: record.outlineTrigger === 'click' ? 'click' : DEFAULT_SETTINGS.chatgptDirectory.outlineTrigger,
         previewFontSizePx: normalizeChatGPTDirectoryPreviewFontSizePx(record.previewFontSizePx ?? (typeof record.previewFontScale === 'number' ? 13 * record.previewFontScale / 100 : undefined)),
         previewMaxChars: normalizeChatGPTDirectoryPreviewMaxChars((record as any).previewMaxChars),
         previewAssistant: typeof record.previewAssistant === 'boolean' ? record.previewAssistant : DEFAULT_SETTINGS.chatgptDirectory.previewAssistant,
@@ -246,9 +251,6 @@ export function normalizeChatGPTBehaviorSettings(value: unknown): AppSettings['c
         showComposerAnnotationControl: Boolean(record.showComposerAnnotationControl ?? true),
         showInputEnhancementControl: Boolean(record.showInputEnhancementControl ?? true),
         showRefreshNavigationControl: Boolean(record.showRefreshNavigationControl ?? true),
-        autoLoadDirectoryOnOpen: typeof record.autoLoadDirectoryOnOpen === 'boolean'
-            ? record.autoLoadDirectoryOnOpen
-            : DEFAULT_SETTINGS.chatgptBehavior.autoLoadDirectoryOnOpen,
         pinnedPageControls: Array.isArray(record.pinnedPageControls)
             ? [...new Set(record.pinnedPageControls.filter((value): value is PageControlAction => PAGE_CONTROL_ACTIONS.includes(value as PageControlAction)))] : [],
         promptAutocomplete: Boolean((record as any).promptAutocomplete ?? DEFAULT_SETTINGS.chatgptBehavior.promptAutocomplete),

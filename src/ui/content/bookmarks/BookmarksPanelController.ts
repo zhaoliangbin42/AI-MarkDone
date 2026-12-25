@@ -10,6 +10,7 @@ import type { SiteAdapter } from '../../../drivers/content/adapters/base';
 import { createConversationDocumentKeyV1, type ConversationContentSourceV1 } from '../../../contracts/conversationContent';
 import type { ConversationNavigationPortV1 } from '../../../contracts/conversationNavigation';
 import type { DiscoveryDiagnosticsSnapshotV1 } from '../../../contracts/conversationDiscoveryDiagnostics';
+import { hashBookmarkSelection } from '../../../core/bookmarks/selection';
 import { PathUtils } from '../../../core/bookmarks/path';
 import { bookmarksClient } from '../../../drivers/shared/clients/bookmarksClient';
 import type { BookmarksBulkItem } from '../../../contracts/protocol';
@@ -53,7 +54,13 @@ import {
     type AppearanceSnapshot,
 } from '../../../style/appearance';
 
-export type BookmarkIdentityKey = string; // Message ID based when available; otherwise legacy URL and position.
+export type BookmarkIdentityKey = string;
+
+type BatchSelection = {
+    keys: Set<string>;
+    records: Bookmark[];
+    folderPaths: string[];
+};
 
 declare global {
     interface Window {
@@ -235,7 +242,7 @@ export class BookmarksPanelController {
             visibleBookmarks: vm.bookmarks.length,
             folderTreeRoots: vm.folderTree.length,
             selectedKeys: this.state.selectedKeys.size,
-            query: this.state.query,
+            queryLength: this.state.query.length,
             sortMode: this.state.sortMode,
         });
         return {
@@ -279,6 +286,7 @@ export class BookmarksPanelController {
         ]);
         if (seq !== this.refreshSeq) return;
 
+        const reviewed = this.state.selectedKeys.size && listRes.ok ? this.captureBatchSelection() : null;
         if (listRes.ok) {
             this.bookmarks = listRes.data.bookmarks;
             if (this.conversationContentSource) {
@@ -290,6 +298,7 @@ export class BookmarksPanelController {
             this.folderPaths = foldersRes.data.folderPaths;
         }
         this.invalidateFolderCheckboxStateIndex();
+        if (reviewed) this.reconcileSelection(reviewed);
         if (storageUsageRes.ok) this.storageUsage = storageUsageRes.data;
         const refreshFailure = selectRefreshFailure([listRes, foldersRes]);
         this.dataState = refreshFailure
@@ -305,13 +314,12 @@ export class BookmarksPanelController {
         } else {
             this.setStatus('');
         }
-
-        this.emit();
     }
 
     async refreshUiState(): Promise<void> {
         const res = await bookmarksClient.uiStateGetLastSelectedFolderPath();
         if (!res.ok) return;
+        if (this.state.selectedFolderPath !== (res.data.value ?? null)) this.resetSelection();
         this.state.selectedFolderPath = res.data.value ?? null;
         this.state.expandedPaths = expandPathChain(this.state.selectedFolderPath, this.state.expandedPaths);
         this.emit();
@@ -435,11 +443,13 @@ export class BookmarksPanelController {
     }
 
     setQuery(query: string): void {
+        if (this.state.query !== query) this.resetSelection();
         this.state.query = query;
         this.emit();
     }
 
     setKindFilter(kind: BookmarksKindFilter): void {
+        if (this.state.kind !== kind) this.resetSelection();
         this.state.kind = kind;
         this.emit();
     }
@@ -450,11 +460,13 @@ export class BookmarksPanelController {
     }
 
     toggleRecursive(): void {
+        this.resetSelection();
         this.state.recursive = !this.state.recursive;
         this.emit();
     }
 
     selectFolder(path: string | null): void {
+        if (this.state.selectedFolderPath !== path) this.resetSelection();
         this.state.selectedFolderPath = path;
         this.state.expandedPaths = expandPathChain(path, this.state.expandedPaths);
         this.emit();
@@ -501,7 +513,7 @@ export class BookmarksPanelController {
         } else {
             allKeys.forEach((k) => this.state.selectedKeys.add(k));
         }
-        this.invalidateFolderCheckboxStateIndex();
+        this.reconcileFolderSelection();
         this.emit();
     }
 
@@ -510,7 +522,7 @@ export class BookmarksPanelController {
         const key = bookmarkKey(id);
         if (this.state.selectedKeys.has(key)) this.state.selectedKeys.delete(key);
         else this.state.selectedKeys.add(key);
-        this.invalidateFolderCheckboxStateIndex();
+        this.reconcileFolderSelection();
         this.emit();
     }
 
@@ -534,13 +546,47 @@ export class BookmarksPanelController {
             else this.state.selectedKeys.add(key);
         }
         if (keys.size === 0) return;
-        this.invalidateFolderCheckboxStateIndex();
+        this.reconcileFolderSelection();
         this.emit();
     }
 
-    clearSelection(): void {
+    // An explicit folder key authorizes recursive deletion. It must disappear
+    // whenever even one descendant is no longer checked.
+    private reconcileFolderSelection(): void {
+        this.invalidateFolderCheckboxStateIndex();
+        const incomplete = getSelectedFolderPaths(this.state.selectedKeys)
+            .filter(path => !this.getFolderCheckboxState(path).checked);
+        for (const path of incomplete) this.state.selectedKeys.delete(folderKey(path));
+        if (incomplete.length) this.invalidateFolderCheckboxStateIndex();
+    }
+
+    private reconcileSelection(reviewed: BatchSelection): void {
+        const records = new Map(this.bookmarks.map(record => [getBookmarkIdentityKey(record), record]));
+        const folders = new Set(this.folderPaths);
+        for (const path of reviewed.folderPaths) {
+            if (!folders.has(path)) {
+                for (const parent of PathUtils.getPathChain(path)) this.state.selectedKeys.delete(folderKey(parent));
+            }
+        }
+        for (const old of reviewed.records) {
+            const id = getBookmarkIdentityKey(old);
+            const next = records.get(id);
+            if (next && old.folderPath === next.folderPath && old.title === next.title && old.timestamp === next.timestamp
+                && old.userMessage === next.userMessage && old.aiResponse === next.aiResponse) continue;
+            this.state.selectedKeys.delete(bookmarkKey(id));
+            for (const parent of PathUtils.getPathChain(old.folderPath)) this.state.selectedKeys.delete(folderKey(parent));
+        }
+        this.reconcileFolderSelection();
+    }
+
+    private resetSelection(): void {
         this.state.selectedKeys.clear();
         this.invalidateFolderCheckboxStateIndex();
+    }
+
+    clearSelection(): void {
+        if (!this.state.selectedKeys.size) return;
+        this.resetSelection();
         this.emit();
     }
 
@@ -561,33 +607,21 @@ export class BookmarksPanelController {
         this.setStatus(ok ? t('btnCopied') : t('copyFailed'));
     }
 
-    async deleteBookmark(bookmark: Bookmark): Promise<void> {
+    async deleteBookmark(bookmark: Bookmark): Promise<Result<any>> {
+        const items = getSelectedBookmarkItems({
+            bookmarks: [bookmark], selectedKeys: new Set([bookmarkKey(getBookmarkIdentityKey(bookmark))]),
+        });
+        if (!items.length) return this.selectionChanged();
+        const res = await bookmarksClient.bulkRemove({ items, expectedSelectionHash: await hashBookmarkSelection([bookmark]) });
+        if (!res.ok) return this.checkBatchResult(res);
         if (bookmark.kind === 'page') {
-            const res = await bookmarksClient.pageRemove({ url: bookmark.url });
-            if (!res.ok) {
-                this.setStatus(res.message);
-                return;
-            }
-            if (this.pageBookmarkUrl && isSamePageUrl(this.pageBookmarkUrl, bookmark.url)) {
-                this.pageBookmarkSaved = false;
-            }
-            await this.refreshAll();
-            this.setStatus(t('deletedStatus'));
-            return;
-        }
-        if (typeof bookmark.position !== 'number') return;
-        const res = await bookmarksClient.bulkRemove({ items: [{
-            kind: 'message', url: bookmark.url, position: bookmark.position, messageId: bookmark.messageId,
-        }] });
-        if (!res.ok) {
-            this.setStatus(res.message);
-            return;
-        }
-        if (this.positionsUrl && isSamePageUrl(this.positionsUrl, bookmark.url)) {
+            if (this.pageBookmarkUrl && isSamePageUrl(this.pageBookmarkUrl, bookmark.url)) this.pageBookmarkSaved = false;
+        } else if (bookmark.position !== undefined && this.positionsUrl && isSamePageUrl(this.positionsUrl, bookmark.url)) {
             this.positionsForCurrentUrl.delete(bookmark.position);
         }
         await this.refreshAll();
         this.setStatus(t('deletedStatus'));
+        return res;
     }
 
     async exportAll(preserveStructure: boolean): Promise<Result<{ payload: any }>> {
@@ -595,11 +629,11 @@ export class BookmarksPanelController {
     }
 
     async exportSelected(preserveStructure: boolean): Promise<Result<{ payload: any }>> {
-        const items = getSelectedBookmarkItems({
-            bookmarks: this.bookmarks,
-            selectedKeys: this.state.selectedKeys,
-        });
-        return bookmarksClient.exportSelected({ items, preserveStructure });
+        const reviewed = this.captureBatchSelection();
+        const batch = await this.prepareBatch(reviewed, false);
+        if (!batch) return this.selectionChanged();
+        const result = await bookmarksClient.exportSelected({ ...batch, preserveStructure });
+        return this.checkBatchResult(result);
     }
 
     async importJsonText(jsonText: string, saveContextOnly: boolean): Promise<Result<any>> {
@@ -630,6 +664,7 @@ export class BookmarksPanelController {
     async renameBookmark(bookmark: Bookmark, title: string): Promise<Result<any>> {
         if (bookmark.kind === 'page') {
             const res = await bookmarksClient.pageSave({
+                expectedSelectionHash: await hashBookmarkSelection([bookmark]),
                 url: bookmark.url,
                 title,
                 platform: bookmark.platform,
@@ -637,12 +672,13 @@ export class BookmarksPanelController {
                 timestamp: bookmark.timestamp,
             });
             if (res.ok) await this.refreshAll();
-            return res;
+            return this.checkBatchResult(res);
         }
         if (typeof bookmark.position !== 'number' || typeof bookmark.userMessage !== 'string') {
             return createProtocolClientFailure('INVALID_REQUEST', 'Invalid message bookmark');
         }
         const res = await bookmarksClient.save({
+            expectedSelectionHash: await hashBookmarkSelection([bookmark]),
             url: bookmark.url,
             position: bookmark.position,
             messageId: bookmark.messageId ?? null,
@@ -655,7 +691,7 @@ export class BookmarksPanelController {
             options: { saveContextOnly: false, updateExisting: true },
         });
         if (res.ok) await this.refreshAll();
-        return res;
+        return this.checkBatchResult(res);
     }
 
     async moveFolder(sourcePath: string, targetParentPath: string): Promise<Result<any>> {
@@ -670,31 +706,58 @@ export class BookmarksPanelController {
         return res;
     }
 
-    async batchDelete(): Promise<Result<any>> {
-        const items = getSelectedBookmarkItems({
-            bookmarks: this.bookmarks,
-            selectedKeys: this.state.selectedKeys,
-        });
-        const folderPaths = getSelectedFolderPaths(this.state.selectedKeys);
-        const res = await bookmarksClient.bulkRemove({ items, folderPaths });
-        if (res.ok) {
-            await this.refreshAll();
-            this.clearSelection();
-        }
-        return res;
+    captureBatchSelection(): BatchSelection {
+        const keys = new Set(this.state.selectedKeys);
+        return {
+            keys,
+            records: this.bookmarks.filter(record => keys.has(bookmarkKey(getBookmarkIdentityKey(record)))),
+            folderPaths: getSelectedFolderPaths(keys),
+        };
     }
 
-    async batchMove(targetFolderPath: string): Promise<Result<any>> {
-        const items = getSelectedBookmarkItems({
-            bookmarks: this.bookmarks,
-            selectedKeys: this.state.selectedKeys,
-        });
-        const res = await bookmarksClient.bulkMove({ items, targetFolderPath });
-        if (res.ok) {
+    private async prepareBatch(reviewed: BatchSelection, deleting: boolean) {
+        const { keys, records, folderPaths } = reviewed;
+        if (!keys.size || records.length + folderPaths.length !== keys.size || (!deleting && !records.length)) return null;
+        const items = getSelectedBookmarkItems({ bookmarks: records, selectedKeys: keys });
+        if (items.length !== records.length) return null;
+        const expectedSelectionHash = await hashBookmarkSelection(records, deleting ? folderPaths : []);
+        if (this.dataState.kind !== 'ready' || keys.size !== this.state.selectedKeys.size
+            || [...keys].some(key => !this.state.selectedKeys.has(key))) return null;
+        return { items, expectedSelectionHash };
+    }
+
+    private selectionChanged() {
+        return createProtocolClientFailure('CONFLICT', t('librarySelectionChanged'));
+    }
+
+    private async checkBatchResult<T>(result: Result<T>): Promise<Result<T>> {
+        if (!result.ok && result.errorCode === 'CONFLICT') {
             await this.refreshAll();
-            this.clearSelection();
+            return this.selectionChanged();
         }
-        return res;
+        return result;
+    }
+
+    async batchDelete(reviewed = this.captureBatchSelection()): Promise<Result<any>> {
+        const batch = await this.prepareBatch(reviewed, true);
+        if (!batch) return this.selectionChanged();
+        const result = await bookmarksClient.bulkRemove({ ...batch, folderPaths: reviewed.folderPaths });
+        if (result.ok) {
+            this.clearSelection();
+            await this.refreshAll();
+        }
+        return this.checkBatchResult(result);
+    }
+
+    async batchMove(targetFolderPath: string, reviewed = this.captureBatchSelection()): Promise<Result<any>> {
+        const batch = await this.prepareBatch(reviewed, false);
+        if (!batch) return this.selectionChanged();
+        const result = await bookmarksClient.bulkMove({ ...batch, targetFolderPath });
+        if (result.ok) {
+            this.clearSelection();
+            await this.refreshAll();
+        }
+        return this.checkBatchResult(result);
     }
 
     async moveBookmark(bookmark: Bookmark, targetFolderPath: string): Promise<Result<any>> {
@@ -704,12 +767,13 @@ export class BookmarksPanelController {
         if (!item) return createProtocolClientFailure('INVALID_REQUEST', 'Invalid bookmark');
         const res = await bookmarksClient.bulkMove({
             items: [item],
+            expectedSelectionHash: await hashBookmarkSelection([bookmark]),
             targetFolderPath,
         });
         if (res.ok) {
             await this.refreshAll();
         }
-        return res;
+        return this.checkBatchResult(res);
     }
 
     async goToBookmark(bookmark: Bookmark): Promise<void> {

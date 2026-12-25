@@ -252,6 +252,7 @@ const promptAutocompleteOpenManager = vi.fn(async () => undefined);
 const promptAutocompleteSetAppearance = vi.fn();
 const promptAutocompleteSetEnabled = vi.fn();
 const promptAutocompleteSetFormulaAuthoringEnabled = vi.fn();
+const promptAutocompleteSetAnnotationComposer = vi.fn();
 const promptAutocompleteCtor = vi.fn(function () {
     return {
         init: promptAutocompleteInit,
@@ -260,6 +261,7 @@ const promptAutocompleteCtor = vi.fn(function () {
         setAppearance: promptAutocompleteSetAppearance,
         setEnabled: promptAutocompleteSetEnabled,
         setFormulaAuthoringEnabled: promptAutocompleteSetFormulaAuthoringEnabled,
+        setAnnotationComposer: promptAutocompleteSetAnnotationComposer,
     };
 });
 const pageWidthInit = vi.fn();
@@ -374,9 +376,11 @@ const buildReaderSessionSnapshot = vi.fn(async (input: any) => ({
 let modalConfirmResult = true;
 const modalConfirm = vi.fn(async () => modalConfirmResult);
 const overlayUnmount = vi.fn();
+const noticeSetAppearance = vi.fn();
 const overlaySessionCtor = vi.fn(function () {
     return {
         modalHost: { confirm: modalConfirm },
+        setAppearance: noticeSetAppearance,
         unmount: overlayUnmount,
     };
 });
@@ -574,8 +578,8 @@ vi.mock('@/runtimes/content/ChatGPTConversationContentRuntime', () => ({
     ChatGPTConversationContentRuntime: contentRuntimeCtor,
 }));
 
-vi.mock('@/runtimes/content/chatgptDirectoryAutoLoad', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@/runtimes/content/chatgptDirectoryAutoLoad')>(),
+vi.mock('@/runtimes/content/chatgptDirectoryRefresh', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@/runtimes/content/chatgptDirectoryRefresh')>(),
     refreshChatGPTMessageDirectory: refreshDirectory,
 }));
 
@@ -671,7 +675,7 @@ afterEach(() => {
 });
 
 describe('content runtime entry', () => {
-    it('automatically refreshes the open conversation only after settings are confirmed', async () => {
+    it('does not refresh an open conversation when settings arrive', async () => {
         const originalUrl = window.location.href;
         window.history.replaceState({}, '', '/c/auto-directory-initial');
         vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
@@ -683,28 +687,6 @@ describe('content runtime entry', () => {
             expect(refreshDirectory).not.toHaveBeenCalled();
             settingsSubscriber!({ settings: DEFAULT_SETTINGS });
             settingsSubscriber!({ settings: DEFAULT_SETTINGS });
-            expect(refreshDirectory).toHaveBeenCalledExactlyOnceWith(window, window.location.href, true);
-        } finally {
-            window.dispatchEvent(new Event('pagehide'));
-            window.history.replaceState({}, '', originalUrl);
-        }
-    });
-
-    it.each(['preference', 'hidden directory', 'disabled platform', 'draft', 'streaming'] as const)('skips automatic refresh with %s', async (reason) => {
-        const originalUrl = window.location.href;
-        window.history.replaceState({}, '', '/c/auto-directory-skipped');
-        vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
-        isComposerStreaming.mockReturnValue(reason === 'streaming');
-        readComposer.mockReturnValue({ ok: true, kind: 'contenteditable', text: reason === 'draft' ? 'Unsent text' : '' });
-        try {
-            vi.resetModules();
-            const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
-            await import('@/runtimes/content/entry');
-            const settings = structuredClone(DEFAULT_SETTINGS);
-            if (reason === 'preference') settings.chatgptBehavior.autoLoadDirectoryOnOpen = false;
-            if (reason === 'hidden directory') settings.chatgptDirectory.enabled = false;
-            if (reason === 'disabled platform') settings.platforms.chatgpt = false;
-            settingsSubscriber!({ settings });
             expect(refreshDirectory).not.toHaveBeenCalled();
         } finally {
             window.dispatchEvent(new Event('pagehide'));
@@ -712,7 +694,7 @@ describe('content runtime entry', () => {
         }
     });
 
-    it('waits for a saved conversation selected from a link and ignores a newly sent conversation', async () => {
+    it('does not refresh on a new chat or a saved conversation link', async () => {
         const originalUrl = window.location.href;
         window.history.replaceState({}, '', '/');
         vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
@@ -722,12 +704,12 @@ describe('content runtime entry', () => {
             const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
             await import('@/runtimes/content/entry');
             settingsSubscriber!({ settings: DEFAULT_SETTINGS });
-            const publish = subscribeContentRuntimeSurface.mock.calls.at(-1)![0];
-            const publishConversation = (conversationId: string, obtained = true) => publish({
+            const listeners = subscribeContentRuntimeSurface.mock.calls.map(([listener]) => listener);
+            const publishConversation = (conversationId: string, obtained = true) => listeners.forEach(publish => publish({
                 document: { conversationId },
                 snapshot: obtained ? {} : null,
                 obtainedTurns: [],
-            } as ConversationSurfaceFrameV1);
+            } as ConversationSurfaceFrameV1));
 
             window.history.replaceState({}, '', '/c/newly-sent-chat');
             publishConversation('newly-sent-chat');
@@ -745,7 +727,7 @@ describe('content runtime entry', () => {
 
             publishConversation('saved-conversation');
             publishConversation('saved-conversation');
-            expect(refreshDirectory).toHaveBeenCalledExactlyOnceWith(window, link.href, true);
+            expect(refreshDirectory).not.toHaveBeenCalled();
         } finally {
             window.dispatchEvent(new Event('pagehide'));
             window.history.replaceState({}, '', originalUrl);
@@ -776,6 +758,30 @@ describe('content runtime entry', () => {
         } });
         expect(directorySetPromptLabelMode).toHaveBeenCalledExactlyOnceWith('headTail');
         expect(directorySetPreviewToolbarFactory).toHaveBeenCalledOnce();
+    });
+
+    it('skips unchanged host controls on unrelated broadcasts but reapplies them after suspension', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const consumers = [
+            messageStepperSetVisible, messageStepperSetPageBookmarkControlVisible,
+            messageStepperSetDetachedReaderControlVisible, messageStepperSetPromptControlVisible,
+            composerInputEnhancementSetSettings,
+        ];
+        for (const consumer of consumers) consumer.mockClear();
+        settings.appearance.fontSizePx = 18;
+        settingsSubscriber!({ settings });
+        settingsSubscriber!({ settings: structuredClone(settings) });
+        for (const consumer of consumers) expect(consumer).not.toHaveBeenCalled();
+
+        settings.platforms.chatgpt = false;
+        settingsSubscriber!({ settings });
+        settings.platforms.chatgpt = true;
+        settingsSubscriber!({ settings });
+        for (const consumer of consumers) expect(consumer).toHaveBeenCalledOnce();
     });
 
     it('passes the navigation origin to the shared driver without widening page-control recovery', async () => {
@@ -813,10 +819,7 @@ describe('content runtime entry', () => {
         await controller.onChange({ showOutlineInReader: false });
 
         expect(settingsGetCategoryResult).toHaveBeenCalledWith('reader');
-        expect(settingsSetCategoryResult).toHaveBeenCalledWith('reader', {
-            ...canonicalReader,
-            showOutlineInReader: false,
-        });
+        expect(settingsSetCategoryResult).toHaveBeenCalledWith('reader', { showOutlineInReader: false });
     });
 
     it('rolls Reader preview back when the canonical settings write is not confirmed', async () => {
@@ -852,7 +855,7 @@ describe('content runtime entry', () => {
         expect(reader?.setReaderSettings).toHaveBeenCalledWith(settings.reader);
     });
 
-    it('serializes Reader settings writes and composes each patch from the latest confirmed settings', async () => {
+    it('serializes only changed Reader fields and never replaces a newer broadcast with an old write result', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         const settings = structuredClone(DEFAULT_SETTINGS);
         settingsGetCached.mockReturnValue(settings);
@@ -874,14 +877,17 @@ describe('content runtime entry', () => {
         await Promise.resolve();
         expect(settingsSetCategoryResult).toHaveBeenCalledTimes(1);
 
+        const latest = structuredClone(settings);
+        latest.reader.bodyFontSizePx = 18;
+        latest.reader.readingStyle = 'book';
+        latest.reader.showOutlineInReader = false;
+        settingsSubscriber!({ settings: latest });
         resolveFirstWrite?.({ ok: true, data: { category: 'reader' } });
         await Promise.all([firstWrite, secondWrite]);
 
-        expect(settingsSetCategoryResult).toHaveBeenNthCalledWith(2, 'reader', {
-            ...settings.reader,
-            bodyFontSizePx: 22,
-            showOutlineInReader: false,
-        });
+        expect(settingsSetCategoryResult).toHaveBeenNthCalledWith(1, 'reader', { bodyFontSizePx: 22 });
+        expect(settingsSetCategoryResult).toHaveBeenNthCalledWith(2, 'reader', { showOutlineInReader: false });
+        expect(reader.setReaderSettings).toHaveBeenLastCalledWith(latest.reader);
     });
 
     it('keeps atomic selection active while switching the Markdown copy shortcut live', async () => {
@@ -1044,6 +1050,50 @@ describe('content runtime entry', () => {
         expect(messageStepperInit).not.toHaveBeenCalled();
     });
 
+    it('keeps host layout suspended across settings broadcasts and applies the latest snapshot once on resume', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        settings.platforms.chatgpt = false;
+        settingsSubscriber!({ settings });
+        expect(pageWidthDispose).toHaveBeenCalledOnce();
+        expect(officialNavigationDispose).toHaveBeenCalledOnce();
+
+        pageWidthSetScale.mockClear();
+        officialNavigationSetEnabled.mockClear();
+        composerInputEnhancementSetSettings.mockClear();
+        settings.chatgptBehavior.pageWidthScale = 150;
+        settings.chatgptDirectory.hideOfficialNavigation = true;
+        settingsSubscriber!({ settings });
+        settingsSubscriber!({ settings: structuredClone(settings) });
+        expect(pageWidthSetScale).not.toHaveBeenCalled();
+        expect(officialNavigationSetEnabled).not.toHaveBeenCalled();
+        expect(composerInputEnhancementSetSettings).not.toHaveBeenCalled();
+
+        settings.platforms.chatgpt = true;
+        settingsSubscriber!({ settings });
+        expect(pageWidthSetScale).toHaveBeenCalledExactlyOnceWith(150);
+        expect(officialNavigationSetEnabled).toHaveBeenCalledExactlyOnceWith(true);
+        expect(composerInputEnhancementSetSettings).toHaveBeenCalledOnce();
+    });
+
+    it('restores the annotation prompt action when autocomplete restarts', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        expect(promptAutocompleteSetAnnotationComposer).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+        settings.platforms.chatgpt = false;
+        settingsSubscriber!({ settings });
+        expect(promptAutocompleteDispose).toHaveBeenCalledOnce();
+        promptAutocompleteSetAnnotationComposer.mockClear();
+        settings.platforms.chatgpt = true;
+        settingsSubscriber!({ settings });
+        expect(promptAutocompleteSetAnnotationComposer).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+    });
+
     it('receives input enhancement settings without installing a composer configuration callback', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         adapterPlatformId = 'chatgpt';
@@ -1118,6 +1168,43 @@ describe('content runtime entry', () => {
         expect(messageToolbarsSetAppearance).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'light' }));
         settingsSubscriber!({ settings: { ...settings, appearance: { ...settings.appearance, themeMode: 'auto' } } });
         expect(messageToolbarsSetAppearance).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'dark' }));
+    });
+
+    it('keeps page tokens and open surfaces on the effective theme through host changes and accent reset', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.appearance = { themeMode: 'dark', accentColor: '#BB4488', fontSizePx: 20 };
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        expect.soft(document.documentElement.dataset.aimdTheme).toBe('dark');
+        document.documentElement.dataset.aimdTheme = 'dark';
+        themeListener?.('dark');
+        document.documentElement.dataset.aimdTheme = 'light';
+        themeListener?.('light');
+        expect.soft(document.documentElement.dataset.aimdTheme).toBe('dark');
+        for (const consumer of appearanceConsumers()) {
+            expect(consumer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+                theme: 'dark', overrides: { accentColor: '#bb4488', baseFontScale: 1.25 },
+            }));
+        }
+        settingsSubscriber!({ settings: { ...settings, appearance: DEFAULT_SETTINGS.appearance } });
+        expect(document.documentElement.dataset.aimdTheme).toBe('light');
+        for (const consumer of appearanceConsumers()) {
+            expect(consumer).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'light', overrides: { baseFontScale: 1 } }));
+        }
+    });
+
+    it('records the host theme from the detached Reader trigger so auto can be restored later', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.reader.detachedNoticeConfirmed = true;
+        settings.appearance.themeMode = 'dark';
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        await messageStepperCtor.mock.calls[0]?.[1]?.onOpenDetachedReader();
+        expect(buildReaderSessionSnapshot).toHaveBeenCalledWith(expect.objectContaining({ theme: 'light' }));
     });
 
     it('distributes one complete appearance snapshot to every top-level consumer', async () => {
@@ -1845,6 +1932,27 @@ describe('content runtime entry', () => {
         vi.resetModules(); await import('@/runtimes/content/entry');
         messageStepperCtor.mock.calls[0]?.[1]?.onToggleAnnotationPanel?.();
         expect(pageAnnotationTogglePanel).toHaveBeenCalledOnce();
+    });
+
+    it('updates the detached Reader notice from live settings only until dismissal', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.reader.detachedNoticeConfirmed = false;
+        settingsGetCached.mockReturnValue(settings);
+        let dismiss!: () => void;
+        modalConfirm.mockImplementationOnce(() => new Promise(resolve => { dismiss = () => resolve(false); }));
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const opening = messageStepperCtor.mock.calls[0][1].onOpenDetachedReader();
+        const changed = { ...settings, appearance: { themeMode: 'dark', accentColor: '#2266cc', fontSizePx: 20 } };
+        settingsSubscriber!({ settings: changed });
+        dismiss();
+        await opening;
+        settingsSubscriber!({ settings });
+        expect(noticeSetAppearance).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            theme: 'dark', overrides: { accentColor: '#2266cc', baseFontScale: 1.25 },
+        }));
+        expect(overlayUnmount).toHaveBeenCalledOnce();
     });
 
     it('does not create a detached reader session when the experimental notice is cancelled', async () => {

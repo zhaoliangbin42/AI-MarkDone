@@ -316,7 +316,8 @@ async function applyVariant(next: VisualHarnessVariant): Promise<void> {
         ? '真实页面控件会打开资料库与设置。'
         : 'The real page control opens Library and Settings.';
 
-    controller.setAppearance(createAppearanceSnapshot(next.theme));
+    const appearance = createAppearanceSnapshot(next.theme, { accentColor: fixtureParams.get('accent') ?? undefined });
+    controller.setAppearance(appearance);
     stepper = new ChatGPTMessageStepperController(adapter, {
         surface: {
             readFrame: () => ({ frameToken: 'fixture', surfaceToken: 'fixture', contentKind: 'ready', document: null, snapshot: null, projectionId: 'fixture', contentToken: 'fixture', obtainedTurns: [], pendingSurfaces: [] }),
@@ -329,7 +330,7 @@ async function applyVariant(next: VisualHarnessVariant): Promise<void> {
         onRefreshPageBookmarkState: () => ({ ok: true, saved: true }),
     });
     stepper.init();
-    stepper.setAppearance(createAppearanceSnapshot(next.theme));
+    stepper.setAppearance(appearance);
     stepper.setPageBookmarked(true);
 
     const host = await openFromPageControl();

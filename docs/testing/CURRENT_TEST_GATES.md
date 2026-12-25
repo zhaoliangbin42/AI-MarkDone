@@ -1,5 +1,44 @@
 # Current Test Gates
 
+### Library search, selection and editing
+
+- Open the panel from the page. Search near the end of a long question, reply, URL, note and highlight. Check narrow screens, text scaling, composition events and literal markup.
+- Edit an annotation, filter, change folders and try Escape and a panel close. Cancel and discard separately. Repeat with a concurrent edit, a failed save and a confirmed save followed by a failed refresh.
+- Exercise page and result selection, partial folder deselection, stale dialogs, concurrent folder changes and partial batch failure. Verify existing storage after safe merge with colliding legacy keys and distinct message IDs.
+
+### Reader position and conversation search
+
+- Exercise size and width through the Reader gear, then full screen, next and previous. Check a paragraph well below the fold, a tall block and the bottom of the reply. Verify the live body survives layout changes, an outside click still writes a Send draft back, and no action submits it.
+- Test a deep outline jump and a replaced heading. Measure the number of live heading reads during scroll separately from elapsed time.
+- Page through more than 200 search hits, then locate the second occurrence of a repeated term during a history update. Repeat with changed text, query, route and branch. Only the unchanged target may be revealed.
+
+### Shared surfaces and activation (2026-12-12)
+
+- Run `npx tsx scripts/harness-workspace-components.ts` in addition to the visual
+  harness. Check the collapsed logo, high-contrast custom accents, keyboard
+  focus on switches, short-window folder access and narrow information pages.
+  Check the accent on all six Reader styles in both app themes at 125% UI size.
+  Check keyboard focus on the Reader toggle and accessible names on the font
+  stepper and width slider. The reading body retains its own font size.
+- Switch from default blue to a preset, then to a custom HEX color and back
+  through the real settings controls. Check the other open tab, page action,
+  settings sidebar, popup and Reader. Test a late settings read and a forced
+  theme while the host changes color. Keep a draft and text selection active.
+- Open Send from the message toolbar before the first text-only answer joins the
+  pool. Verify the same editor survives metadata completion. Exercise different
+  messages, changed source, changed prompts and a different conversation.
+- At 320px and large text, open both export menus from their triggers. Verify
+  keyboard access to both ends, Escape, reopening, and prompt row hit targets.
+- From the Library move dialog, create a folder with an IME, traverse the
+  dialog in both directions, cancel and verify focus at each level. Check the
+  same composition and focus rules for Rename, export format and search.
+  Exercise search through both the shortcut and the collapsed drawer.
+- Toggle theme repeatedly with several message toolbars mounted. Verify one
+  token sheet per root, stable rule order and release on teardown. Repeat with
+  constructed styles unavailable. During suspension, change unrelated settings
+  and verify no host width or navigation styles return. Resume with a replaced
+  composer and verify Prompt completion, formula preview and annotations.
+
 ### Runtime and build maintenance (2026-12-08)
 
 - Disable and re-enable the ChatGPT platform setting in the same page. Verify listener teardown, fresh content edited while suspended, Directory and toolbar recovery, and terminal disposal with both normal and wrapped History methods. The existing legacy formula runtime remains independently covered.
@@ -448,6 +487,8 @@ bookmark navigation entrypoints in
 
 For ChatGPT content-discovery or conversation-root replacement changes, the real trigger path must prove: the 5.3 document-start bridge observes only website-owned same-origin JSON GETs; no extension conversation GET/POST, credential access, POST/SSE observation or second source is introduced; source turns enter `get`; no pool compile occurs before an official action row or while stop/generation state is active; one compile occurs after readiness; first and assistant-only messages enter the pool; same ID same Markdown causes no publication; same ID DOM Markdown replaces a GET body once; new messages retain old loaded turns; shared anchors admit prefix/tail, partial-overlap and interior insertion; competing interior ranges preserve obtained order and insert before their next shared neighbour; direct reducer contradictions without a host placement hint are refused; real mounted order may correct tentative placement while exact identity conflicts remain refused; an initial ten-slot suffix remains ordered after a direct jump to 62 slots; a historical empty slot hydrates in place; empty-slot-only growth causes no compile or token churn; mounted subwindows cannot shrink retained topology; reordered/unrelated sequences and conflicting assistant-slot bindings preserve the last authority; mutable `conversation-turn-N` and window-local `fallback-turn-*` rebasing never changes semantic identity; private count, published snapshot and Surface/Directory must stay aligned after each rolling window; invalid duplicate turn/user identities are refused before private state changes; virtualized unmount never deletes content; refused admission stays dirty without polling, idempotent admission is acknowledged without publication, transient topology is recorded before body debounce, and a recycled owner cannot admit a stale clone; page→canonical promotion preserves token; SPA A→B→A restores separate pools; wake signals coalesce to one rescan; and dispose/full reload clears runtime memory. One Conversation Surface continues to drive Directory and Stepper, and provides Toolbar host facts. An official row plus non-streaming mounted DOM must mount Toolbar before Repository publication; current-message Copy/Reader/Export/word count and connected same-message selection/annotation must remain usable from that DOM when pool evidence is absent or stale. Cross-message Reader/export and bookmarks continue to use the same GET/DOM-corrected pool, with bookmarks requiring canonical identity and pool-proven position. Formula actions consume mounted formula DOM directly. Static/runtime coverage must prove zero extension conversation GET/POST, no active conversation request, no credential access, no polling/retry ladder/per-message timers, no second observer/repository/join, and no Settings Retry.
 
+Both the discovery and acceptance gates include `ConversationContentRepository.order.test.ts` and `chatgpt-content-order.lifecycle.test.ts`. Verify every published order through streaming, remount, late history and SPA restoration. Check dense ordinals, unchanged tokens on replay, prompt ownership, conflicting batches, Directory click targets, open Reader appends and export contents. A later correct projection cannot excuse a transient rotation during a confirmed append.
+
 Incremental Runtime regressions additionally cover native assistant-only search units, immediate admission of disjoint historical windows with normal/reverse scroll-root placement, new tail insertion, and later shared-order correction without automatic scrolling. Identity-continuity regressions additionally cover exact contained message IDs before a stable outer marker, owner-marker promotion and remount, assistant-only Prompt enrichment, stable semantic identity and token idempotence, contradictory exact-ID attributes, competing owner aliases, and alias-induced order cycles without private-state mutation.
 
 The message-navigation extension of this gate additionally covers the empty
@@ -467,6 +508,8 @@ For ChatGPT Input Enhancement or formula-assistant changes, focused verification
 List tests must cover independent ordered/unordered capability gates plus Lezer-confirmed list levels; Enter at item end, body start, and body middle; middle insertion/splitting with following continuous sibling renumbering; empty-item exit; first-marker exit; non-first marker-to-equal-width continuation; second-Backspace direct join; delimiters, spacing, tabs, indentation, digit-width transitions, nested subtrees, blockquotes, continuations, discontinuities, loose-list siblings, and whole-line deletion. Negative coverage must include indented/nested/fenced code, invalid markers, selected ranges, disabled list types, IME, modifiers, failed native edits, and ordinary host fallback. Formula tests must prove suggestions-only never renders, preview-only never loads the catalog, both-off schedules no formula work, `$...$` and `$$...$$` remain distinct, `\` never opens outside math, no `@` trigger exists, stale results cannot replace newer state, and snippet tab stops restore selection. UI work must use the real tokenized mocks at `mocks/components/bookmarks-workspace/` and `mocks/components/formula-composer-assistant/`, checking light/dark, English/Chinese, open/closed/disabled/pending, two-instance isolation, reduced motion, narrow viewport clamp, and console errors. Run focused Vitest, `npm run test:core`, `npm run test:smoke`, `npm run test:acceptance`, `npm run build`, and `git diff --check` before completion.
 
 Input Enhancement lifecycle coverage must replace the entire observed hydration shell through the real body mutation boundary, then prove the new composer keeps its effective Enter/list behavior without restoring the removed configuration button. The shared composer mount remains in use by the annotation chip: its fixture must reflect the live ChatGPT leading-action structure and prove the chip is a sibling rather than a descendant of the official plus-button container. Page-width coverage must prove the shared ChatGPT thread-width limiter expands the composer together with the conversation and returns cleanly to 100%.
+
+For manual Drive backups, verify that both manifests omit the alarms permission, requests from obsolete scheduling controls are rejected, and opening the gear cannot upload data. Include `tests/unit/ui/bookmarks/bookmarksCloudBackupWorkflow.test.ts`. Verify reading historical rotated files, stale selection rejection, explicit trash acknowledgement and sign-out during a manual upload. Use isolated profiles with synthetic data for browser tests and identify simulated services.
 
 For complete Library transfer and Google Drive backup changes, focused verification must include `tests/unit/contracts/protocol.test.ts`, `tests/unit/governance/manifest-generation.test.ts`, `tests/unit/core/cloudBackup/library.test.ts`, `tests/unit/core/cloudBackup/snapshot.test.ts`, `tests/unit/core/cloudBackup/restorePlan.test.ts`, `tests/unit/runtimes/background/bookmarks-handler.test.ts`, `tests/unit/runtimes/background/cloudBackup-handler.test.ts`, `tests/unit/drivers/background/googleDriveProvider.test.ts`, `tests/unit/ui/bookmarks/settingsTabView.test.ts`, and Google Drive lifecycle UI coverage in `tests/unit/ui/bookmarks/bookmarksPanel.test.ts`, then `npm run test:smoke`, `npm run test:acceptance`, and `npm run build`. Transfer coverage must prove 4.0 local round-trip, old arrays/2.0/3.0 files, old cloud snapshots with bookmark-only scope, new cloud round-trip, malformed bundle refusal, empty-folder restoration, local-wins conflicts, incomplete-index refusal, occupied-key protection for old formats, preview-hash binding, complete Drive pagination, duplicate-folder and duplicate-ID refusal, and read-back verification of emergency snapshots before replacement. UI changes must prove Settings exposes Data Management with Google Drive Backup (Experimental) and Local Backup cards without exposing unfinished providers or sync wording. OAuth changes must cover manifest `oauth2` SSOT for Google Chrome `getAuthToken`, WebAuth-compatible browser fallback, Firefox/WebAuth fallback, sanitized diagnostics, invalid OAuth request mapping, exact `identity.getRedirectURL()` usage, access-token expiry caching, Firefox allizom-to-loopback redirect handling, connected account display/clear behavior, and connect-before-OAuth confirmation.
 

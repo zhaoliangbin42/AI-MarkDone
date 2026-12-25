@@ -5,10 +5,36 @@
     "conversationSearchOccurrenceUnavailable": {"message": "无法安全定位这一处内容，请刷新对话后重试。"},
     "conversationSearchSummary": {"message": "已获取的消息 · $1 条结果"},
     "conversationSearchMore": {"message": "显示更多结果"},
+    "settingsGroupTheme": {"message": "主题与颜色"},
+    "settingsGroupOutline": {"message": "左侧回复大纲"},
+    "settingsGroupDirectoryPreview": {"message": "目录预览"},
+    "settingsGroupLists": {"message": "列表续写"},
+    "settingsGroupMarkTools": {"message": "标注工具"},
+    "settingsOpenSelectionTools": {"message": "选中文字后的按钮"},
+    "settingsOpenMarkShortcuts": {"message": "高亮与注释快捷键"},
+    "settingsGroupPlatform": {"message": "启用范围"},
+    "settingsTransferDirectory": {"message": "消息目录与回复大纲"},
+    "settingsOutlineEnabled": {"message": "显示回复大纲"},
+    "outlineCollapsedLabel": {"message": "默认折叠"},
+    "outlineCollapsedHint": {"message": "收起时只显示一个图标。移出大纲或跳转后自动收起。"},
+    "outlineLevelsLabel": {"message": "显示层级"},
+    "outlineLevelsOne": {"message": "最高一级"},
+    "outlineLevelsTwo": {"message": "最高两级"},
+    "outlineLevelsAll": {"message": "全部"},
+    "outlineLevelsHint": {"message": "按每条回复实际包含的标题层级计算，跳过缺失的层级。"},
+    "outlinePositionLabel": {"message": "大纲位置"},
+    "outlinePositionPage": {"message": "页面左侧"},
+    "outlinePositionReply": {"message": "靠近回复"},
+    "outlinePositionHint": {"message": "页面左侧会避开 ChatGPT 侧栏。"},
+    "outlineTriggerLabel": {"message": "展开方式"},
+    "outlineTriggerHover": {"message": "悬停片刻"},
+    "outlineTriggerClick": {"message": "点击展开"},
+    "outlineTriggerHint": {"message": "选用点击展开，鼠标经过时不会弹出大纲。"},
+    "pdfEditorImageDraftChanged": {"message": "加载图片时草稿或选区发生了变化，请重新插入图片。"},
     "replyOutlineLabel": {"message": "回复大纲"},
-    "replyOutlineDesc": {"message": "在当前回复左侧显示标题目录。"},
-    "directoryScaleLabel": {"message": "页面目录条比例"},
-    "replyOutlineScaleLabel": {"message": "回复大纲比例"},
+    "replyOutlineDesc": {"message": "回复有两个或更多标题时显示。左侧空间不足时自动隐藏。"},
+    "directoryScaleLabel": {"message": "目录条大小"},
+    "replyOutlineScaleLabel": {"message": "大纲条大小"},
     "conversationSearchLabel": {"message": "搜索当前对话"},
     "conversationSearchCoverage": {"message": "搜索已获取的消息"},
     "conversationSearchResults": {"message": "条结果"},
@@ -280,6 +306,9 @@
     "readerStickyDrag": {
         "message": "拖动排序",
         "description": "Accessible label for dragging a Reader sticky block"
+    },
+    "workspaceNavigation": {
+        "message": "导航"
     },
     "toggleFullscreen": {
         "message": "切换全屏",
@@ -679,7 +708,11 @@
     },
     "themeAccentDefaultBlue": {
         "message": "默认蓝",
-        "description": "Message for themeAccentDefaultBlue"
+        "description": "Default adaptive accent"
+    },
+    "themeAccentTeal": {
+        "message": "青绿",
+        "description": "Teal accent"
     },
     "themeAccentEmerald": {
         "message": "翡翠绿",
@@ -720,6 +753,26 @@
     "readerCommentPromptPositionBottomDesc": {
         "message": "复制注释时，先列出注释，再放选中的提示词。",
         "description": "Message for readerCommentPromptPositionBottomDesc"
+    },
+    "readerPromptPosition": {
+        "message": "复制注释时的提示词位置",
+        "description": "Settings choice for readerPromptPosition"
+    },
+    "readerPromptFirst": {
+        "message": "放在开头",
+        "description": "Settings choice for readerPromptFirst"
+    },
+    "readerPromptLast": {
+        "message": "放在末尾",
+        "description": "Settings choice for readerPromptLast"
+    },
+    "readerSortTime": {
+        "message": "创建时间",
+        "description": "Settings choice for readerSortTime"
+    },
+    "readerSortPosition": {
+        "message": "正文位置",
+        "description": "Settings choice for readerSortPosition"
     },
     "readerCommentSortModeLabel": {
         "message": "注释顺序",
@@ -1474,16 +1527,22 @@
         "message": "↑/↓ 选择 · Enter/Tab 插入 · → 连同注释插入 · Esc 关闭",
         "description": "Prompt 联想下方显示的触发方式和键盘提示"
     },
+    "formulaCommandSuggestions": {"message": "公式命令"},
+    "formulaFraction": {"message": "分数"},
+    "formulaFit": {"message": "完整显示"},
+    "formulaActualSize": {"message": "实际大小"},
+    "formulaCopyGroup": {"message": "复制"},
+    "formulaPreviewEditing": {"message": "补全公式后即可预览"},
     "chatgptFormulaPreviewTitle": {
         "message": "公式预览",
         "description": "Title of the lightweight formula preview"
     },
     "chatgptFormulaInlineKind": {
-        "message": "行内 $…$",
+        "message": "行内公式",
         "description": "Label for an inline formula preview"
     },
     "chatgptFormulaDisplayKind": {
-        "message": "行间 $$…$$",
+        "message": "行间公式",
         "description": "Label for a display formula preview"
     },
     "chatgptFormulaPreviewLoading": {
@@ -1507,11 +1566,11 @@
         "description": "Formula exceeds the preview length limit"
     },
     "chatgptPromptAutocompleteLabel": {
-        "message": "输入时提示已保存的提示词",
+        "message": "输入反斜杠时联想提示词",
         "description": "Message for chatgptPromptAutocompleteLabel"
     },
     "chatgptPromptAutocompleteDesc": {
-        "message": "在 ChatGPT 或阅读器输入框键入 \\ 时显示匹配的提示词；关闭后仍可用快捷键打开候选，或手动打开提示词库。",
+        "message": "在 ChatGPT 或阅读器中输入 \\ 时显示候选。关闭后仍可用快捷键或提示词库。",
         "description": "Message for chatgptPromptAutocompleteDesc"
     },
     "chatgptShowMessageStepperLabel": {
@@ -1589,33 +1648,23 @@
         "description": "Message for chatgptNavigationSeekStepLabel"
     },
     "chatgptNavigationSeekStepDesc": {
-        "message": "查找尚未显示的消息时，每次尝试移动的距离；通常保持默认即可。",
+        "message": "每次查找时滚动的距离。",
         "description": "Message for chatgptNavigationSeekStepDesc"
     },
     "chatgptDirectoryEnabledLabel": {
-        "message": "在右侧显示消息目录",
+        "message": "显示消息目录",
         "description": "Message for chatgptDirectoryEnabledLabel"
     },
     "chatgptDirectoryRetiredNotice": {
         "message": "可在设置 → 阅读与消息中开启或关闭消息目录。",
         "description": "Message for chatgptDirectoryRetiredNotice"
     },
-    "chatgptDirectoryEnabledDesc": {
-        "message": "在对话右侧查看消息列表，并点击跳转。",
-        "description": "Message for chatgptDirectoryEnabledDesc"
-    },
-    "chatgptDirectoryAutoLoadLabel": {
-        "message": "自动触发目录全量加载"
-    },
-    "chatgptDirectoryAutoLoadDesc": {
-        "message": "ChatGPT 默认可能只加载部分消息，目录初次显示的条目较少。开启后，插件会尝试让 ChatGPT 加载全部消息。打开对话时，页面可能刷新一次，耗时稍长。"
-    },
     "chatgptDirectoryModeLabel": {
-        "message": "目录条显示方式",
+        "message": "显示方式",
         "description": "Message for chatgptDirectoryModeLabel"
     },
     "chatgptDirectoryModeDesc": {
-        "message": "聚合保留最近 20 轮，并按日期整理更早的消息。展开会显示完整消息列表。",
+        "message": "聚合模式单列最近 20 轮，更早的按日期分组。展开模式逐条显示。",
         "description": "Message for chatgptDirectoryModeDesc"
     },
     "chatgptDirectoryModeExpanded": {
@@ -1627,30 +1676,33 @@
         "description": "Message for chatgptDirectoryModeGrouped"
     },
     "chatgptDirectoryPromptLabelModeLabel": {
-        "message": "长消息标题同时显示开头和结尾",
+        "message": "展开模式下的长标题",
         "description": "Message for chatgptDirectoryPromptLabelModeLabel"
     },
-    "chatgptDirectoryPromptLabelModeDesc": {
-        "message": "消息目录展开后，长标题会同时保留开头和结尾。",
-        "description": "Message for chatgptDirectoryPromptLabelModeDesc"
+    "chatgptDirectoryTitleStart": {
+        "message": "只显示开头",
+        "description": "Settings choice for chatgptDirectoryTitleStart"
+    },
+    "chatgptDirectoryTitleBothEnds": {
+        "message": "显示首尾",
+        "description": "Settings choice for chatgptDirectoryTitleBothEnds"
     },
     "chatgptDirectoryRightInsetLabel": {
-        "message": "消息目录距右侧的距离",
+        "message": "距右侧边缘",
         "description": "Message for chatgptDirectoryRightInsetLabel"
     },
     "chatgptDirectoryRightInsetDesc": {
-        "message": "如果消息目录挡住页面滚动条，可适当调大。",
+        "message": "挡住滚动条时调大。",
         "description": "Message for chatgptDirectoryRightInsetDesc"
     },
-    "chatgptDirectoryPreviewFontSizePxLabel": {"message": "目录预览字号"},
+    "chatgptDirectoryPreviewFontSizePxLabel": {"message": "预览字号"},
     "settingsPreferenceChatgptDirectoryPreviewFontSizePx": {"message": "目录预览字号"},
-    "chatgptDirectoryPreviewFontSizePxDesc": {"message": "调整页面目录条悬停预览的正文大小，不影响目录标题和其他界面。"},
     "chatgptDirectoryPreviewMaxCharsLabel": {
-        "message": "目录条预览长度",
+        "message": "预览字数上限",
         "description": "Message for chatgptDirectoryPreviewMaxCharsLabel"
     },
     "chatgptDirectoryPreviewMaxCharsDesc": {
-        "message": "限制 ChatGPT 页面目录条悬停预览的文字长度，分别作用于提问和 AI 回复。",
+        "message": "提问和 AI 回复分别计算字数。",
         "description": "Message for chatgptDirectoryPreviewMaxCharsDesc"
     },
     "reader": {
@@ -2221,16 +2273,12 @@
         "message": "好友迹地图与记录详情界面",
         "description": "Alternative text for the Mappamory interface preview"
     },
-    "supportContactEyebrow": {
-        "message": "支持联系",
-        "description": "Message for supportContactEyebrow"
-    },
     "supportContactTitle": {
-        "message": "遇到问题，或者想反馈想法？",
+        "message": "邮件反馈",
         "description": "Message for supportContactTitle"
     },
     "supportContactDesc": {
-        "message": "通过邮件反馈问题或建议。",
+        "message": "反馈问题时请附上操作步骤，并遮挡截图中的隐私信息。",
         "description": "Message for supportContactDesc"
     },
     "supportContactEmail": {
@@ -2240,30 +2288,6 @@
     "supportContactCopyEmail": {
         "message": "复制邮箱地址",
         "description": "Message for supportContactCopyEmail"
-    },
-    "feedbackHeroEyebrow": {
-        "message": "交流与支持",
-        "description": "Eyebrow shown above the Feedback page introduction"
-    },
-    "feedbackHeroTitle": {
-        "message": "一起把 AI-MarkDone 做得更好",
-        "description": "Title of the Feedback page introduction"
-    },
-    "feedbackHeroDesc": {
-        "message": "欢迎告诉我哪些地方真正帮到了你、哪些环节还不顺手，以及你希望它下一步解决什么问题。",
-        "description": "Summary shown in the Feedback page introduction"
-    },
-    "communityCardEyebrow": {
-        "message": "扫码加入",
-        "description": "Eyebrow shown above the community group cards"
-    },
-    "communityCardTitle": {
-        "message": "加入 AI-MarkDone 交流群",
-        "description": "Title shown above the community group cards"
-    },
-    "communityCardDesc": {
-        "message": "交流使用体验、工作流与建议。",
-        "description": "Description shown above the community group cards"
     },
     "communityQQTitle": {
         "message": "QQ 交流群",
@@ -2281,24 +2305,8 @@
         "message": "AI-MarkDone QQ 交流群二维码，群号 962705835",
         "description": "Alternative text for the QQ community invite image"
     },
-    "communityXiaohongshuTitle": {
-        "message": "小红书群聊",
-        "description": "Title of the Xiaohongshu community group card"
-    },
-    "communityXiaohongshuMeta": {
-        "message": "此邀请已于 2026 年 8 月 14 日过期",
-        "description": "Expiry notice shown on the Xiaohongshu community group card"
-    },
-    "communityXiaohongshuHint": {
-        "message": "打开小红书扫描二维码。若邀请已经失效，可以先关注我的小红书账号，再通过我的账号加入群聊。",
-        "description": "Scan and fallback guidance for the Xiaohongshu community group"
-    },
-    "communityXiaohongshuAlt": {
-        "message": "AI-MarkDone 小红书群聊邀请二维码",
-        "description": "Alternative text for the Xiaohongshu community invite image"
-    },
     "communityPrivacyNote": {
-        "message": "加群完全自愿，其他成员可能看到你的公开资料；也可以通过我的小红书主页加入群聊。",
+        "message": "加群自愿。其他成员可能看到你的公开资料。",
         "description": "Privacy note shown below the community group cards"
     },
     "selectFolderLabel": {
@@ -2482,7 +2490,7 @@
         "description": "Message for previewNotAvailable"
     },
     "exportedStatus": {
-        "message": "已导出",
+        "message": "已请求下载",
         "description": "Message for exportedStatus"
     },
     "importedStatus": {
@@ -2530,7 +2538,7 @@
         "description": "Message for backupWarning"
     },
     "exportAllBtn": {
-        "message": "导出全部",
+        "message": "导出资料库",
         "description": "Message for exportAllBtn"
     },
     "dataManagement": {
@@ -2541,6 +2549,8 @@
         "message": "Google Drive 备份",
         "description": "Settings data management card title for Google Drive backup"
     },
+    "cloudBackupWillAdd": {"message": "将新增"},
+    "cloudBackupWillSkip": {"message": "将跳过 $1 条重复书签。"},
     "cloudBackupExperimentalLabel": {
         "message": "实验性功能",
         "description": "Short label marking Google Drive backup as experimental"
@@ -2554,7 +2564,7 @@
         "description": "Settings data backup card label for local export"
     },
     "cloudBackupGoogleDriveDesc": {
-        "message": "将已保存的书签、高亮、注释和文件夹备份到你的 Google Drive。",
+        "message": "每次手动备份都会在云端新建一份资料库副本。",
         "description": "Google Drive cloud backup row description"
     },
     "cloudBackupDisconnected": {
@@ -2590,7 +2600,7 @@
         "description": "Confirmation title before starting Google Drive authorization"
     },
     "cloudBackupConnectConfirmDesc": {
-        "message": "连接 Google Drive 后，可备份已保存的书签、高亮、注释和文件夹。只有点击“立即备份”才会上传。",
+        "message": "连接后可手动备份资料库。恢复前可以预览合并结果。",
         "description": "Confirmation message before starting Google Drive authorization"
     },
     "cloudBackupConnectConfirmAction": {
@@ -2666,7 +2676,7 @@
         "description": "Library transfer preview count"
     },
     "cloudBackupLibraryConflicts": {
-        "message": "$1 个资料库冲突项会保留本地版本。",
+        "message": "其他资料库冲突项 $1 个，保留本地版本。",
         "description": "Library transfer conflict note"
     },
     "libraryImportBookmarkConflicts": {
@@ -2682,7 +2692,7 @@
         "description": "Cloud backup status check message"
     },
     "cloudBackupPrivacyNote": {
-        "message": "已保存的书签、高亮、注释和文件夹会存入你授权的 Google Drive。",
+        "message": "备份包含书签、高亮、注释和文件夹。文件存放在你授权的 Google Drive 中。",
         "description": "Cloud backup privacy note"
     },
     "cloudBackupStatusLabel": {
@@ -2714,7 +2724,7 @@
         "description": "Google Drive backup progress step for confirming short-lived access"
     },
     "cloudBackupProgressPreparingBookmarks": {
-        "message": "正在准备资料库…",
+        "message": "正在准备并校验资料库备份…",
         "description": "Google Drive backup progress step"
     },
     "cloudBackupProgressCreatingSnapshot": {
@@ -2722,7 +2732,7 @@
         "description": "Google Drive backup progress step"
     },
     "cloudBackupProgressUploadingDrive": {
-        "message": "正在上传到 Google Drive…",
+        "message": "正在备份到 Google Drive",
         "description": "Google Drive backup progress step"
     },
     "cloudBackupProgressVerifyingUpload": {
@@ -2770,11 +2780,11 @@
         "description": "Title for the Google Drive restore safe-merge preview"
     },
     "cloudBackupRestoreLocalOnlyWarning": {
-        "message": "$1 个仅本地书签会保持不变。",
+        "message": "本地独有的 $1 条书签会保留。",
         "description": "Google Drive restore preview local-only note"
     },
     "cloudBackupRestoreConflictWarning": {
-        "message": "$1 个冲突项会保留本地版本。",
+        "message": "$1 条书签有冲突，将保留本地版本。",
         "description": "Google Drive restore preview conflict note"
     },
     "cloudBackupManageBackups": {
@@ -2782,7 +2792,7 @@
         "description": "Button and title for managing Google Drive backup files"
     },
     "cloudBackupManageBackupsDesc": {
-        "message": "管理保存在 Google Drive 中的资料库备份。",
+        "message": "移入回收站不影响本地资料库。回收站中的文件仍占用云端空间。",
         "description": "Description for the Google Drive backup manager"
     },
     "cloudBackupManageEmpty": {
@@ -2812,6 +2822,10 @@
     "selectedCountMessages": {
         "message": "已选 $1 / $2",
         "description": "Message for selectedCountMessages"
+    },
+    "selectedAvailableMessages": {
+        "message": "已获取 $2 条 · 已选 $1 条",
+        "description": "Export selection when the full conversation history is not confirmed"
     },
     "dataAndStorage": {
         "message": "数据与存储",
@@ -3436,7 +3450,7 @@
         "description": "Tab label for all annotations"
     },
     "pageAnnotationManagerAllHint": {
-        "message": "切换到“当前对话”后即可插入注释。",
+        "message": "在“当前对话”中可插入或删除注释。其他对话的注释可点击展开。",
         "description": "说明全部注释不能直接插入的提示"
     },
     "pageAnnotationManagerSearch": {
@@ -3532,7 +3546,7 @@
         "description": "Description for the ChatGPT page annotation toggle"
     },
     "chatgptShowPageSelectionToolbarLabel": {
-        "message": "在 ChatGPT 页面显示选区按钮",
+        "message": "在 ChatGPT 网页显示选区工具栏",
         "description": "Toggle for the ChatGPT page selection action toolbar"
     },
     "chatgptShowPageSelectionToolbarDesc": {
@@ -3545,7 +3559,17 @@
     },
     "pageAnnotationInsertedDeleteFailed": { "message": "注释已插入，但部分注释删除失败；未删除的注释已保留。" },
     "pageAnnotationInsertAndDelete": { "message": "插入并删除" },
-    "pageAnnotationInsertScope": { "message": "操作当前对话的全部注释，包括搜索后未显示的注释。" },
+    "pageAnnotationInsertAll": { "message": "插入全部" },
+    "pageAnnotationInsertResults": { "message": "插入搜索结果" },
+    "pageAnnotationInsertSelected": { "message": "插入所选" },
+    "pageAnnotationSelected": { "message": "已选 $1 条" },
+    "pageAnnotationCount": { "message": "共 $1 条" },
+    "pageAnnotationChoose": { "message": "选择注释" },
+    "pageAnnotationLocate": { "message": "定位并编辑注释" },
+    "pageAnnotationNoMatches": { "message": "没有匹配的注释" },
+    "pageAnnotationConfirmInsertDelete": { "message": "确认插入并删除 $1 条注释" },
+    "pageAnnotationConfirmDelete": { "message": "确认删除" },
+    "pageAnnotationDeleting": { "message": "正在删除…" },
     "pageAnnotationInsert": {
         "message": "插入到输入框",
         "description": "Button to insert annotations into the input box"
@@ -3607,20 +3631,12 @@
         "description": "Library interface label for libraryManage"
     },
     "libraryManageDone": {
-        "message": "完成管理",
+        "message": "完成",
         "description": "Library interface label for libraryManageDone"
     },
     "librarySelectPage": {
         "message": "选择本页",
         "description": "Library interface label for librarySelectPage"
-    },
-    "librarySelectAllBookmarks": {
-        "message": "全选书签",
-        "description": "Select all bookmark results matching the current filters"
-    },
-    "libraryInvertBookmarks": {
-        "message": "反选书签",
-        "description": "Invert bookmark selection within the current results"
     },
     "librarySelectAllResults": {
         "message": "全选当前结果",
@@ -3647,7 +3663,7 @@
         "description": "Library interface label for libraryNoMatches"
     },
     "libraryEmpty": {
-        "message": "暂无资料",
+        "message": "这里还没有书签。",
         "description": "Library interface label for libraryEmpty"
     },
     "libraryRetry": {
@@ -3792,7 +3808,7 @@
         "description": "Settings center label."
     },
     "settingsHideOfficialNavigation": {
-        "message": "显示消息目录时隐藏 ChatGPT 导航",
+        "message": "隐藏 ChatGPT 自带导航",
         "description": "Settings center label."
     },
     "settingsReaderBodyFont": {
@@ -3915,6 +3931,9 @@
         "message": "此条目将从当前浏览器中删除。",
         "description": "Library and highlight interface"
     },
+    "librarySelectionChanged": {"message": "所选内容已变化，请核对后重新操作。"},
+    "libraryCatalogChanged": {"message": "资料库已更新。请关闭此窗口，核对后再操作。"},
+    "libraryAnnotationChanged": {"message": "这条注释已在别处更改。请先复制你的修改，再重新打开注释。"},
     "librarySaveFailed": {
         "message": "操作未完成，请重试。",
         "description": "Library and highlight interface"
@@ -4012,15 +4031,15 @@
         "description": "Library folder and conversation management"
     },
     "settingsSelectionCopy": {
-        "message": "显示“复制 Markdown”按钮",
+        "message": "复制 Markdown",
         "description": "Settings and interaction label: settingsSelectionCopy"
     },
     "settingsSelectionAnnotation": {
-        "message": "显示“注释”按钮",
+        "message": "注释",
         "description": "Settings and interaction label: settingsSelectionAnnotation"
     },
     "settingsSelectionHighlight": {
-        "message": "显示三种高亮颜色",
+        "message": "高亮颜色",
         "description": "Settings and interaction label: settingsSelectionHighlight"
     },
     "settingsSelectionSharedDesc": {
@@ -4036,20 +4055,25 @@
         "description": "Settings UI: settingsSaveFailed"
     },
     "settingsGroupInterface": {
-        "message": "界面",
+        "message": "文字与语言",
         "description": "Settings and interaction label: settingsGroupInterface"
     },
     "settingsGroupPage": {
-        "message": "ChatGPT 页面",
+        "message": "对话布局",
         "description": "Settings and interaction label: settingsGroupPage"
     },
     "settingsGroupDirectory": {
-        "message": "查找与跳转消息",
+        "message": "右侧消息目录",
         "description": "Settings and interaction label: settingsGroupDirectory"
     },
-    "settingsGroupReader": {
-        "message": "阅读器显示",
-        "description": "Settings and interaction label: settingsGroupReader"
+    "settingsGroupContentRules": {
+        "message": "阅读、复制与导出"
+    },
+    "settingsOpenPromptAutocomplete": {
+        "message": "前往输入与提示词"
+    },
+    "settingsNoMatches": {
+        "message": "没有匹配的设置"
     },
     "settingsContentCleanupTitle": {
         "message": "内容保留规则",
@@ -4100,11 +4124,11 @@
         "description": "Settings and interaction label: settingsGroupFormulaAssistant"
     },
     "settingsGroupPrompts": {
-        "message": "已保存的提示词",
+        "message": "提示词",
         "description": "Settings and interaction label: settingsGroupPrompts"
     },
     "settingsGroupMarks": {
-        "message": "页面上的注释",
+        "message": "网页标注",
         "description": "Settings and interaction label: settingsGroupMarks"
     },
     "settingsGroupAnnotationOutput": {
@@ -4120,11 +4144,11 @@
         "description": "Settings and interaction label: settingsGroupFormulaButtons"
     },
     "settingsGroupFormulaImages": {
-        "message": "单个公式图片",
+        "message": "公式图片",
         "description": "Settings and interaction label: settingsGroupFormulaImages"
     },
     "settingsGroupMessageImages": {
-        "message": "消息 PNG 图片",
+        "message": "消息图片",
         "description": "Settings and interaction label: settingsGroupMessageImages"
     },
     "settingsGroupMessageButtons": {
@@ -4148,7 +4172,7 @@
         "description": "Settings and interaction label: settingsGroupData"
     },
     "settingsGroupAdvanced": {
-        "message": "其他设置与排查",
+        "message": "消息定位与诊断",
         "description": "Settings and interaction label: settingsGroupAdvanced"
     },
     "themeAccentClassicBlue": {
@@ -4204,7 +4228,7 @@
         "description": "Settings copy for settingsFormulaButtonSaveSvg"
     },
     "settingsHideOfficialNavigationDesc": {
-        "message": "避免同时出现 ChatGPT 自带导航和插件消息目录。",
+        "message": "仅在显示消息目录时生效。",
         "description": "Settings copy for settingsHideOfficialNavigationDesc"
     },
     "settingsReaderBodyWidthDesc": {
@@ -4244,7 +4268,7 @@
         "description": "Settings UI: settingsButtonsGroupSelection"
     },
     "settingsButtonsGroupDirectory": {
-        "message": "消息目录",
+        "message": "目录按钮",
         "description": "Settings UI: settingsButtonsGroupDirectory"
     },
     "settingsButtonsGroupComposer": {
@@ -4716,7 +4740,7 @@
         "description": "Settings UI: settingsPreferenceChatgptBehaviorInputEnhancementListsUnordered"
     },
     "settingsButtonsSelectionHint": {
-        "message": "选中文字后显示复制、注释和高亮按钮。这些设置也用于阅读器。",
+        "message": "复制、注释和高亮也用于阅读器。关闭网页工具栏后，仍可调整这三项。",
         "description": "Settings selection preview hint"
     },
     "settingsButtonsDirectoryHint": {
@@ -4784,11 +4808,11 @@
         "description": "Settings appearance color control"
     },
     "settingsGroupConfiguration": {
-        "message": "设置文件",
+        "message": "设置迁移与恢复",
         "description": "Settings data subgroup"
     },
     "settingsGroupLibraryData": {
-        "message": "资料库",
+        "message": "书签与资料库",
         "description": "Settings data subgroup"
     },
     "settingsGroupCloudBackup": {
@@ -4817,10 +4841,6 @@
     },
     "featureOverviewTitle": {
         "message": "功能全览",
-        "description": "Feature overview interface label"
-    },
-    "featureOverviewLead": {
-        "message": "查看 AI-MarkDone 的功能、用途和使用入口。",
         "description": "Feature overview interface label"
     },
     "featureOverviewSearchPlaceholder": {
@@ -5003,6 +5023,10 @@
         "message": "长对话里的回复查找和阅读位置。",
         "description": "Feature overview group introduction"
     },
+    "featureOverviewNavigationOutlineTitle": {"message": "网页回复大纲"},
+    "featureOverviewNavigationOutlineDescription": {"message": "在长回复的标题间跳转。可折叠为图标，显示最高一级、最高两级或全部标题，选择位置和展开方式。"},
+    "featureOverviewNavigationOutlineEntry": {"message": "设置 → 阅读与消息 → 左侧回复大纲"},
+    "featureOverviewNavigationOutlineNote": {"message": "一条回复至少有两个标题且左侧空间充足时显示。阅读器内的大纲单独设置。"},
     "featureOverviewNavigationDirectoryTitle": {
         "message": "消息目录",
         "description": "Feature overview title"
@@ -5012,7 +5036,7 @@
         "description": "Feature overview description"
     },
     "featureOverviewNavigationDirectoryEntry": {
-        "message": "设置 → 阅读与消息 → 消息目录",
+        "message": "设置 → 阅读与消息 → 右侧消息目录",
         "description": "Feature overview entry"
     },
     "featureOverviewNavigationDirectoryNote": {
@@ -5552,7 +5576,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewBackupLocalDescription": {
-        "message": "将书签、已保存的注释、高亮和文件夹带走；导入时先查看合并结果。",
+        "message": "导出书签、已保存的注释、高亮和文件夹。导入后可查看新增和跳过的内容。",
         "description": "Feature overview description"
     },
     "featureOverviewBackupLocalEntry": {
@@ -5568,7 +5592,7 @@
         "description": "Feature overview title"
     },
     "featureOverviewBackupDriveDescription": {
-        "message": "手动保存资料库备份，选择历史备份预览恢复，或管理不再需要的备份文件。",
+        "message": "将资料库备份到云端，或选择已有备份预览恢复。",
         "description": "Feature overview description"
     },
     "featureOverviewBackupDriveEntry": {
@@ -5576,7 +5600,7 @@
         "description": "Feature overview entry"
     },
     "featureOverviewBackupDriveNote": {
-        "message": "实验性功能；只有点击“立即备份”才上传，不是自动同步。",
+        "message": "合并时只补充缺少的内容，遇到冲突保留本地版本。",
         "description": "Feature overview usage note"
     },
     "featureOverviewBackupSettingsTransferTitle": {
@@ -5925,8 +5949,8 @@
     "readerPageJump": {"message": "页码 · 按回车跳转"},
     "readerShowImagesLabel": {"message": "显示回复中的图片"},
     "readerShowImagesDesc": {"message": "显示已获取的内嵌图片和图表；关闭后只显示文字说明，不加载图片。"},
-    "chatgptDirectoryPreviewAssistantLabel": {"message": "目录条预览显示 AI 回复"},
-    "chatgptDirectoryPreviewAssistantDesc": {"message": "在 ChatGPT 页面目录条的悬停预览中，同时显示提问和 AI 回复的纯文本。"},
+    "chatgptDirectoryPreviewAssistantLabel": {"message": "预览中包含 AI 回复"},
+    "chatgptDirectoryPreviewAssistantDesc": {"message": "提问和回复均以纯文本显示。"},
     "exportFormulaLabel": {"message": "公式格式"},
     "exportLinksLabel": {"message": "链接"},
     "exportLinksKeep": {"message": "保留链接"},

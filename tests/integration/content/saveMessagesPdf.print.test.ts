@@ -85,6 +85,8 @@ describe('Save Messages PDF print trigger', () => {
 
         const frame = document.querySelector<HTMLIFrameElement>('#aimd-pdf-export-container-frame')!;
         const printDoc = frame.contentDocument!;
+        expect(printDoc.title).toBe(selectAll ? 'Conversation_1-2' : 'Conversation_2');
+        expect(printDoc.querySelector('h1')?.textContent).toBe('Conversation');
         expect(printDoc.querySelectorAll('.message-section')).toHaveLength(selectAll ? 2 : 1);
         expect(printDoc.body.textContent).toContain('Question 2');
         expect(printDoc.body.textContent).toContain('Answer 2');

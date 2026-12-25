@@ -8,6 +8,7 @@ The full workspace is available on ChatGPT, including the in-page Reader and sep
 
 - Library and Settings: click the extension icon to open the management panel
 - Feature overview: below the Settings categories, find features, instructions, and shortcuts
+- Open Feedback to send an email, copy the address or find the QQ group number and QR code
 - Copy, bookmark, Reader, and export: expand the toolbar below a reply
 - Annotate and highlight: select text, then choose Annotate or a color
 - Sticky highlights: open the page controls at the lower right and choose the highlighter icon
@@ -52,9 +53,9 @@ Search covers questions and replies already obtained in the current conversation
 
 ## What happens to unfinished annotations?
 
-Typing does not save automatically. Clicking outside lets you keep reading while the annotation window and its text stay open. Choose Save to submit the annotation. Closing, pressing Escape, discarding edits or refreshing the page discards unsaved changes.
+Choose Save to keep your edits. If saving fails, your text stays in the editor. Save before reloading the page.
 
-If saving fails, the window retains your text for retry.
+In the Library, searching or switching folders keeps the editor open. Closing an edited note or pressing Escape asks before discarding changes. If the note changed elsewhere, copy your draft before reopening it.
 
 ## Can I copy just part of a reply as Markdown?
 
@@ -70,13 +71,17 @@ Yes. Under Settings → Buttons & shortcuts → Keyboard shortcuts, select a com
 
 Type `\` at the start of the ChatGPT composer or Reader send box, or after whitespace, to see matching prompts and continue filtering by trigger text. Automatic suggestions include enabled prompts with a trigger; backslashes inside formulas belong to the formula assistant.
 
-The automatic-suggestion switch is under Settings → Buttons & shortcuts → Keyboard shortcuts. When automatic suggestions are off, an enabled Open prompt suggestions shortcut remains available; manual candidates also include prompts without triggers. Check Settings for your effective combination.
+Turn “Suggest prompts after a backslash” on or off under Settings → Writing & prompts. The Keyboard shortcuts tab shows the current status. Choose “Go to Writing & prompts” to jump to the switch.
+
+If automatic suggestions are off, you can still use the Open prompt suggestions shortcut when enabled. The manual list also includes prompts without triggers.
 
 ## How do I copy a formula?
 
 Click it in the original reply. Inline formulas use `$...$` and display formulas use `$$...$$` by default. Set separate formats for single formulas and whole-message Markdown under Settings → Copy & export.
 
 Under Settings → Buttons & shortcuts → Buttons → Formula, configure reply formulas and input previews separately. PNG copy and save are on by default; SVG, MathML and other actions can be enabled as needed. SVG and MathML require available formula source.
+
+While typing, scroll inside the preview to read a long equation or matrix. Choose Fit formula for an overview and Actual size to read the details. Preview zoom leaves copies and saved files unchanged. Press Esc to close the preview.
 
 ## What can bookmarks save?
 
@@ -88,7 +93,9 @@ With Save only bookmark excerpts enabled, questions and replies longer than 500 
 
 Choose a folder on the left, or search. Lists show 20 items per page. Use the row buttons to rename, move or delete a bookmark, and the folder menu for folder actions. Find bookmark import and export under More.
 
-“Select this page” selects the current page. “Select all bookmarks” and “Invert bookmarks” apply across all results matching the current filters. Paging preserves selection; changing the folder, type or search clears it. A single folder must be empty before deletion. Bulk folder deletion includes its bookmarks and subfolders, with counts shown before confirmation.
+“Select this page” covers one page. “Select all results” and “Invert results” cover every page matching the current filters. Changing pages keeps your selection. Changing the folder, type or search clears it.
+
+You can delete an individual folder only when it’s empty. Bulk folder deletion includes its bookmarks and subfolders. Review the counts before confirming. If the selection changes in another window, check the list and select again.
 
 ## How do I export messages?
 
@@ -98,7 +105,11 @@ Choose an offline Markdown ZIP to keep supported diagrams or cards with image at
 
 ## Can I hide buttons or change the theme?
 
-Use Settings → Buttons & shortcuts → Buttons to configure page, reply, formula, selection, and directory buttons, and keep common page or reply actions visible. Theme, font size, and accent color are under Appearance & layout. Follow the page or use light or dark mode, and choose a preset or custom accent color. Search finds controls across all eight categories.
+Under Settings → Buttons & shortcuts → Buttons, choose which buttons appear and pin frequently used page or reply actions.
+
+In “Selection buttons”, the “Show the selection toolbar on ChatGPT” switch affects only the page. The page and both Reader views share the Copy Markdown, Annotate and Highlight colors settings. You can adjust them even with the page toolbar off.
+
+Under Appearance & layout, adjust the text size and accent color. Choose a light or dark theme or follow the page. Search covers all eight settings categories.
 
 Conversation and input width is also under Appearance & layout: use the numeric field or minus/plus buttons for 50%–500% in 25% steps. At 100%, the official width is restored; actual width remains constrained by the window and native parent containers.
 
@@ -106,15 +117,25 @@ Conversation and input width is also under Appearance & layout: use the numeric 
 
 The experimental backup flow stores your saved bookmarks, highlights, annotations, and their folders in your own Drive under `AI-MarkDone/Backups/bookmarks`. It excludes unsaved annotations, excerpts, prompts, extension settings, and OAuth credentials. A full local Library export contains the same saved items. Older bookmark-only files still import and affect bookmarks alone.
 
-Backup checks the uploaded file. Before restoring, review the merge preview: local-only items remain, duplicates are skipped, and conflicts keep the local copy by default. Backups run when you start them; they do not sync changes automatically.
+Under Settings → Data & backup, connect Google Drive and choose Back up now. Each upload creates a separate file. The extension reads it back to verify it.
 
-Manage cloud files or test the connection under Data & backup. Trashing a Drive backup does not delete local Library data. Sign out disconnects AI-MarkDone from Drive and clears cached authorization. An interrupted upload can leave a file in Drive; failed verification reports whether cleanup is needed.
+Browsers keep separate Libraries. To bring over items from another browser, choose its backup and review the merge preview before confirming.
+
+Local-only items stay intact, duplicates are skipped and conflicts keep the local version. Previously deleted items in an older backup may be added again.
+
+Use the gear next to Google Drive to manage old backups. Files in Drive trash still use storage. Signing out leaves your files in Drive.
 
 ## How do message navigation and the directory work?
 
 Use the page’s lower-right previous/next buttons. Left and right arrow keys also navigate when you are not typing, if enabled.
 
-Choose Grouped or Expanded under Settings → Reading & messages. Grouped keeps the latest 20 turns directly accessible and groups older ones by date. The automatic history-loading setting asks ChatGPT to load more when you open a conversation, which may reload the page once. You can also use Refresh message directory and show or hide it under Buttons & shortcuts. Unloaded history may be missing.
+Under Settings → Reading & messages → Reply outline · Left, choose Page edge or Beside reply. Hover briefly to open it, or choose On click to avoid accidental openings. Turn on Start collapsed to show a single icon. Move the pointer away, jump to a heading or press Esc to collapse it again.
+
+The Heading levels setting uses the levels present in each reply. For example, if the reply has H2, H4 and H6 headings, Top two shows every H2 and H4. All levels are shown by default. The outline hides if the original reply has fewer than two headings or the margin is too narrow. Reader has its own outline setting.
+
+Choose Grouped or Expanded under Settings → Reading & messages → Message directory · Right. Grouped lists the latest 20 turns individually and groups older ones by date.
+
+Choose Refresh message directory to reload the page and request more history. Some messages may still be missing. Show or hide the button under Buttons & shortcuts.
 
 ## What does the character count include?
 

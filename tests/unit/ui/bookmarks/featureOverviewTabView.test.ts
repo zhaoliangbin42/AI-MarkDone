@@ -26,8 +26,9 @@ afterEach(() => { views.splice(0).forEach(view => view.dispose()); document.body
 describe('feature overview user paths', () => {
     it('shows the complete guide and filters actual features without replacing the search control', () => {
         const { root } = mount();
+        expect(root.querySelector('.feature-overview-lead')).toBeNull();
         expect(root.querySelectorAll('[data-feature-section]')).toHaveLength(8);
-        expect(root.querySelectorAll('[data-feature-id]')).toHaveLength(50);
+        expect(root.querySelectorAll('[data-feature-id]')).toHaveLength(51);
         const tables = root.querySelectorAll('table');
         expect(tables).toHaveLength(8);
         for (const table of tables) {
@@ -59,12 +60,14 @@ describe('feature overview user paths', () => {
         empty.querySelector<HTMLButtonElement>('button')!.click();
         expect(search.value).toBe('');
         expect(empty.hidden).toBe(true);
-        expect(Array.from(root.querySelectorAll<HTMLElement>('[data-feature-id]')).filter(row => !row.hidden)).toHaveLength(50);
+        expect(Array.from(root.querySelectorAll<HTMLElement>('[data-feature-id]')).filter(row => !row.hidden)).toHaveLength(51);
         expect((root.getRootNode() as ShadowRoot).activeElement).toBe(search);
     });
 
     it('uses real section controls to jump and open the appropriate Settings category', () => {
         const { root, shadow, onOpenSettings } = mount();
+        expect(root.querySelectorAll('[data-action="feature-jump"]')).toHaveLength(8);
+        expect(root.querySelector('style')?.textContent).toMatch(/\.feature-overview-navigation\s*\{[^}]*display:\s*grid/);
         const reader = root.querySelector<HTMLElement>('[data-feature-section="reader"]')!;
         reader.scrollIntoView = vi.fn();
         root.querySelector<HTMLButtonElement>('[data-action="feature-jump"][data-section="reader"]')!.click();

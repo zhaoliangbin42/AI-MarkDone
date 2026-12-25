@@ -59,4 +59,36 @@ describe('Markdown math authoring contexts', () => {
         expect(findLatexCommandToken(String.raw`$x \\`, 5)).toBeNull();
         expect(findLatexCommandToken('$@fra', 5)).toBeNull();
     });
+
+    it.each(['It costs $12.50 today', 'The price is $5', '价格为$30', 'Cost: $10 and $20', '实付 $1,299.00 美元'])(
+        'does not preview a price in ordinary prose: %s', text => {
+            expect(findMarkdownMathAt(text, text.length, { includeOpen: true })).toBeNull();
+        },
+    );
+
+    it.each(['$5', '$2x', '$2 + 3', '$2 y', '$2 dx', '$2 xyz', '$2 sin(x)', '$2 xy + 3', '$2 xy \\alpha',
+        '$5$', '$2 \\times 3', '$2 \\text{中文}', '$x + 2$', '结果是 $3.14'])(
+        'keeps numeric math available during entry: %s', text => {
+            expect(findMarkdownMathAt(text, text.length, { includeOpen: true, includeClosingBoundary: true }))
+                .toMatchObject({ kind: 'inline', source: text.slice(text.indexOf('$') + 1).replace(/\$$/, '') });
+        },
+    );
+
+    it.each(['$x$$y$', 'It costs $12.50, now $y$', '价格 $30，求 $y$', '价格为$30，求$y$', 'unfinished $x + $y$'])(
+        'keeps later formulas independent of earlier dollar signs: %s', text => {
+            expect(scanMarkdownMath(text).at(-1)?.source).toBe('y');
+            expect(findMarkdownMathAt(text, text.length, { includeOpen: true, includeClosingBoundary: true }))
+                .toMatchObject({ source: 'y', start: text.lastIndexOf('$y$'), closed: true });
+        },
+    );
+
+    it('does not scan past a display delimiter or claim a following command outside math', () => {
+        const text = 'It costs $12, then $$x+y$$';
+        expect(findMarkdownMathAt(text, text.length, { includeOpen: true, includeClosingBoundary: true }))
+            .toMatchObject({ source: 'x+y', kind: 'display' });
+        const command = '$x + \\alp$';
+        const math = findMarkdownMathAt(command, command.length - 1)!;
+        expect(findLatexCommandToken(command, command.length - 1, math)?.math).toBe(math);
+        expect(findLatexCommandToken(command, command.length, math)).toBeNull();
+    });
 });

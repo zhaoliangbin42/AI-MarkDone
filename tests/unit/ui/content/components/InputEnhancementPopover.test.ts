@@ -12,6 +12,9 @@ it('preserves child preferences, rolls back failed writes, and stays open across
     trigger.addEventListener('click', () => popup.toggle(trigger));
     trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); trigger.click();
     expect(popup.host.hidden).toBe(false);
+    const css = popup.host.shadowRoot!.querySelector('[data-aimd-style-id="aimd-input-enhancement-style"]')!.textContent;
+    expect(css).toMatch(/label\s*\{[^}]*font-size:\s*var\(--aimd-text-item\)/);
+    expect(css).toMatch(/\.input-enhancement__hint\s*\{[^}]*font-size:\s*var\(--aimd-text-sm\)/);
     const master = popup.host.shadowRoot!.querySelector<HTMLInputElement>('[data-role="chatgptInputEnhancementMasterLabel"]')!;
     master.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true })); master.click();
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());

@@ -127,6 +127,10 @@ describe('exportTurnsMarkdown', () => {
 
         const markdown = vi.mocked(downloadText).mock.calls[0]![0].content;
         const pdf = vi.mocked(printPdf).mock.calls[0]![0].html;
+        expect(vi.mocked(downloadText).mock.calls[0]![0].filename).toBe('My_Title_11,31.md');
+        expect(vi.mocked(printPdf).mock.calls[0]![0].documentTitle).toBe('My_Title_11,31');
+        expect(vi.mocked(downloadBlob).mock.calls.slice(-2).map(([args]) => args.filename))
+            .toEqual(['My_Title_11,31.png', 'My_Title_11,31-offline.zip']);
         const archive = vi.mocked(zipBlobs).mock.calls[0]![0].files;
         const conversation = archive.find(file => file.filename === 'conversation.md');
         const archivedMarkdown = await new Promise<string>((resolve, reject) => {
@@ -203,7 +207,7 @@ describe('exportTurnsPng', () => {
         expect(res.ok).toBe(true);
         expect(res.noop).toBe(false);
         expect(downloadBlob).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export-message-001.png');
+        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export_1.png');
         expect(zipBlobs).not.toHaveBeenCalled();
     });
 
@@ -220,7 +224,7 @@ describe('exportTurnsPng', () => {
         expect(vi.mocked(renderMessageDocumentPng).mock.calls[0][0].sections).toHaveLength(2);
         expect(zipBlobs).not.toHaveBeenCalled();
         expect(downloadBlob).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export-messages.png');
+        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export_1-2.png');
     });
 
     it('packages only hard-limit multipart artifacts into a ZIP download', async () => {
@@ -245,17 +249,17 @@ describe('exportTurnsPng', () => {
         expect(zipBlobs).toHaveBeenCalledWith({
             files: [
                 expect.objectContaining({
-                    filename: 'PNG_Export-part-001-of-2.png',
+                    filename: 'PNG_Export_1-2-part-001-of-2.png',
                     chunks: expect.any(Array),
                 }),
                 expect.objectContaining({
-                    filename: 'PNG_Export-part-002-of-2.png',
+                    filename: 'PNG_Export_1-2-part-002-of-2.png',
                     chunks: expect.any(Array),
                 }),
             ],
             signal: undefined,
         });
-        expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({ filename: 'PNG_Export-png.zip' }));
+        expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({ filename: 'PNG_Export_1-2-png.zip' }));
     });
 
     it('reports one render job followed by the final download', async () => {

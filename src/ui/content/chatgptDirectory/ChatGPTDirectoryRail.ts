@@ -382,7 +382,6 @@ export class ChatGPTDirectoryRail {
     setScale(value: number): void {
         const scale = Math.round(Math.min(200, Math.max(50, value || 100)) / 10) / 10;
         this.rootEl.style.setProperty('--_directory-scale', String(scale));
-        this.rootEl.style.setProperty('--_directory-list-max-height', `${78 / scale}vh`);
     }
 
     showExternalPreview(round: ChatGPTConversationRound, anchor: DOMRect): void {
@@ -1275,14 +1274,15 @@ export class ChatGPTDirectoryRail {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  min-height: 22px;
+  min-height: var(--aimd-size-control-compact);
   padding: 0 var(--aimd-space-2);
   border-radius: var(--aimd-radius-full);
   background: var(--aimd-interactive-selected);
-  color: var(--aimd-interactive-primary);
-  font-size: var(--aimd-text-base);
+  color: var(--aimd-text-accent);
+  font-size: var(--aimd-text-item);
   font-weight: var(--aimd-font-semibold);
-  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--aimd-leading-label);
   margin-bottom: var(--aimd-space-2);
 }
 .aimd-chatgpt-directory-preview__body {
@@ -1330,9 +1330,10 @@ ${directoryGroupCss}
 :host {
   position: fixed;
   top: 50%;
-  right: calc(var(--_aimd-page-right-reserved, 0px) + var(--aimd-space-2) + var(--_directory-scrollbar-width, 0px) + var(--_directory-user-right-inset, ${DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX}px));
-  --_directory-dock-bottom: calc(var(--aimd-size-control-icon-toolbar) + var(--aimd-space-4) + var(--aimd-space-3) / 2);
-  --_directory-list-max-height: min(78vh, 920px);
+  --_directory-right: calc(var(--_aimd-page-right-reserved, 0px) + var(--aimd-space-2) + var(--_directory-scrollbar-width, 0px) + var(--_directory-user-right-inset, ${DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX}px));
+  right: var(--_directory-right);
+  /* Leave room for the drawer and its top tooltip, independent of rail zoom. */
+  --_directory-dock-bottom: calc(var(--aimd-size-control-icon-toolbar) * 2 + var(--aimd-space-4));
   z-index: var(--aimd-z-panel);
   pointer-events: none;
   display: block;
@@ -1341,16 +1342,21 @@ ${directoryGroupCss}
 }
 :host([data-mode="expanded"][data-expanded="1"]) {
   width: fit-content;
-  max-width: calc(100vw - 32px - var(--_directory-scrollbar-width, 0px) - var(--_directory-user-right-inset, ${DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX}px));
+  /* Leave a readable column beside enlarged labels for the message preview. */
+  max-width: calc((100vw - var(--_directory-right) - min(40vw, var(--aimd-size-control-icon-panel) * 8)) / var(--_directory-scale, 1));
 }
 .rail {
+  --_directory-reserve: var(--_directory-dock-bottom);
   --_directory-dock-count: 1;
+  --_directory-list-max-height: max(0px, min(78vh, 920px, 100vh - var(--_directory-reserve) - var(--aimd-space-2)) / var(--_directory-scale, 1));
+  /* Keep short lists centered. Lift only the portion that would reach the dock. */
+  --_directory-lift: max(0px, 50% * var(--_directory-scale, 1) + var(--_directory-reserve) - 50vh);
   --_directory-dock-height: calc(var(--aimd-size-control-icon-toolbar) * var(--_directory-dock-count) + var(--aimd-space-1) / 2 * (var(--_directory-dock-count) - 1));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--aimd-space-1);
-  transform: translateY(-50%) scale(var(--_directory-scale, 1));
+  transform: translateY(calc(-50% - var(--_directory-lift))) scale(var(--_directory-scale, 1));
   transform-origin: right center;
   pointer-events: auto;
 }
@@ -1369,7 +1375,7 @@ ${directoryGroupCss}
 }
 .rail__navigation-controls {
   position: fixed;
-  right: calc(var(--_aimd-page-right-reserved, 0px) + var(--aimd-space-2) + var(--_directory-scrollbar-width, 0px) + var(--_directory-user-right-inset, ${DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX}px));
+  right: var(--_directory-right);
   bottom: var(--_directory-dock-bottom);
   pointer-events: auto;
   display: flex;
@@ -1393,6 +1399,7 @@ ${directoryGroupCss}
 .rail__navigation .aimd-chatgpt-message-stepper__settings { display: none; }
 .rail__list {
   position: relative;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -1401,17 +1408,37 @@ ${directoryGroupCss}
   padding: var(--aimd-space-1) 0;
   min-height: min(calc(var(--aimd-space-3) * 6), var(--_directory-list-max-height));
   max-height: var(--_directory-list-max-height);
+  overscroll-behavior: contain;
   overflow: hidden auto;
   scrollbar-width: none;
 }
 .rail:has(+ .rail__navigation-controls .rail__navigation:not([hidden])) {
-  --_directory-list-max-height: min(calc(78vh / var(--_directory-scale, 1)), 920px, max(0px, calc((100vh - (var(--_directory-dock-bottom) + var(--_directory-dock-height) + var(--aimd-space-3)) * 2) / var(--_directory-scale, 1))));
+  --_directory-reserve: calc(var(--_directory-dock-bottom) + var(--_directory-dock-height) + var(--aimd-space-2));
 }
 .rail:has(+ .rail__navigation-controls .rail__navigation:not([hidden]) ~ .rail__navigation:not([hidden])) {
   --_directory-dock-count: 2;
 }
 .rail:has(+ .rail__navigation-controls .rail__navigation:not([hidden]) ~ .rail__navigation:not([hidden]) ~ .rail__navigation:not([hidden])) {
   --_directory-dock-count: 3;
+}
+@media (max-height: 420px) {
+  .rail { --_directory-dock-height: var(--aimd-size-control-icon-toolbar); }
+  .rail__navigation-controls {
+    flex-direction: row;
+    align-items: center;
+    border-radius: var(--aimd-radius-full);
+    background: var(--aimd-bg-surface);
+    box-shadow: var(--aimd-shadow-sm);
+  }
+}
+@media (max-height: 180px) {
+  /* In very short windows keep the dock beside the drawer tooltip. */
+  :host { --_directory-dock-bottom: calc(var(--aimd-size-control-icon-toolbar) + var(--aimd-space-3)); }
+  .rail__navigation-controls {
+    right: clamp(var(--_directory-right),
+      var(--_directory-right) + var(--aimd-size-control-icon-toolbar) * 3,
+      100vw - var(--aimd-size-control-icon-toolbar) * 4);
+  }
 }
 .rail__list::-webkit-scrollbar {
   width: 0;
@@ -1434,7 +1461,8 @@ ${directoryGroupCss}
   align-items: center;
   justify-content: flex-end;
   width: 100%;
-  height: calc(var(--aimd-space-5) / 2);
+  flex: none;
+  height: var(--aimd-space-5);
   border-radius: var(--aimd-radius-full);
   padding-inline: 0;
   gap: var(--aimd-space-2);
@@ -1479,7 +1507,7 @@ ${directoryGroupCss}
 }
 .rail__item[data-proximity="0"]::before {
   transform: scaleX(1) scaleY(1);
-  background: var(--aimd-interactive-primary);
+  background: var(--aimd-text-accent);
   box-shadow: var(--aimd-shadow-interactive-halo);
 }
 .rail__item[data-bookmarked="1"][data-proximity="0"]::before {
@@ -1488,19 +1516,19 @@ ${directoryGroupCss}
 }
 .rail__item[data-proximity="1"]::before {
   transform: scaleX(0.8) scaleY(1);
-  background: color-mix(in srgb, var(--aimd-interactive-primary) 48%, var(--aimd-border-subtle));
+  background: color-mix(in srgb, var(--aimd-text-accent) 48%, var(--aimd-border-subtle));
 }
 .rail__item[data-proximity="2"]::before {
   transform: scaleX(0.7) scaleY(1);
-  background: color-mix(in srgb, var(--aimd-interactive-primary) 30%, var(--aimd-border-subtle));
+  background: color-mix(in srgb, var(--aimd-text-accent) 30%, var(--aimd-border-subtle));
 }
 .rail__item[data-proximity="3"]::before {
   transform: scaleX(0.6) scaleY(1);
-  background: color-mix(in srgb, var(--aimd-interactive-primary) 18%, var(--aimd-border-subtle));
+  background: color-mix(in srgb, var(--aimd-text-accent) 18%, var(--aimd-border-subtle));
 }
 .rail__item[data-active="1"]::before {
   transform: scaleX(1) scaleY(1);
-  background: var(--aimd-interactive-primary);
+  background: var(--aimd-text-accent);
   box-shadow: var(--aimd-shadow-interactive-halo);
 }
 .rail__item[data-active="1"][data-proximity="0"]::before {
@@ -1513,10 +1541,11 @@ ${directoryGroupCss}
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) 26px;
-  height: calc(var(--aimd-space-5) * 1.5);
+  min-height: var(--aimd-size-control-compact);
+  height: auto;
   padding-inline: var(--aimd-space-2);
   border-radius: var(--aimd-radius-md);
-  color: var(--aimd-text-tertiary);
+  color: var(--aimd-text-secondary);
 }
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item::before {
   grid-column: 3;
@@ -1528,7 +1557,7 @@ ${directoryGroupCss}
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item[data-hovered="1"]::before,
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item:focus-visible::before {
   transform: scaleX(1) scaleY(1);
-  background: var(--aimd-interactive-primary);
+  background: var(--aimd-text-accent);
 }
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item[data-bookmarked="1"]::before,
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item[data-bookmarked="1"][data-active="1"]::before,
@@ -1540,14 +1569,11 @@ ${directoryGroupCss}
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__label {
   grid-column: 2;
   inline-size: 15em;
-  max-inline-size: 15em;
-  max-width: none;
+  max-inline-size: 100%;
   opacity: 1;
 }
 .rail__list[data-mode="expanded"][data-expanded="1"][data-prompt-label-mode="headTail"] .rail__label {
   inline-size: 30em;
-  max-inline-size: 30em;
-  max-width: none;
   opacity: 1;
 }
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__index {
@@ -1562,11 +1588,12 @@ ${directoryGroupCss}
 }
 .rail__list[data-mode="expanded"][data-expanded="1"] .rail__item[data-active="1"] {
   background: var(--aimd-interactive-selected);
-  color: var(--aimd-interactive-primary);
+  color: var(--aimd-text-accent);
+  font-weight: var(--aimd-font-semibold);
 }
 .rail__item:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--aimd-interactive-primary) 78%, transparent);
-  outline-offset: 2px;
+  outline: 2px solid var(--aimd-focus-ring);
+  outline-offset: -2px;
 }
 .rail__list[data-grouped="1"] .rail__item::before {
   width: calc(var(--aimd-space-1) * 1.5);
@@ -1599,7 +1626,7 @@ ${directoryGroupCss}
 .rail__group[data-active="1"]::after,
 .rail__group[aria-expanded="true"]::after,
 .rail__group:focus-visible::after {
-  background: var(--aimd-interactive-primary);
+  background: var(--aimd-text-accent);
 }
 .rail__group:focus-visible {
   outline: 2px solid var(--aimd-focus-ring);
@@ -1627,13 +1654,9 @@ ${directoryGroupCss}
   }
 }
 @media (max-width: 720px) {
-  :host([data-mode="expanded"][data-expanded="1"]) {
-    max-width: calc(100vw - (var(--aimd-space-3) * 2));
-  }
   .rail__list[data-mode="expanded"][data-expanded="1"] .rail__label,
   .rail__list[data-mode="expanded"][data-expanded="1"][data-prompt-label-mode="headTail"] .rail__label {
     inline-size: 12em;
-    max-inline-size: 12em;
   }
 }
 @media (max-width: 560px) {

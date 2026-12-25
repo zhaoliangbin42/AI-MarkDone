@@ -6,7 +6,7 @@ import {
 } from '../../../style/appearance';
 import { AppearanceScope } from '../../../style/appearanceScope';
 import type { UserThemeOverrides } from '../../../style/tokens';
-import { ensureStyle } from '../../../style/shadow';
+import { ensureStyle, releaseRootStyles } from '../../../style/shadow';
 import { TooltipDelegate } from '../../../utils/tooltip';
 import { createIcon } from './Icon';
 import { getSurfaceMaterialCss } from './styles/surfaceMaterialCss';
@@ -70,7 +70,6 @@ export class ToolbarHoverActionPortal {
         this.host.className = 'aimd-toolbar-hover-action-host';
         this.host.setAttribute('data-aimd-role', 'toolbar-hover-actions');
         this.host.dataset.open = '0';
-        this.host.setAttribute('data-aimd-theme', theme);
         this.shadow = this.host.attachShadow({ mode: 'open' });
         this.appearanceScope = AppearanceScope.forShadowRoot(this.shadow, {
             styleId: 'aimd-toolbar-hover-action-tokens',
@@ -145,7 +144,6 @@ export class ToolbarHoverActionPortal {
     setAppearance(snapshot: AppearanceSnapshot): void {
         if (areAppearanceSnapshotsEqual(this.appearance, snapshot)) return;
         this.appearance = snapshot;
-        this.host.dataset.aimdTheme = snapshot.theme;
         this.appearanceScope.apply(snapshot);
     }
 
@@ -197,6 +195,7 @@ export class ToolbarHoverActionPortal {
         this.close();
         this.tooltipDelegate.disconnect();
         this.appearanceScope.dispose();
+        releaseRootStyles(this.shadow);
     }
 
     private positionToAnchor(rect: DOMRect): void {

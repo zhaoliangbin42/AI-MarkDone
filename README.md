@@ -42,7 +42,7 @@ Refresh ChatGPT after installation. Chrome and Firefox are supported.
 | [Annotations and highlights](https://zhaoliangbin42.github.io/ai-markdone/en/manual/annotations/) | Annotate passages and view or locate current-conversation highlights in the Sticky panel. |
 | [Bookmarks and Library](https://zhaoliangbin42.github.io/ai-markdone/en/manual/bookmarks/) | Keep conversation links or questions and replies; organize them with folders, search and batch actions. |
 | [Message exports](https://zhaoliangbin42.github.io/ai-markdone/en/manual/export/) | Save selected replies as Markdown, PDF, PNG or an offline Markdown ZIP with image attachments. |
-| [Prompts and settings](https://zhaoliangbin42.github.io/ai-markdone/en/manual/settings/) | Reuse prompts and adjust input behavior, controls, fonts, themes and accents; back up Library manually. |
+| [Prompts and settings](https://zhaoliangbin42.github.io/ai-markdone/en/manual/settings/) | Reuse prompts, adjust input behavior, controls, fonts, themes and accents, and manage Library backups. |
 
 <details>
 <summary>See Settings</summary>
@@ -71,7 +71,9 @@ To copy a selection as Markdown on ChatGPT or in Reader, use the selection toolb
 - Annotations submit only when you choose Save. Clicking outside keeps the window open; closing it or refreshing discards unsaved edits.
 - The Excerpt tray is temporary and clears on refresh.
 
-Library backups include saved bookmarks, highlights, annotations and their folders. Prompts, settings and drafts are excluded. Export preferences separately as a settings file. [Google Drive backup](https://zhaoliangbin42.github.io/ai-markdone/en/manual/google-drive-backup/) is manual, not automatic synchronization.
+Library backups include saved bookmarks, highlights, annotations and folders. Prompts, settings and drafts are excluded. Export preferences separately as a settings file.
+
+[Google Drive backup](https://zhaoliangbin42.github.io/ai-markdone/en/manual/google-drive-backup/) is manual. Connect your account under Settings → Data & backup. Each backup creates a separate file. To bring in items from another browser, choose its backup and preview the merge. Conflicts keep the local version.
 
 </details>
 
@@ -95,14 +97,14 @@ The directory adds replies as the website loads them; unavailable history may no
 
 ## Changelog
 
-### 6.5.0
+### 6.5.5
 
-Version 6.5.0 is being prepared. Store availability may vary.
+Version 6.5.5 is being prepared. Store availability may vary.
 
-- Browse the latest 20 turns directly and group older turns by date. Switch to Expanded in Settings to browse each turn.
-- Choose whether to ask ChatGPT to load more history on open and whether to show the manual directory refresh button.
-- Preview and edit PDFs before printing. Adjust the content, formulas, images, theme, paper size and margins.
-- Fix PDF formulas showing up as LaTeX source and improve directory jumps, text selection and large Library searches.
+- Choose where the reply outline appears, how it opens and which heading levels it shows.
+- Insert or delete individual annotations or a selection. Export filenames include message numbers.
+- Explore the updated Reader, Library and Settings, and fit long formulas in the preview.
+- Switch conversations without an automatic reload. Refresh the directory manually when you need more history.
 
 [Release notes](./RELEASE_NOTES.md) · [Full changelog](./CHANGELOG.md)
 

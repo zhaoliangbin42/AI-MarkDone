@@ -440,10 +440,11 @@ export class PdfExportEditor {
     private schedulePreview(): void {
         clearTimeout(this.previewTimer);
         if (this.composing || this.disposed) return;
+        const previousStatus = this.status.textContent;
         this.previewTimer = setTimeout(() => {
             try {
                 this.renderPreview();
-                if (!this.readingImage && !this.printing) this.setStatus('');
+                if (!this.readingImage && !this.printing && this.status.textContent === previousStatus) this.setStatus('');
             } catch {
                 this.setStatus(t('pdfEditorPreviewFailed'));
             }
@@ -576,6 +577,7 @@ export class PdfExportEditor {
             this.setStatus(t('pdfEditorImageBudget'));
             return;
         }
+        const { value, selectionStart, selectionEnd } = this.source;
         this.readingImage = true;
         this.printButton.disabled = true;
         this.setStatus(t('pdfEditorImageLoading'));
@@ -584,6 +586,12 @@ export class PdfExportEditor {
             if (!mime) throw new Error('Unsupported image.');
             const url = await readImage(new Blob([file], { type: mime }), true) as string;
             if (this.disposed) return;
+            // File reads yield to typing and IME. Never replace a newer selection or charge it to the image budget.
+            if (this.composing || this.source.value !== value
+                || this.source.selectionStart !== selectionStart || this.source.selectionEnd !== selectionEnd) {
+                this.setStatus(t('pdfEditorImageDraftChanged'));
+                return;
+            }
             const name = `assets/added-${this.images.size + 1}.${IMAGE_EXTENSIONS[mime]}`;
             this.images.set(name, url);
             this.imageBytes += file.size;

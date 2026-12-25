@@ -458,7 +458,7 @@ async function runOutlineScrollBenchmark(page: Page, expectOutline: boolean): Pr
             return [
                 { phase: 'entering', index: 0, scrollTop: 0 },
                 { phase: 'docked', index: 0, scrollTop: window.scrollY + first.top + 100 },
-                { phase: 'bottom-push', index: 0, scrollTop: window.scrollY + first.bottom - 81 },
+                { phase: 'bottom-fit', index: 0, scrollTop: window.scrollY + first.bottom - 132 },
                 ...(second ? [{ phase: 'handoff', index: 1, scrollTop: window.scrollY + second.top + 100 }] : []),
             ];
         });
@@ -478,11 +478,10 @@ async function runOutlineScrollBenchmark(page: Page, expectOutline: boolean): Pr
                     throw new Error(`Outline geometry selected the wrong reply at ${phaseName}`);
                 }
                 const rect = reply.getBoundingClientRect();
-                const scale = new DOMMatrixReadOnly(getComputedStyle(host).transform).a;
-                const spacing = Number.parseFloat(getComputedStyle(nav).getPropertyValue('--aimd-space-1')) || 4;
-                const anchorTop = Math.max(80, rect.top);
-                const compactHeight = Math.min((buttons.length * spacing * 2.5 + Math.max(0, buttons.length - 1) * spacing / 2 + spacing * 2) * scale, Math.max(0, innerHeight - anchorTop - 32));
-                const expectedTop = Math.min(anchorTop, rect.bottom - compactHeight);
+                const expectedTop = Math.max(96, rect.top);
+                if (nav.getBoundingClientRect().bottom > rect.bottom + 1) {
+                    throw new Error(`Outline exceeded the reply at ${phaseName}`);
+                }
                 const actualTop = host.getBoundingClientRect().top;
                 return { phase: phaseName, replyId: reply.getAttribute('data-turn-id') ?? '', expectedTop, actualTop, errorPx: Math.abs(expectedTop - actualTop) };
             }, checkpoint);

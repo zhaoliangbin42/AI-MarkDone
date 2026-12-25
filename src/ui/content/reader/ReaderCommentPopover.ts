@@ -179,7 +179,7 @@ ${getFlatWorkflowCss()}
 .reader-comment-popover__selection > summary {
   cursor: pointer;
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-xs);
+  font-size: var(--aimd-text-sm);
   line-height: var(--aimd-leading-normal);
 }
 
@@ -242,13 +242,14 @@ ${getFlatWorkflowCss()}
   box-shadow: none;
   color: var(--aimd-text-primary);
   font: inherit;
-  font-size: var(--aimd-text-sm);
+  font-size: var(--aimd-text-item);
+  font-weight: var(--aimd-font-regular);
   line-height: var(--aimd-leading-normal);
 }
 
 .reader-comment-popover__input:focus-visible {
   outline: none;
-  border-color: var(--aimd-interactive-primary);
+  border-color: var(--aimd-focus-ring);
   box-shadow: var(--aimd-shadow-focus);
 }
 

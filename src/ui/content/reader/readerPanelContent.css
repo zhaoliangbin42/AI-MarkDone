@@ -174,7 +174,7 @@
 .reader-dots {
   display: flex;
   flex-wrap: nowrap;
-  justify-content: center;
+  justify-content: safe center;
   align-items: center;
   gap: var(--_reader-dot-gap);
   max-width: 100%;
@@ -201,6 +201,17 @@
   height: var(--_reader-dot-size);
   border-radius: var(--aimd-radius-full);
   background: color-mix(in srgb, var(--aimd-border-strong) 82%, transparent);
+}
+
+/* Each dot owns half the gap on each side without changing the visual marks. */
+.reader-dots .reader-dot {
+  position: relative;
+}
+
+.reader-dots .reader-dot::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--_reader-dot-gap) / -2);
 }
 
 .reader-dot:hover {
@@ -311,7 +322,7 @@
   top: calc(var(--_reader-settings-top) + var(--aimd-space-2));
   bottom: calc(var(--_reader-settings-bottom) + var(--aimd-space-3));
   right: calc(var(--_reader-settings-right) + var(--aimd-space-3));
-  width: min(380px, calc(100vw - var(--aimd-space-3) * 2));
+  width: min(448px, calc(100vw - var(--_reader-settings-right) - var(--aimd-space-3) * 2));
   z-index: var(--aimd-z-panel);
 }
 
@@ -356,7 +367,7 @@
 .reader-settings-dialog__title-icon {
   display: inline-flex;
   align-items: center;
-  color: var(--aimd-interactive-primary);
+  color: var(--aimd-text-accent);
 }
 
 .reader-settings-row {
@@ -377,16 +388,18 @@
 
 .reader-settings-row__info strong {
   color: var(--aimd-text-primary);
-  font-size: var(--aimd-text-sm);
+  font-size: var(--aimd-text-item);
   font-weight: var(--aimd-font-medium);
+  line-height: var(--aimd-leading-normal);
   overflow-wrap: anywhere;
 }
 
 .reader-settings-row__info p {
   margin: 0;
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-xs);
-  line-height: 1.45;
+  font-size: var(--aimd-text-sm);
+  font-weight: var(--aimd-font-regular);
+  line-height: var(--aimd-leading-normal);
   overflow-wrap: anywhere;
 }
 
@@ -396,6 +409,9 @@
   align-items: center;
   gap: var(--aimd-space-1);
   padding: var(--aimd-space-1);
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .reader-settings-segmented__button {
@@ -404,6 +420,9 @@
   cursor: pointer;
   min-height: var(--aimd-size-control-compact);
   padding: 0 var(--aimd-space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: var(--aimd-leading-normal);
   font-size: var(--aimd-text-sm);
 }
 
@@ -471,7 +490,8 @@
 .reader-settings-slider__value {
   min-width: 58px;
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-xs);
+  font-size: var(--aimd-text-sm);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--aimd-font-medium);
   text-align: right;
   white-space: nowrap;
@@ -514,10 +534,17 @@
 
 .reader-settings-toggle input:checked + .reader-settings-toggle__track {
   background: var(--aimd-interactive-primary);
+  box-shadow: var(--_reader-control-border-effect);
 }
 
 .reader-settings-toggle input:checked + .reader-settings-toggle__track::after {
+  background: var(--aimd-text-on-primary);
   transform: translateX(18px);
+}
+
+.reader-settings-toggle input:focus-visible + .reader-settings-toggle__track {
+  outline: 2px solid var(--aimd-focus-ring);
+  outline-offset: 2px;
 }
 
 .reader-settings-slider:focus-visible {
@@ -587,7 +614,7 @@
     display: none;
   }
 
-  .panel-header {
+  .panel-window--reader > .panel-header {
     display: grid;
     grid-template-columns: minmax(0, auto) minmax(0, 1fr);
   }
@@ -596,7 +623,7 @@
     display: none;
   }
 
-  .panel-header__actions {
+  .panel-window--reader > .panel-header .panel-header__actions {
     min-width: 0;
     max-width: 100%;
     justify-content: flex-end;
@@ -606,7 +633,7 @@
     scrollbar-width: none;
   }
 
-  .panel-header__actions::-webkit-scrollbar,
+  .panel-window--reader > .panel-header .panel-header__actions::-webkit-scrollbar,
   .reader-footer__left::-webkit-scrollbar {
     display: none;
   }
@@ -692,6 +719,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .reader-settings-toggle__track,
+  .reader-settings-toggle__track::after,
   .reader-sticky-panel,
   .reader-sticky-shell,
   .reader-outline-rail,

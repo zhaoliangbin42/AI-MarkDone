@@ -32,8 +32,8 @@ export function getFlatWorkflowCss(): string {
 :where(.flat-workflow__section-title) {
   margin: 0 0 var(--aimd-space-3);
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-sm);
-  font-weight: var(--aimd-font-medium);
+  font-size: var(--aimd-text-item);
+  font-weight: var(--aimd-font-semibold);
   line-height: var(--aimd-leading-normal);
 }
 
@@ -57,7 +57,8 @@ export function getFlatWorkflowCss(): string {
 :where(.flat-workflow__description) {
   margin: 0;
   color: var(--aimd-text-secondary);
-  font-size: var(--aimd-text-xs);
+  font-size: var(--aimd-text-sm);
+  font-weight: var(--aimd-font-regular);
   line-height: var(--aimd-leading-normal);
   overflow-wrap: anywhere;
 }
@@ -130,8 +131,8 @@ export function getFlatWorkflowCss(): string {
   box-shadow: none;
 }
 :where(.flat-workflow__tab:is([data-active="1"], [aria-selected="true"], [aria-pressed="true"])) {
-  color: var(--aimd-interactive-primary);
-  border-bottom-color: var(--aimd-interactive-primary);
+  color: var(--aimd-text-accent);
+  border-bottom-color: currentColor;
 }
 :where(.flat-workflow__tab:focus-visible) { outline: 2px solid var(--aimd-focus-ring); outline-offset: 2px; }
 
@@ -149,25 +150,10 @@ export function getFlatWorkflowCss(): string {
 }
 :host .flat-workflow :is(.aimd-material-field, .aimd-field-shell, .aimd-field-control--standalone, .mock-modal__input, .search-field, .flat-workflow__input, input[type="text"], input[type="search"], textarea, select):is(:focus, :focus-visible, :focus-within) {
   border-color: var(--aimd-focus-ring);
-  box-shadow: none;
+  box-shadow: var(--aimd-shadow-focus);
 }
 :host .flat-workflow :is(input, textarea, select)[aria-invalid="true"] { border-color: var(--aimd-interactive-danger); }
-:host .flat-workflow :is(.aimd-material-button, .secondary-btn, .primary-btn, .studio-btn, .mock-modal__button, .settings-select-trigger, .settings-stepper-field, .icon-btn, .aimd-material-choice),
-:host .flat-workflow :is(.aimd-material-button, .secondary-btn, .primary-btn, .studio-btn, .mock-modal__button, .settings-select-trigger, .settings-stepper-field, .icon-btn, .aimd-material-choice):is(:hover, :active, :focus-visible, [data-active="1"], [aria-pressed="true"], [aria-selected="true"]) {
-  box-shadow: none;
-}
-:host .flat-workflow .aimd-material-segmented { background: transparent; box-shadow: none; }
-:host .flat-workflow :is(.panel-header, .panel-footer, .mock-modal__head, .mock-modal__footer) {
-  background: var(--aimd-workspace-surface);
-  border-color: var(--aimd-workspace-border);
-}
-:host .flat-workflow :is(.flat-workflow__tabs, .flat-workflow__tab, .flat-workflow__quote, .flat-workflow__item) { box-shadow: none; }
 :host .flat-workflow .flat-workflow__tab { background: transparent; border-radius: 0; }
-:host .flat-workflow .picker-tree {
-  background: var(--aimd-workspace-card);
-  box-shadow: none;
-}
-:host .flat-workflow .library-folder-picker__root[data-selected="true"] { box-shadow: none; }
 
 @media (max-width: 560px) {
   :where(.flat-workflow__body) { padding: var(--aimd-space-4); gap: var(--aimd-space-4); }

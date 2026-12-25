@@ -29,6 +29,7 @@ export class PageAnnotationStore {
     private readonly durable: PersistentComments;
     private runtime = new Map<string, ReaderCommentRecord[]>();
     private loadedDocumentKey: string | null = null;
+    private bindingVersion = 0;
     private loadFailure: string | null = null;
     private unsubscribeChanges: (() => void) | null = null;
     private readonly listeners = new Set<() => void>();
@@ -52,6 +53,12 @@ export class PageAnnotationStore {
         return this.document;
     }
 
+    /** Distinguish a return to the same conversation from the original binding. */
+    captureBinding(): () => boolean {
+        const version = this.bindingVersion;
+        return () => this.bindingVersion === version;
+    }
+
     getLoadFailure(): string | null {
         return this.loadFailure;
     }
@@ -66,6 +73,7 @@ export class PageAnnotationStore {
     async bindDocument(document: ReaderAnnotationDocument | null): Promise<void> {
         const nextKey = document ? readerAnnotationDocumentKey(document) : null;
         if (document && nextKey === this.loadedDocumentKey) { this.document = document; return; }
+        this.bindingVersion++;
         this.document = document;
         this.loadedDocumentKey = nextKey;
         this.loadFailure = null;
@@ -118,29 +126,43 @@ export class PageAnnotationStore {
     }
 
     async remove(record: ReaderCommentRecord): Promise<void> {
+        const isBound = this.captureBinding();
+        await this.removeEntry(record);
+        if (isBound()) this.emit();
+    }
+
+    private async removeEntry(record: ReaderCommentRecord): Promise<void> {
         const document = this.document;
+        if (record.document && readerAnnotationDocumentKey(record.document) !== this.loadedDocumentKey) {
+            throw new Error('Annotation source changed');
+        }
         if (!document || record.revision === undefined) {
             this.removeRuntime(record);
         } else {
             await this.durable.remove(document, record);
         }
-        if (this.document === document) this.emit();
     }
 
     async removeMany(records: ReaderCommentRecord[]): Promise<ReaderCommentRecord[]> {
         const failed: ReaderCommentRecord[] = [];
-        const document = this.document;
+        const isBound = this.captureBinding();
         for (const record of records) {
-            if (this.document !== document) {
+            // The background checks durable revisions. Check local edits again
+            // here because previous deletes in this batch may have yielded.
+            const current = record.revision === undefined
+                ? this.runtime.get(record.itemId)?.find(item => item.id === record.id)
+                : this.durable.forItem(record.itemId).find(item => item.id === record.id);
+            if (!isBound() || (current ? !sameAnnotationVersion(current, record) : record.revision === undefined)) {
                 failed.push(record);
                 continue;
             }
             try {
-                await this.remove(record);
+                await this.removeEntry(record);
             } catch {
                 failed.push(record);
             }
         }
+        if (isBound() && failed.length < records.length) this.emit();
         return failed;
     }
 
@@ -150,6 +172,7 @@ export class PageAnnotationStore {
     }
 
     dispose(): void {
+        this.bindingVersion++;
         this.unsubscribeChanges?.();
         this.unsubscribeChanges = null;
         this.listeners.clear();
@@ -186,4 +209,10 @@ export class PageAnnotationStore {
     private emit(): void {
         for (const listener of this.listeners) listener();
     }
+}
+
+export function sameAnnotationVersion(left: ReaderCommentRecord, right: ReaderCommentRecord): boolean {
+    return left.id === right.id && left.itemId === right.itemId && left.revision === right.revision
+        && left.updatedAt === right.updatedAt && left.comment === right.comment
+        && left.sourceMarkdown === right.sourceMarkdown && left.quoteText === right.quoteText;
 }

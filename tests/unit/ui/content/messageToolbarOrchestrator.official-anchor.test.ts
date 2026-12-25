@@ -11,6 +11,7 @@ import { SiteAdapter, type ThemeDetector } from '@/drivers/content/adapters/base
 import { ChatGPTConversationSurface } from '@/drivers/content/chatgpt/ChatGPTConversationSurface';
 import { MessageToolbarOrchestrator } from '@/ui/content/controllers/MessageToolbarOrchestrator';
 import { ChatGPTDirectoryRail } from '@/ui/content/chatgptDirectory/ChatGPTDirectoryRail';
+import { SaveMessagesDialog } from '@/ui/content/export/SaveMessagesDialog';
 import { WordCounter } from '@/core/text/wordCounter';
 import { setLocale, t } from '@/ui/content/components/i18n';
 import * as messageCopy from '@/services/copy/copy-markdown';
@@ -340,6 +341,40 @@ describe('MessageToolbarOrchestrator Surface-driven official toolbar lifecycle',
         copy.click();
         await vi.waitFor(() => expect(copyTextToClipboard).toHaveBeenCalledOnce());
         expect(vi.mocked(copyTextToClipboard).mock.calls[0]![0]).toContain('Second complete answer');
+    });
+
+    it('keeps the available count and the clicked reply stable through the real Export button', async () => {
+        renderTwoTurns();
+        const adapter = new FakeOfficialToolbarAdapter();
+        const source = createConversationContentSource({ ...readyConversationState(TWO_TURN_SNAPSHOT).snapshot!, historyStatus: 'partial' });
+        const surface = new ChatGPTConversationSurface({ adapter, content: source });
+        const dialog = new SaveMessagesDialog();
+        const orchestrator = new MessageToolbarOrchestrator(adapter, {
+            readerPanel: { setTheme() {}, show: async () => undefined } as any,
+            saveMessagesDialog: dialog,
+            conversationContentSource: source, conversationMaterialization: surface.materialization, conversationSurface: surface,
+        });
+        harnesses.add({ adapter, source, surface, orchestrator });
+        try {
+            orchestrator.setBehaviorFlags({ showSaveMessages: true, pinnedMessageControls: ['export'] });
+            orchestrator.init();
+            await vi.waitFor(() => expect(toolbarHosts()).toHaveLength(2));
+            const button = toolbarHosts()[1]!.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="export"]')!;
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            button.click();
+            await vi.waitFor(() => expect(dialog.isOpen()).toBe(true));
+            const root = document.getElementById('aimd-save-messages-dialog-host')!.shadowRoot!;
+            expect(root.querySelector('.counter')?.textContent).toBe('2 available · 1 selected');
+            expect(root.querySelector<HTMLElement>('.message-chip[aria-pressed="true"]')!.dataset.index).toBe('1');
+            root.querySelector<HTMLButtonElement>('[data-action="select-all-turns"]')!.click();
+            expect(root.querySelector('.counter')?.textContent).toBe('2 available · 2 selected');
+            // A changed source still ends the old dialog instead of swapping its selected turns.
+            source.publish({ ...readyConversationState(SNAPSHOT).snapshot!, historyStatus: 'complete' });
+            expect(root.querySelector<HTMLElement>('.panel-window')!.dataset.motionState).toBe('closing');
+        } finally {
+            dialog.close();
+            document.getElementById('aimd-save-messages-dialog-host')?.shadowRoot?.querySelector('.panel-window')?.dispatchEvent(new Event('animationend'));
+        }
     });
 
     it('keeps the current DOM capture sidecar when Export is clicked before pool admission', async () => {

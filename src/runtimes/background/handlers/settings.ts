@@ -153,7 +153,7 @@ export async function handleSettingsRequest(request: ExtRequest): Promise<Handle
                     const category = request.payload.category as SettingsCategory;
                     const plan = planSetCategory(normalized, category, request.payload.value);
                     await persistSettings(plan.next);
-                    const settings = category === 'chatgptBehavior' && isInputEnhancementUpdate(request.payload.value)
+                    const settings = category === 'reader' || (category === 'chatgptBehavior' && isInputEnhancementUpdate(request.payload.value))
                         ? plan.next
                         : undefined;
                     return { response: ok(request.id, request.type, settings ? { category, settings } : { category }) };

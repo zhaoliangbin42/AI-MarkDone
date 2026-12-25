@@ -30,7 +30,7 @@ import {
     type ReaderCommentRect,
 } from '../../../services/reader/commentAnchoring';
 import type { ReaderCommentRecord } from '../../../services/reader/commentSession';
-import { PageAnnotationStore } from '../../../services/reader/pageAnnotationStore';
+import { PageAnnotationStore, sameAnnotationVersion } from '../../../services/reader/pageAnnotationStore';
 import {
     PageMarkdownSelectionResolver,
     isPageMarkdownSelectionSnapshotCurrent,
@@ -1206,6 +1206,13 @@ export class ChatGPTPageAnnotationController {
 
     private openLegacyManager(): void {
         const session = this.ensureManagerSession();
+        const isBound = this.store.captureBinding();
+        const isCurrent = () => {
+            if (!this.initialized || !this.annotationsEnabled || !isBound()) return false;
+            // The modal can finish closing before the route's next animation frame.
+            const source = createReaderAnnotationDocument(this.contentSource?.read().document, this.pageUrl());
+            return (source ? readerAnnotationDocumentKey(source) : null) === this.lastDocumentKey;
+        };
         this.manager.open({
             shadow: session.shadow,
             modalHost: session.modalHost,
@@ -1214,19 +1221,42 @@ export class ChatGPTPageAnnotationController {
             getCurrentLoadFailure: () => this.store.getLoadFailure() !== null,
             retryCurrent: () => this.store.reload(),
             loadAll: () => this.store.listAllRecords(),
-            onSelect: (record) => void this.locateAndEdit(record),
-            onDelete: async (record) => {
-                try {
-                    await this.store.remove(record);
-                } catch (error) {
-                    showToast({ text: error instanceof Error ? error.message : this.getLabel('readerCommentPersistenceUnavailable', 'Annotation could not be deleted.'), tone: 'error' });
-                    return false;
+            canLocate: record => this.canInsertLibraryAnnotation(record),
+            onSelect: (record) => {
+                if (!isCurrent()) return;
+                if (record.document && !this.canInsertLibraryAnnotation(record)) {
+                    showToast({ text: this.getLabel('pageAnnotationSourceUnavailable', 'The source reply is not available on this page.'), tone: 'error' });
+                    return;
                 }
-                this.activeAnnotationId = null;
-                this.syncAnnotationSurface();
-                return true;
+                void this.locateAndEdit(record);
             },
-            onInsertAll: (records, deleteAfter = false) => this.insertAnnotations(records, deleteAfter),
+            onDeleteMany: async (records) => {
+                if (!isCurrent()) return records;
+                const unchanged = this.unchangedAnnotations(records);
+                const failed = new Set(await this.store.removeMany(unchanged));
+                const deleted = new Set(unchanged.filter(record => !failed.has(record)));
+                if (isCurrent() && unchanged.some(record => deleted.has(record) && record.id === this.activeAnnotationId)) {
+                    this.activeAnnotationId = null;
+                    this.syncAnnotationSurface();
+                }
+                return records.filter(record => !deleted.has(record));
+            },
+            onInsertAll: (records, deleteAfter = false) => {
+                if (!isCurrent() || this.unchangedAnnotations(records).length !== records.length) {
+                    showToast({ text: this.getLabel('pageAnnotationInsertFailed', 'Could not insert annotations'), tone: 'error' });
+                    return;
+                }
+                return this.insertAnnotations(records, deleteAfter);
+            },
+        });
+    }
+
+    private unchangedAnnotations(records: ReaderCommentRecord[]): ReaderCommentRecord[] {
+        const current = new Map(this.store.listForConversation().map(record => [record.id, record]));
+        return records.filter(record => {
+            const saved = current.get(record.id);
+            return saved && sameAnnotationVersion(record, saved)
+                && (!record.document || this.canInsertLibraryAnnotation(record));
         });
     }
 
@@ -1434,6 +1464,7 @@ export class ChatGPTPageAnnotationController {
         }
         const document = this.store.getDocument();
         const documentKey = document ? readerAnnotationDocumentKey(document) : null;
+        const isBound = this.store.captureBinding();
         const snapshot = records.map(record => ({ ...record }));
         const separator = current.text.trim() ? '\n\n' : '';
         const text = `${separator}${this.composeAnnotations(snapshot)}`;
@@ -1455,13 +1486,9 @@ export class ChatGPTPageAnnotationController {
             inserted = true;
             if (deleteAfter) {
                 const currentDocument = this.store.getDocument();
-                const sameDocument = documentKey !== null && currentDocument !== null
+                const sameDocument = isBound() && documentKey !== null && currentDocument !== null
                     && readerAnnotationDocumentKey(currentDocument) === documentKey;
-                const currentRecords = sameDocument ? this.store.listForConversation() : [];
-                const unchanged = snapshot.filter(record => currentRecords.some(currentRecord =>
-                    currentRecord.id === record.id && currentRecord.revision === record.revision
-                    && currentRecord.updatedAt === record.updatedAt
-                    && currentRecord.comment === record.comment && currentRecord.sourceMarkdown === record.sourceMarkdown));
+                const unchanged = sameDocument ? this.unchangedAnnotations(snapshot) : [];
                 const failed = sameDocument ? await this.store.removeMany(unchanged) : [];
                 if (!sameDocument || unchanged.length !== snapshot.length || failed.length > 0) {
                     showToast({ text: this.getLabel('pageAnnotationInsertedDeleteFailed', 'Annotations were inserted, but some could not be deleted. Delete them separately to avoid inserting twice.'), tone: 'error' });

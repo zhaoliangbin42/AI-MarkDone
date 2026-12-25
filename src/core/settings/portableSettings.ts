@@ -72,10 +72,13 @@ export const PORTABLE_SETTINGS_FIELDS: Readonly<Record<string, FieldRule>> = Obj
     'chatgptDirectory.railScale': number(50, 200, 10),
     'chatgptDirectory.outlineScale': number(50, 200, 10),
     'chatgptDirectory.outlineEnabled': bool,
+    'chatgptDirectory.outlinePosition': choice('page', 'reply'),
+    'chatgptDirectory.outlineCollapsed': bool,
+    'chatgptDirectory.outlineLevels': choice('one', 'two', 'all'),
+    'chatgptDirectory.outlineTrigger': choice('hover', 'click'),
     'chatgptDirectory.previewFontSizePx': number(10, 24, 1),
     'chatgptDirectory.previewMaxChars': number(200, 2000, 200),
     'chatgptBehavior.restorePositionAfterSend': bool,
-    'chatgptBehavior.autoLoadDirectoryOnOpen': bool,
     'chatgptBehavior.atomicMarkdownCopyShortcut': choice('none', 'mod-c', 'mod-shift-c'),
     ...Object.fromEntries(['available', 'enabled', 'enterKeyNewline', 'boldShortcut', 'formulaSuggestions', 'formulaPreview'].map(field => [`chatgptBehavior.inputEnhancement.${field}`, bool])),
     ...Object.fromEntries(['enabled', 'ordered', 'unordered'].map(field => [`chatgptBehavior.inputEnhancement.lists.${field}`, bool])),
@@ -177,12 +180,17 @@ export function parseSettingsFile(text: string, currentAppVersion?: string): {
         throw new Error('SETTINGS_FILE_INVALID');
     const settings: PortableSettings = {};
     let count = 0;
-    const ignoredCount = 0;
+    let ignoredCount = 0;
     const walk = (record: Record<string, unknown>, prefix = '') => {
         for (const [key, rawValue] of Object.entries(record)) {
             if (key === '__proto__' || key === 'prototype' || key === 'constructor')
                 throw new Error('SETTINGS_FILE_INVALID');
             const path = prefix ? `${prefix}.${key}` : key;
+            if (path === 'chatgptBehavior.autoLoadDirectoryOnOpen') {
+                if (typeof rawValue !== 'boolean') throw new Error('SETTINGS_FILE_INVALID');
+                ignoredCount += 1;
+                continue;
+            }
             if (path === 'chatgptDirectory.previewFontScale') {
                 if (!valid(rawValue, number(80, 150, 10))) throw new Error('SETTINGS_FILE_INVALID');
                 if (!Object.prototype.hasOwnProperty.call(record, 'previewFontSizePx')) {
@@ -210,7 +218,7 @@ export function parseSettingsFile(text: string, currentAppVersion?: string): {
     };
     walk(input.settings);
     if (isObject(settings.shortcuts) && !isShortcutSettings({ enabled: true, overrides: {}, disabled: [], ...settings.shortcuts })) throw new Error('SETTINGS_FILE_INVALID');
-    if (count === 0)
+    if (count === 0 && ignoredCount === 0)
         throw new Error('SETTINGS_FILE_EMPTY');
     return { file: { format: SETTINGS_FILE_FORMAT, formatVersion: SETTINGS_FILE_VERSION,
             appVersion: input.appVersion, exportedAt: input.exportedAt,

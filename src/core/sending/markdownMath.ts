@@ -84,52 +84,65 @@ function canCloseInline(text: string, index: number): boolean {
     return Boolean(previous) && previous !== '$' && !/\s/.test(previous);
 }
 
-function findClosingDelimiter(
+/** A second inline opener also ends the previous unfinished edit. Otherwise
+ * an earlier price or typo can capture every later formula on the same line. */
+function findMathBoundary(
     text: string,
     mask: Uint8Array,
     from: number,
     kind: MarkdownMathKind,
 ): number {
-    const delimiter = kind === 'display' ? '$$' : '$';
-    const lineEnd = kind === 'inline' ? (text.indexOf('\n', from) === -1 ? text.length : text.indexOf('\n', from)) : text.length;
-    for (let cursor = from; cursor < lineEnd; cursor += 1) {
+    for (let cursor = from; cursor < text.length; cursor += 1) {
+        if (kind === 'inline' && text[cursor] === '\n') return cursor;
         if (mask[cursor] || text[cursor] !== '$' || isEscaped(text, cursor)) continue;
         if (kind === 'display') {
-            if (text.slice(cursor, cursor + 2) === delimiter && !mask[cursor + 1]) return cursor;
+            if (text[cursor + 1] === '$' && !mask[cursor + 1]) return cursor;
             continue;
         }
-        if (text[cursor + 1] !== '$' && text[cursor - 1] !== '$' && canCloseInline(text, cursor)) return cursor;
+        return cursor;
     }
-    return -1;
+    return text.length;
 }
 
-function collectMarkdownMath(text: string, includeOpen: boolean): MarkdownMathRange[] {
+function looksLikePrice(text: string, start: number, source: string, closed: boolean): boolean {
+    // A number alone may be a formula under construction. Only suppress it
+    // when there is evidence of a price, and preserve explicit $5$ math.
+    const amount = /^\d+(?:,\d{3})*(?:\.\d+)?/.exec(source);
+    if (!amount) return false;
+    const tail = source.slice(amount[0].length);
+    if (!closed && (/^\s+[a-z]{4,}[a-z\s,.!?]*$/i.test(tail) || /^\s*(?:美元|美金)/.test(tail))) return true;
+    // Chinese prose may have no space before the next opening dollar.
+    const nextOpener = /^[，。！？]\p{Script=Han}+$/u.test(tail) && canOpenInline(text, start + source.length + 1);
+    if (!nextOpener && (closed || !/^[\s.,，。!?！？]*$/.test(tail))) return false;
+    const preceding = text.slice(Math.max(0, start - 40), start);
+    return /(?:\b(?:usd|costs?|price|paid|pay)(?: is)?|(?:价格|售价|费用|实付|支付|花费)(?:为|是)?|\$\d[\d,.]*\s*(?:and|or|to|至|和|到|[-–—]))[ \t:：]*$/i.test(preceding);
+}
+
+function collectMarkdownMath(text: string, includeOpen: boolean, until = text.length): MarkdownMathRange[] {
     const mask = createCodeMask(text);
     const ranges: MarkdownMathRange[] = [];
-    for (let cursor = 0; cursor < text.length; cursor += 1) {
+    for (let cursor = 0; cursor < until; cursor += 1) {
         if (mask[cursor] || text[cursor] !== '$' || isEscaped(text, cursor)) continue;
         const display = text[cursor + 1] === '$' && !mask[cursor + 1];
         if (!display && !canOpenInline(text, cursor)) continue;
         const kind: MarkdownMathKind = display ? 'display' : 'inline';
         const delimiter = display ? '$$' : '$';
         const contentStart = cursor + delimiter.length;
-        const close = findClosingDelimiter(text, mask, contentStart, kind);
-        if (close < 0 && !includeOpen) continue;
-        const contentEnd = close < 0
-            ? (kind === 'inline' && text.indexOf('\n', contentStart) >= 0
-                ? text.indexOf('\n', contentStart)
-                : text.length)
-            : close;
-        const end = close < 0 ? contentEnd : close + delimiter.length;
+        const boundary = findMathBoundary(text, mask, contentStart, kind);
+        const closed = text[boundary] === '$' && (display || canCloseInline(text, boundary));
+        if (!closed && !includeOpen) continue;
+        const end = closed ? boundary + delimiter.length : boundary;
+        const source = text.slice(contentStart, boundary);
+        if (!display && looksLikePrice(text, cursor, source, closed)) continue;
         ranges.push({
             kind,
             delimiter,
             start: cursor,
             end,
             contentStart,
-            contentEnd,
-            source: text.slice(contentStart, contentEnd),
-            closed: close >= 0,
+            contentEnd: boundary,
+            source,
+            closed,
         });
         cursor = Math.max(cursor, end - 1);
     }
@@ -146,15 +159,15 @@ export function findMarkdownMathAt(
     options: { includeOpen?: boolean; includeClosingBoundary?: boolean } = {},
 ): MarkdownMathRange | null {
     const position = Math.max(0, Math.min(text.length, Math.floor(index)));
-    return collectMarkdownMath(text, Boolean(options.includeOpen)).find((range) => (
+    return collectMarkdownMath(text, Boolean(options.includeOpen), position).find((range) => (
         (position >= range.contentStart && position <= range.contentEnd)
         || (options.includeClosingBoundary && range.closed && position === range.end)
     )) ?? null;
 }
 
-export function findLatexCommandToken(text: string, cursor: number): LatexCommandToken | null {
+export function findLatexCommandToken(text: string, cursor: number, range?: MarkdownMathRange): LatexCommandToken | null {
     const end = Math.max(0, Math.min(text.length, Math.floor(cursor)));
-    const math = findMarkdownMathAt(text, end, { includeOpen: true });
+    const math = range ?? findMarkdownMathAt(text, end, { includeOpen: true });
     if (!math || end < math.contentStart || end > math.contentEnd) return null;
     const prefix = text.slice(math.contentStart, end);
     const match = /(^|[^\\])\\([A-Za-z]*)$/.exec(prefix);

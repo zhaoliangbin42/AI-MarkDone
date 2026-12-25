@@ -169,6 +169,61 @@ describe('detached reader runtime entry', () => {
         return { action, context, sourceUrl };
     }
 
+    it('opens send and bookmark actions in the current forced theme and keeps the live send draft on reset', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const { context } = await loadLocateAction({ ok: true });
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.appearance = { themeMode: 'dark', accentColor: '#ee44aa', fontSizePx: 20 };
+        settingsSnapshotListener?.({ settings });
+        const actions = panelShow.mock.calls[0][3].actions;
+        const host = document.createElement('div');
+        host.id = 'aimd-reader-panel-host';
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const anchorEl = document.createElement('button');
+        shadow.append(anchorEl);
+        await actions.find((action: any) => action.id === 'send').onClick({ ...context, shadow, anchorEl });
+        const popover = shadow.querySelector<HTMLElement>('.send-popover')!;
+        expect.soft(popover.dataset.aimdTheme).toBe('dark');
+        const draft = popover.querySelector('textarea')!;
+        draft.value = 'Unsent text';
+        await actions.find((action: any) => action.id === 'bookmark_toggle').onClick(context);
+        expect.soft(bookmarkSaveDialogOpen).toHaveBeenCalledWith(expect.objectContaining({ theme: 'dark' }));
+        settingsSnapshotListener?.({ settings: structuredClone(DEFAULT_SETTINGS) });
+        expect(popover.dataset.aimdTheme).toBe('light');
+        expect(draft.value).toBe('Unsent text');
+        expect(bookmarkSaveDialogSetAppearance).toHaveBeenLastCalledWith(expect.objectContaining({
+            theme: 'light', overrides: { baseFontScale: 1 },
+        }));
+    });
+
+    it('keeps a newer storage appearance and shortcut snapshot when a Reader write resolves', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        await loadLocateAction({ ok: true });
+        let finish!: () => void;
+        settingsClientSetCategoryResult.mockImplementationOnce(() => new Promise(resolve => {
+            finish = () => resolve({ ok: true, data: { category: 'reader' } });
+        }));
+        const controller = panelSetReaderSettingsController.mock.calls[0][0];
+        const pending = controller.onChange({ bodyFontSizePx: 22 });
+        await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+        const newer = structuredClone(DEFAULT_SETTINGS);
+        newer.appearance = { themeMode: 'dark', accentColor: '#cc3388', fontSizePx: 20 };
+        newer.shortcuts.enabled = false;
+        newer.reader.showOutlineInReader = false;
+        newer.reader.bodyFontSizePx = 19;
+        settingsSnapshotListener?.({ settings: newer });
+        finish();
+        await pending;
+        expect.soft(document.documentElement.dataset.aimdTheme).toBe('dark');
+        expect.soft(panelSetAppearance).toHaveBeenLastCalledWith(expect.objectContaining({
+            theme: 'dark', overrides: { accentColor: '#cc3388', baseFontScale: 1.25 },
+        }));
+        expect(panelSetReaderSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+            showOutlineInReader: false, bodyFontSizePx: 19,
+        }));
+    });
+
     it('reports locate success only for a positive source outcome and allows the full navigation budget', async () => {
         const { action, context } = await loadLocateAction({ ok: true, data: { located: true } });
 
@@ -560,12 +615,10 @@ describe('detached reader runtime entry', () => {
         await expect(controller.onChange({ bodyFontSizePx: 22 })).rejects.toThrow('Receiving end does not exist.');
         await controller.onChange({ showOutlineInReader: false });
 
-        expect(settingsClientSetCategoryResult.mock.calls[1][1].bodyFontSizePx)
-            .toBe(settings.reader.bodyFontSizePx);
-        expect(settingsClientSetCategoryResult.mock.calls[1][1].showOutlineInReader).toBe(false);
+        expect(settingsClientSetCategoryResult.mock.calls[1][1]).toEqual({ showOutlineInReader: false });
     });
 
-    it('serializes detached Reader settings writes and composes queued patches from the latest confirmed settings', async () => {
+    it('serializes detached Reader writes without resending unrelated settings', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         const settings = structuredClone(DEFAULT_SETTINGS);
         const session = {
@@ -608,11 +661,10 @@ describe('detached reader runtime entry', () => {
         resolveFirstWrite?.({ ok: true, data: { category: 'reader' } });
         await Promise.all([firstWrite, secondWrite]);
 
-        expect(settingsClientSetCategoryResult.mock.calls[1]).toEqual(['reader', {
-            ...settings.reader,
-            bodyFontSizePx: 22,
-            showOutlineInReader: false,
-        }]);
+        expect(settingsClientSetCategoryResult.mock.calls).toEqual([
+            ['reader', { bodyFontSizePx: 22 }],
+            ['reader', { showOutlineInReader: false }],
+        ]);
     });
 
     it('rejects a successful refresh envelope whose reader session payload is missing', async () => {
@@ -1242,6 +1294,7 @@ describe('detached reader runtime entry', () => {
         const options = panelShow.mock.calls[0][3];
         const sendAction = options.actions.find((action: any) => action.id === 'send');
         const host = document.createElement('div');
+        document.body.append(host);
         const shadow = host.attachShadow({ mode: 'open' });
         const panel = document.createElement('div');
         panel.className = 'panel-window panel-window--reader';
@@ -1266,10 +1319,13 @@ describe('detached reader runtime entry', () => {
 
         const popover = footerLeft.querySelector<HTMLElement>('.send-popover')!;
         const input = popover.querySelector<HTMLTextAreaElement>('[data-role="text"]')!;
+        input.focus();
         input.value = 'edited detached draft';
         popover.querySelector<HTMLButtonElement>('[data-action="close"]')!.click();
         await Promise.resolve();
         await Promise.resolve();
+        expect(shadow.activeElement === button).toBe(true);
+        host.remove();
 
         expect(sendExtRequest).toHaveBeenCalledWith(expect.objectContaining({
             type: 'readerSession:draft',

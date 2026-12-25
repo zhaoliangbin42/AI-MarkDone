@@ -147,6 +147,11 @@ describe('ChatGPTConversationHostMonitor DOM readiness', () => {
             main.innerHTML = nativeRound(1) + nativeRound(2);
             const id = `native-pending-${replacement}`;
             const harness = createHarness(id);
+            const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+            const evidence = {
+                documentKey: documentRef(id).key, hostSlotId: 'user-3', userMessageId: 'user-3',
+                ...(pendingId !== 'fallback-turn-2' ? { pendingAssistantMessageId: pendingId } : {}),
+            };
 
             try {
                 harness.monitor.init();
@@ -159,6 +164,11 @@ describe('ChatGPTConversationHostMonitor DOM readiness', () => {
                 const owner = main.querySelector<HTMLElement>('[data-turn-key="user-3"]')!;
                 owner.setAttribute('data-talvt-turn-state', 'streaming');
                 await settle();
+                if (pendingId !== 'fallback-turn-2') {
+                    expect(admission.mock.calls.some(([observations, , , , , tail]) =>
+                        observations.length === 0 && tail?.userMessageId === 'user-3')).toBe(true);
+                }
+                expect(harness.repository.readHostSlotIdentity(pendingId)).toBeNull();
                 expect(harness.repository.read().snapshot?.turns.map(turn => turn.identity.assistantMessageId))
                     .toEqual(['assistant-1', 'assistant-2']);
 
@@ -173,6 +183,8 @@ describe('ChatGPTConversationHostMonitor DOM readiness', () => {
                 document.querySelector('[data-testid="stop-button"]')!.remove();
                 await settle(60);
 
+                expect(admission.mock.calls.find(([observations]) => observations.some(
+                    observation => observation.turn.identity.assistantMessageId === 'assistant-3'))?.[5]).toEqual(evidence);
                 expect.soft(harness.repository.read().snapshot?.turns.map(turn => turn.identity.assistantMessageId))
                     .toEqual(['assistant-1', 'assistant-2', 'assistant-3']);
                 const target = {
@@ -193,6 +205,230 @@ describe('ChatGPTConversationHostMonitor DOM readiness', () => {
             }
         },
     );
+
+    it('retains local legacy generation evidence through a failed compilation and consumes it on admission', async () => {
+        const harness = createHarness('legacy-tail');
+        const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+        try {
+            harness.monitor.init();
+            const main = document.querySelector('main')!;
+            main.innerHTML = roundHtml(7, 'Next answer');
+            main.querySelector('[data-turn="assistant"]')!.insertAdjacentHTML(
+                'beforeend', '<button data-testid="stop-button">Stop</button>');
+            await settle();
+            expect(harness.renderedCompiler.compile).not.toHaveBeenCalled();
+            for (let index = 0; index < 3; ++index) {
+                main.querySelector('.markdown')!.textContent = `Streaming ${index}`;
+                await settle();
+            }
+            expect(admission.mock.calls.filter(([, , , , , tail]) => !!tail)).toHaveLength(1);
+            vi.mocked(harness.renderedCompiler.compile).mockResolvedValueOnce({ kind: 'rejected', reason: 'empty-content' });
+            main.querySelector('[data-testid="stop-button"]')!.remove();
+            await settle();
+            expect(harness.renderedCompiler.compile).toHaveBeenCalledTimes(1);
+            harness.monitor.notifyPageShow();
+            await settle();
+            expect(admission.mock.calls.find(([observations]) => observations.length)?.[5]).toEqual({
+                documentKey: documentRef('legacy-tail').key, hostSlotId: 'assistant-slot-7', userMessageId: 'user-7',
+                pendingAssistantMessageId: 'assistant-7',
+            });
+            admission.mockClear();
+            harness.monitor.notifyPageShow();
+            await settle();
+            expect(admission.mock.calls.some(([observations]) => observations.length)).toBe(true);
+            expect(admission.mock.calls.find(([observations]) => observations.length)?.[5]).toBeUndefined();
+        } finally { harness.dispose(); }
+    });
+
+    it.each(['same owner', 'different owner', 'route changed', 'suspended'])(
+        'requires owner continuity when the prompt hydrates after local generation starts (%s)', async mode => {
+            const harness = createHarness('late-prompt');
+            const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+            try {
+                harness.monitor.init();
+                const main = document.querySelector('main')!;
+                main.innerHTML = assistantOnlyHtml(7, 'Pending').replace('data-message-id="assistant-7"', 'data-message-id="pending-7"');
+                const owner = main.querySelector('[data-turn="assistant"]')!;
+                owner.setAttribute('data-talvt-turn-state', 'streaming');
+                await settle();
+                expect(harness.renderedCompiler.compile).not.toHaveBeenCalled();
+                expect(harness.repository.readHostSlotIdentity('pending-7')).toBeNull();
+                expect(admission.mock.calls.every(([, , , , , tail]) => !tail)).toBe(true);
+                if (mode === 'route changed') {
+                    harness.setDocument('new-route');
+                    harness.monitor.notifyRouteChanged();
+                    harness.setDocument('late-prompt');
+                    harness.monitor.notifyRouteChanged();
+                }
+                if (mode === 'suspended') harness.monitor.suspend();
+                if (mode === 'different owner') {
+                    main.innerHTML = roundHtml(7, 'Answer');
+                } else {
+                    main.insertAdjacentHTML('afterbegin', '<div data-turn-id-container="user-slot-7"><section data-turn="user"><div data-message-author-role="user" data-message-id="user-7">Prompt</div></section></div>');
+                    owner.querySelector('[data-message-id]')!.setAttribute('data-message-id', 'assistant-7');
+                    owner.setAttribute('data-talvt-turn-state', 'complete');
+                }
+                if (mode === 'suspended') {
+                    await settle();
+                    harness.monitor.init();
+                }
+                await settle(60);
+                expect(harness.repository.read().snapshot?.turns[0]?.identity).toMatchObject({
+                    assistantMessageId: 'assistant-7', userMessageId: 'user-7',
+                });
+                const final = admission.mock.calls.find(([observations]) => observations.length);
+                expect(final?.[5]).toEqual(mode === 'same owner'
+                    ? {
+                        documentKey: documentRef('late-prompt').key,
+                        hostSlotId: 'assistant-slot-7', userMessageId: 'user-7', pendingAssistantMessageId: 'pending-7',
+                    }
+                    : undefined);
+            } finally { harness.dispose(); }
+        },
+    );
+
+    it('releases an uncompiled assistant-only ID when both local state and the prompt hydrate late', async () => {
+        const harness = createHarness('late-both');
+        try {
+            harness.monitor.init();
+            const main = document.querySelector('main')!;
+            main.innerHTML = assistantOnlyHtml(7, 'Answer').replace('data-message-id="assistant-7"', 'data-message-id="pending-7"');
+            const owner = main.querySelector('[data-turn="assistant"]')!;
+            const actions = owner.querySelector('.z-0')!;
+            actions.remove();
+            await settle();
+            expect(harness.repository.readHostSlotIdentity('pending-7')?.hostSlotId).toBe('assistant-slot-7');
+            owner.setAttribute('data-talvt-turn-state', 'streaming');
+            await settle();
+            main.insertAdjacentHTML('afterbegin', '<div data-turn-id-container="user-slot-7"><section data-turn="user"><div data-message-author-role="user" data-message-id="user-7">Prompt</div></section></div>');
+            owner.querySelector('[data-message-id]')!.setAttribute('data-message-id', 'assistant-7');
+            owner.setAttribute('data-talvt-turn-state', 'complete');
+            owner.append(actions);
+            await settle(60);
+            expect(harness.repository.readHostSlotIdentity('pending-7')).toBeNull();
+            expect(harness.repository.read().snapshot?.turns[0]?.identity).toMatchObject({
+                assistantMessageId: 'assistant-7', userMessageId: 'user-7',
+            });
+        } finally { harness.dispose(); }
+    });
+
+    it('does not promote a remounted history window solely because the page has a global stop button', async () => {
+        const harness = createHarness('history-while-streaming');
+        const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+        try {
+            harness.monitor.init();
+            document.body.insertAdjacentHTML('beforeend', '<button data-testid="stop-button">Stop</button>');
+            document.querySelector('main')!.innerHTML = roundHtml(1, 'Historical answer');
+            await settle();
+            document.querySelector('[data-testid="stop-button"]')!.remove();
+            await settle();
+            expect(admission.mock.calls.some(([observations]) => observations.length)).toBe(true);
+            expect(admission.mock.calls.every(([, , , , , tail]) => !tail)).toBe(true);
+        } finally { harness.dispose(); }
+    });
+
+    it('notices a brief local generation signal after a global stop control already appeared', async () => {
+        const harness = createHarness('late-local');
+        const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+        try {
+            harness.monitor.init();
+            document.body.insertAdjacentHTML('beforeend', '<button data-testid="stop-button">Stop</button>');
+            document.querySelector('main')!.innerHTML = roundHtml(7, 'New answer');
+            await settle();
+            expect(admission.mock.calls.every(([, , , , , tail]) => !tail)).toBe(true);
+            const owner = document.querySelector('[data-turn="assistant"]')!;
+            owner.setAttribute('data-talvt-turn-state', 'streaming');
+            await settle(0);
+            expect(admission.mock.calls.some(([, , , , , tail]) => tail?.pendingAssistantMessageId === 'assistant-7')).toBe(true);
+            owner.setAttribute('data-talvt-turn-state', 'complete');
+            document.querySelector('[data-testid="stop-button"]')!.remove();
+            await settle();
+            expect(admission.mock.calls.find(([observations]) => observations.length)?.[5]?.userMessageId).toBe('user-7');
+        } finally { harness.dispose(); }
+    });
+
+    it('does not replay generation evidence on every update while waiting for an action row', async () => {
+        const harness = createHarness('late-action-row');
+        const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+        try {
+            harness.monitor.init();
+            const main = document.querySelector('main')!;
+            main.innerHTML = roundHtml(7, 'Streaming', false);
+            const owner = main.querySelector('[data-turn="assistant"]')!;
+            owner.setAttribute('data-talvt-turn-state', 'streaming');
+            await settle();
+            owner.setAttribute('data-talvt-turn-state', 'complete');
+            for (let i = 0; i < 3; ++i) {
+                owner.querySelector('.markdown')!.textContent = `Answer ${i}`;
+                await settle();
+            }
+            expect(harness.renderedCompiler.compile).not.toHaveBeenCalled();
+            expect(admission.mock.calls.filter(([, , , , , tail]) => !!tail)).toHaveLength(1);
+            owner.insertAdjacentHTML('beforeend', '<div class="z-0 flex"><button data-testid="copy-turn-action-button">Copy</button></div>');
+            await settle();
+            expect(admission.mock.calls.find(([observations]) => observations.length)?.[5]?.userMessageId).toBe('user-7');
+        } finally { harness.dispose(); }
+    });
+
+    it('refuses a recycled slot with another prompt without blocking the original prompt on recovery', async () => {
+        const harness = createHarness('recycled-pending');
+        try {
+            harness.monitor.init();
+            const main = document.querySelector('main')!;
+            main.innerHTML = roundHtml(7, 'Pending');
+            main.querySelector('[data-turn="assistant"]')!.setAttribute('data-talvt-turn-state', 'streaming');
+            await settle();
+            main.innerHTML = roundHtml(8, 'Wrong prompt').replaceAll('assistant-slot-8', 'assistant-slot-7');
+            await settle();
+            expect(harness.repository.read().snapshot?.turns.length ?? 0).toBe(0);
+            expect(harness.repository.readHostSlotIdentity('assistant-8')).toBeNull();
+            main.innerHTML = roundHtml(7, 'Final answer');
+            await settle();
+            expect(harness.repository.read().snapshot?.turns[0]?.identity).toMatchObject({
+                userMessageId: 'user-7', assistantMessageId: 'assistant-7',
+            });
+        } finally { harness.dispose(); }
+    });
+
+    it('retains the first generated position when another send starts before its body is captured', async () => {
+        const harness = createHarness('back-to-back');
+        const main = document.querySelector('main')!;
+        Object.defineProperties(main, { clientHeight: { value: 500 }, scrollHeight: { value: 2500 } });
+        vi.spyOn(harness.adapter, 'getConversationScrollRoot').mockReturnValue(main);
+        main.innerHTML = roundHtml(1, 'First') + roundHtml(2, 'Second');
+        const order = () => harness.repository.read().snapshot?.turns.map(turn => turn.identity.assistantMessageId);
+        try {
+            harness.monitor.init();
+            await settle();
+            for (const id of [3, 4]) {
+                main.innerHTML = roundHtml(id, 'Pending');
+                main.querySelector('[data-turn="assistant"]')!.setAttribute('data-talvt-turn-state', 'streaming');
+                await settle(0);
+            }
+            expect(order()).toEqual(['assistant-1', 'assistant-2']);
+            main.innerHTML = roundHtml(4, 'Fourth');
+            await settle();
+            expect(order()).toEqual(['assistant-1', 'assistant-2', 'assistant-4']);
+            main.innerHTML = roundHtml(3, 'Third');
+            await settle();
+            expect(order()).toEqual(['assistant-1', 'assistant-2', 'assistant-3', 'assistant-4']);
+        } finally { harness.dispose(); }
+    });
+
+    it('keeps a local generation seen on startup when it ends before the first debounce', async () => {
+        const main = document.querySelector('main')!;
+        main.innerHTML = roundHtml(3, 'Already generating');
+        const owner = main.querySelector('[data-turn="assistant"]')!;
+        owner.setAttribute('data-talvt-turn-state', 'streaming');
+        const harness = createHarness('startup');
+        const admission = vi.spyOn(harness.repository, 'admitHostBatch');
+        try {
+            harness.monitor.init();
+            owner.setAttribute('data-talvt-turn-state', 'complete');
+            await settle(60);
+            expect(admission.mock.calls.find(([observations]) => observations.length)?.[5]?.userMessageId).toBe('user-3');
+        } finally { harness.dispose(); }
+    });
 
     it('replaces an already obtained assistant after same-owner regeneration finishes streaming', async () => {
         document.querySelector('main')!.innerHTML = roundHtml(1, 'Original answer');
@@ -780,7 +1016,7 @@ describe('ChatGPTConversationHostMonitor DOM readiness', () => {
                 'historical-empty-slot',
                 'user-slot-1',
                 'assistant-slot-1',
-            ], [{ hostSlotId: 'assistant-slot-1', assistantMessageId: 'assistant-1', userMessageId: null }], undefined);
+            ], [{ hostSlotId: 'assistant-slot-1', assistantMessageId: 'assistant-1', userMessageId: null }], undefined, [], undefined);
             expect(admission.mock.calls.every(([observations]) => observations.length === 0)).toBe(true);
             expect(admission.mock.results.every((result) => (
                 result.type === 'return' && result.value.admittedAssistantMessageIds.length === 0

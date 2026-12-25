@@ -9,6 +9,7 @@ export interface ChatTurn {
     richImages?: readonly RichContentImageV1[];
     messageId?: string;
     documentUrl?: string;
+    /** Zero-based source index, or -1 for a local reply without a known position. */
     index: number;
 }
 

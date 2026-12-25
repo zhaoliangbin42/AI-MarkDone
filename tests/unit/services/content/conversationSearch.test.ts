@@ -3,6 +3,17 @@ import { collectConversationSearchHits, createConversationSearchTask, MAX_CONVER
 import type { ConversationTurnV1 } from '@/contracts/conversationContent';
 const turn: ConversationTurnV1 = {key:'a',ordinal:3,identity:{turnId:'t',userMessageId:'u',assistantMessageId:'a'},userText:'研究问题',assistantMarkdown:'前文 '.repeat(80)+'误差上界\n后文'};
 describe('conversation search',()=>{
+ it('pages hits across roles and repeated terms with the exact original UTF-16 offsets', () => {
+  const turns = Array.from({ length: 3 }, (_, i) => ({ ...turn, key: String(i), userText:'😀 Test test', assistantMarkdown:'a TEST' }));
+  const task = createConversationSearchTask(turns, 'test', 2);
+  expect(task.takeMore()).toEqual([]);
+  const first = task.runSlice(Infinity)!;
+  const all = [...first.hits];
+  for (let i = 0; i < 4; i++) all.push(...task.takeMore());
+  expect(first.total).toBe(9);
+  expect(all).toEqual(searchConversation(turns, 'test'));
+  expect(task.takeMore()).toEqual([]);
+ });
  it('finds text beyond a directory preview and keeps identity',()=>{const [hit]=searchConversation([turn],'误差上界');expect(hit.turn.identity.assistantMessageId).toBe('a');expect(hit.snippet).toContain('误差上界');expect(hit.snippet.startsWith('…')).toBe(true);});
  it('searches both roles and treats query as literal text',()=>{expect(searchConversation([turn],'研究')[0].role).toBe('user');expect(searchConversation([turn],'[.*]')).toEqual([]);expect(searchConversation([turn],'  ')).toEqual([]);});
  it('returns every match in both roles in source order with the exact highlighted snippet position',()=>{

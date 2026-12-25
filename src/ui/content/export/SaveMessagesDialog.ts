@@ -58,7 +58,7 @@ type State = {
     format: SaveFormat;
     selected: Set<number>;
     saving: boolean;
-    turnsCount: number;
+    showAvailableCount: boolean;
     progressText: string;
     progressValue: number | null;
     renderProgressText: string;
@@ -93,7 +93,7 @@ export class SaveMessagesDialog {
         format: 'markdown',
         selected: new Set(),
         saving: false,
-        turnsCount: 0,
+        showAvailableCount: false,
         progressText: '',
         progressValue: null,
         renderProgressText: '',
@@ -147,7 +147,7 @@ export class SaveMessagesDialog {
         const generation = ++this.operationGeneration;
         this.exportAbort?.abort();
         this.exportAbort = null;
-        this.focusLifecycle.capture();
+        if (!this.overlaySession) this.focusLifecycle.capture();
         this.adapter = adapter;
         this.setAppearance(createAppearanceSnapshot(theme, this.appearance.overrides));
 
@@ -183,11 +183,13 @@ export class SaveMessagesDialog {
         const metadata = buildConversationMetadata(adapter, turns.length);
         this.turns = turns.map(turn => Object.freeze({
             ...turn,
+            ...(content.items.length ? {} : { index: (options?.currentReaderItem?.meta?.position || 0) - 1 }),
             ...(turn.richBlocks ? { richBlocks: freezeRichBlocks(turn.richBlocks) } : {}),
             ...(turn.richImages ? { richImages: Object.freeze(turn.richImages.map(image => Object.freeze({ ...image }))) } : {}),
         }));
         this.metadata = metadata;
-        this.state.turnsCount = turns.length;
+        // Completed message bodies do not imply that ChatGPT supplied the entire history.
+        this.state.showAvailableCount = content.metadataSource === 'chatgpt-content-v1' && content.historyStatus !== 'complete';
         this.state.selected = this.getInitialSelectedTurns(turns.length, startIndex);
         this.state.format = 'markdown';
         this.exportContentCleanup = { ...this.contentCleanup };
@@ -236,9 +238,9 @@ export class SaveMessagesDialog {
         this.tooltipDelegate = null;
         this.unsubscribeLocale?.();
         this.unsubscribeLocale = null;
-        this.focusLifecycle.restore(document);
         this.overlaySession?.unmount();
         this.overlaySession = null;
+        this.focusLifecycle.restore(document);
         this.adapter = null;
         this.turns = [];
         this.metadata = null;
@@ -255,6 +257,7 @@ export class SaveMessagesDialog {
             theme: this.appearance.theme,
             themeOverrides: this.appearance.overrides,
             surfaceCss: this.getCss(),
+            modalStyles: 'in-panel',
             lockScroll: true,
             surfaceStyleId: 'aimd-save-messages-dialog-structure',
             overlayStyleId: 'aimd-save-messages-dialog-overlay-extra',
@@ -320,6 +323,7 @@ export class SaveMessagesDialog {
     }
 
     private mountExportSelects(panel: HTMLElement): void {
+        const body = panel.querySelector<HTMLElement>('.workflow-dialog__body')!;
         const mount = (
             role: string,
             label: string,
@@ -330,10 +334,27 @@ export class SaveMessagesDialog {
         ): void => {
             const slot = panel.querySelector<HTMLElement>(`[data-role="${role}"]`);
             if (!slot) return;
-            const control = createBookmarksInlineSelectControl({
+            const control: BookmarksInlineSelectRef = createBookmarksInlineSelectControl({
                 options,
                 menuName: role,
-                onBeforeOpen: () => this.exportSelects.forEach(select => select.close()),
+                onBeforeOpen: () => {
+                    this.exportSelects.forEach(select => select.close());
+                    // Only the scrolling dialog body is available to this menu, even on a tall screen.
+                    const bounds = body.getBoundingClientRect();
+                    const anchor = control.trigger.getBoundingClientRect();
+                    const above = anchor.top - bounds.top;
+                    const below = bounds.bottom - anchor.bottom;
+                    const { menu } = control;
+                    menu.dataset.placement = above >= below ? 'above' : 'below';
+                    menu.style.setProperty('--_export-menu-room', Math.max(above, below, 0) + 'px');
+                    queueMicrotask(() => {
+                        // Arrow keys focus their own option synchronously. Only center a pointer-opened list.
+                        if (!menu.isConnected || menu.dataset.open !== '1'
+                            || menu.contains(this.overlaySession?.shadow.activeElement ?? null)) return;
+                        const selected = menu.querySelector<HTMLElement>('[aria-selected="true"]');
+                        if (selected) menu.scrollTop = selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2;
+                    });
+                },
             });
             control.setValue(value);
             control.trigger.disabled = this.state.saving;
@@ -734,7 +755,8 @@ export class SaveMessagesDialog {
     <div class="message-grid">
       ${this.turns.map((turn, index) => {
           const active = this.state.selected.has(index) ? '1' : '0';
-          return `<button class="message-chip" data-action="toggle-turn" data-index="${index}" data-active="${active}" aria-pressed="${active === '1'}" ${disabled} data-tooltip="${escapeHtml(turn.user)}" data-tooltip-title="${index + 1}" data-tooltip-variant="preview">${index + 1}</button>`;
+          const number = Number.isSafeInteger(turn.index) && turn.index >= 0 ? turn.index + 1 : index + 1;
+          return `<button class="message-chip aimd-material-choice" data-action="toggle-turn" data-index="${index}" data-active="${active}" aria-pressed="${active === '1'}" ${disabled} data-tooltip="${escapeHtml(turn.user)}" data-tooltip-title="${number}" data-tooltip-variant="preview">${number}</button>`;
       }).join('')}
     </div>
     <div class="button-row">
@@ -810,10 +832,11 @@ export class SaveMessagesDialog {
 
     private getSelectedCountLabel(): string {
         const count = `${this.state.selected.size}`;
-        const total = `${this.state.turnsCount}`;
-        const translated = t('selectedCountMessages', [count, total]);
-        if (!translated || translated === 'selectedCountMessages') return `${count}/${total} selected`;
-        return translated;
+        const total = String(this.turns.length);
+        const key = this.state.showAvailableCount ? 'selectedAvailableMessages' : 'selectedCountMessages';
+        const translated = t(key, [count, total]);
+        if (translated && translated !== key) return translated;
+        return this.state.showAvailableCount ? `${total} available · ${count} selected` : `${count}/${total} selected`;
     }
 
     private applyExportProgress(event: ExportProgressEvent): void {

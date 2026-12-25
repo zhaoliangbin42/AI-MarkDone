@@ -5,6 +5,7 @@ import type { SiteAdapter } from '../../drivers/content/adapters/base';
 import type {
     ConversationContentRepository,
     ConversationHostBatchAdmissionV1,
+    ConversationHostTailEvidenceV1,
     ConversationHostTurnObservationV1,
     ConversationHostAssistantReplacementV1,
 } from '../../services/content/ConversationContentRepository';
@@ -19,6 +20,7 @@ import {
     createChatGPTDomHostSlotLookup,
     resolveChatGPTDomRoundProjectionIdentity,
     resolveChatGPTDomRoundHostSlotId,
+    type ChatGPTDomHostSlotRef,
     type ChatGPTDomRoundRef,
 } from '../../drivers/content/chatgpt/domConversationDiscovery';
 import type { ChatGPTHostObservationBatch, ChatGPTPageIndex } from '../../drivers/content/chatgpt/ChatGPTPageIndex';
@@ -50,6 +52,13 @@ export class ChatGPTConversationHostMonitor {
     private readonly elementTokens = new WeakMap<HTMLElement, string>();
     private readonly dirtyAssistantIds = new Set<string>();
     private readonly pendingReplacements = new Map<string, ConversationHostAssistantReplacementV1>();
+    private pendingTail: {
+        documentKey: string;
+        hostSlotId: string;
+        owner: WeakSet<HTMLElement>;
+        pendingAssistantMessageId?: string;
+        evidence?: ConversationHostTailEvidenceV1;
+    } | null = null;
     private readonly capturedAssistantIdsByDocumentKey = new Map<string, Set<string>>();
     private readonly compileRejectionCounts = new Map<string, number>();
     private readonly admissionRejectionCounts = new Map<string, number>();
@@ -87,7 +96,11 @@ export class ChatGPTConversationHostMonitor {
         this.initialized = true;
         this.lastDocument = this.options.resolveDocument();
         this.unsubscribe = this.options.index.subscribeObservations((batch) => this.observe(batch));
-        if (this.options.index.getSnapshot().length > 0) {
+        const rounds = this.options.index.getSnapshot();
+        if (this.lastDocument && rounds[rounds.length - 1]?.isGeneratingLocally) {
+            this.observeTopology(this.lastDocument.key, collectChatGPTDomHostSlots(this.options.adapter), rounds);
+        }
+        if (rounds.length > 0) {
             this.globalDirty = true;
             this.scheduleCapture();
         }
@@ -100,6 +113,7 @@ export class ChatGPTConversationHostMonitor {
             this.documentFence += 1;
             this.dirtyAssistantIds.clear();
             this.pendingReplacements.clear();
+            this.pendingTail = null;
             this.globalDirty = captureCurrentSurface;
             if (this.settleTimer !== null) clearTimeout(this.settleTimer);
             this.settleTimer = null;
@@ -141,6 +155,7 @@ export class ChatGPTConversationHostMonitor {
         this.captureRequested = false;
         this.dirtyAssistantIds.clear();
         this.pendingReplacements.clear();
+        this.pendingTail = null;
         this.capturedAssistantIdsByDocumentKey.clear();
         this.globalDirty = false;
         this.lastDocument = null;
@@ -156,7 +171,12 @@ export class ChatGPTConversationHostMonitor {
     private observe(batch: ChatGPTHostObservationBatch): void {
         if (!this.initialized || batch.kinds.every((kind) => kind === 'surface')) return;
         this.options.repository.bindCurrentDocument();
-        const topologyChanged = batch.surfaceRebased || batch.kinds.includes('structure') || batch.kinds.includes('identity');
+        if (batch.surfaceRebased) this.pendingTail = null;
+        // The local signal may follow a global stop control, so a page-wide
+        // generation-start event alone misses short-lived owner evidence.
+        const lifecycleRounds = batch.kinds.includes('lifecycle') ? this.options.index.getSnapshot() : null;
+        const topologyChanged = batch.surfaceRebased || batch.kinds.includes('structure') || batch.kinds.includes('identity')
+            || lifecycleRounds?.[lifecycleRounds.length - 1]?.isGeneratingLocally;
         const slots = topologyChanged || batch.assistantIdentityReplacements.length > 0
             ? collectChatGPTDomHostSlots(this.options.adapter) : [];
         const documentKey = this.options.resolveDocument()?.key;
@@ -182,11 +202,7 @@ export class ChatGPTConversationHostMonitor {
             }));
         }
         if (topologyChanged) {
-            // Preserve overlap while it is mounted; body compilation stays
-            // coalesced and uses this same PageIndex observation boundary.
-            this.recordAdmission(this.options.repository.admitHostBatch([], slots.map(slot => slot.id),
-                slots.flatMap(slot => slot.identity && !this.pendingReplacements.has(slot.identity.assistantMessageId)
-                    ? [{ hostSlotId: slot.id, ...slot.identity }] : []), this.readHostPlacement()));
+            this.observeTopology(documentKey, slots, lifecycleRounds ?? this.options.index.getSnapshot());
         }
         if (batch.surfaceRebased || batch.assistantMessageIds.length === 0) this.globalDirty = true;
         const forceKnownCapture = batch.kinds.includes('content')
@@ -209,6 +225,60 @@ export class ChatGPTConversationHostMonitor {
             }
         }
         this.scheduleCapture();
+    }
+
+    private observeTopology(
+        documentKey: string | undefined,
+        slots: readonly ChatGPTDomHostSlotRef[],
+        rounds: readonly ChatGPTDomRoundRef[],
+    ): void {
+        // Preserve overlap and local generation while mounted. Body
+        // compilation stays coalesced on the same PageIndex boundary.
+        const tail = this.trackGeneratingTail(documentKey, slots, rounds);
+        this.recordAdmission(this.options.repository.admitHostBatch([], slots.map(slot => slot.id),
+            this.slotIdentities(slots), this.readHostPlacement(), [], tail));
+    }
+
+    private trackGeneratingTail(
+        documentKey: string | null | undefined,
+        slots: readonly ChatGPTDomHostSlotRef[],
+        rounds: readonly ChatGPTDomRoundRef[],
+    ): ConversationHostTailEvidenceV1 | undefined {
+        const slot = slots[slots.length - 1];
+        const round = rounds[rounds.length - 1];
+        if (!documentKey || !slot || !round || !slot.element.contains(round.assistantMessageEl)) return;
+        const pending = this.pendingTail?.documentKey === documentKey && this.pendingTail.hostSlotId === slot.id
+            ? this.pendingTail : null;
+        // A global stop control may be present while history is remounted.
+        if (pending?.evidence) return;
+        const sameOwner = pending?.owner.has(slot.element);
+        if (!sameOwner && !round.isGeneratingLocally) return;
+        const identity = resolveChatGPTDomRoundProjectionIdentity(round);
+        const userMessageId = identity?.userMessageId;
+        // Before the prompt hydrates the same mounted owner is required. Once
+        // known, the exact user and slot survive an optimistic assistant ID swap.
+        if (sameOwner && !userMessageId) return;
+        const pendingAssistantMessageId = sameOwner ? pending?.pendingAssistantMessageId : identity?.assistantMessageId;
+        const evidence = userMessageId ? {
+            documentKey, hostSlotId: slot.id, userMessageId,
+            ...(pendingAssistantMessageId ? { pendingAssistantMessageId } : {}),
+        } : undefined;
+        this.pendingTail = { documentKey, hostSlotId: slot.id, owner: new WeakSet([slot.element]), pendingAssistantMessageId, evidence };
+        return evidence;
+    }
+
+    private slotIdentities(slots: readonly ChatGPTDomHostSlotRef[], successfulIds?: ReadonlySet<string>) {
+        return slots.flatMap(slot => {
+            const identity = slot.identity;
+            if (!identity) return [];
+            if (!successfulIds?.has(identity.assistantMessageId)) {
+                if (this.pendingReplacements.has(identity.assistantMessageId)) return [];
+                // Preserve the slot, but an optimistic ID cannot claim it:
+                // the final answer may remount on a different DOM owner.
+                if (slot.id === this.pendingTail?.hostSlotId) return [];
+            }
+            return [{ hostSlotId: slot.id, ...identity }];
+        });
     }
 
     private scheduleCapture(): void {
@@ -263,6 +333,8 @@ export class ChatGPTConversationHostMonitor {
         const observedHostSlotOrder = hostSlots.map((slot) => slot.id);
         const hostPlacement = this.readHostPlacement();
         const rounds = this.options.index.getSnapshot();
+        let tail = this.trackGeneratingTail(documentKey, hostSlots, rounds);
+        const pendingTail = this.pendingTail;
         const observations: ConversationHostTurnObservationV1[] = [];
         const successfulIds = new Set<string>();
         this.globalDirty = false;
@@ -312,15 +384,18 @@ export class ChatGPTConversationHostMonitor {
             }
             observations.push(observation);
             successfulIds.add(assistantMessageId);
+            // Replay only with the completed body. Repeated streaming updates
+            // and missing action rows keep the repository's topology fast path.
+            if (pendingTail?.evidence && pendingTail.hostSlotId === hostSlotId
+                && pendingTail.evidence.userMessageId === identity.userMessageId) tail = pendingTail.evidence;
         }
 
         const admission = this.options.repository.admitHostBatch(observations, observedHostSlotOrder,
-            hostSlots.flatMap(slot => slot.identity && (!this.pendingReplacements.has(slot.identity.assistantMessageId)
-                || successfulIds.has(slot.identity.assistantMessageId)) ? [{ hostSlotId: slot.id, ...slot.identity }] : []), hostPlacement,
+            this.slotIdentities(hostSlots, successfulIds), hostPlacement,
             observations.flatMap(observation => {
                 const proof = this.pendingReplacements.get(observation.turn.identity.assistantMessageId);
                 return proof ? [proof] : [];
-            }));
+            }), tail);
         this.recordAdmission(admission);
         const admittedIds = new Set(admission.admittedAssistantMessageIds);
         for (const observation of observations) {
@@ -330,6 +405,9 @@ export class ChatGPTConversationHostMonitor {
                 continue;
             }
             this.pendingReplacements.delete(assistantMessageId);
+            if (this.pendingTail === pendingTail && pendingTail?.hostSlotId === observation.hostSlotId) {
+                this.pendingTail = null;
+            }
             // An assistant-only capture can later regain its virtualized user
             // prompt, so only admitted complete pairs may be skipped on remount.
             if (observation.turn.identity.userMessageId) this.rememberCaptured(documentKey, assistantMessageId);

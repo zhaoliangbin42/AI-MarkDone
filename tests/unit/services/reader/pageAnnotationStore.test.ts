@@ -229,6 +229,61 @@ describe('PageAnnotationStore', () => {
         expect(store.listForConversation()).toHaveLength(0);
     });
 
+    it('never deletes an identically named annotation from a different conversation', async () => {
+        const store = new PageAnnotationStore(client);
+        await store.bindDocument(document);
+        const foreign = makeRecord({ revision: 1, target, document: { ...document, conversationId: 'foreign' } });
+        expect(await store.removeMany([foreign])).toEqual([foreign]);
+        expect(client.remove).not.toHaveBeenCalled();
+        store.dispose();
+    });
+
+    it('keeps a newer annotation if it changes between two deletions', async () => {
+        const store = new PageAnnotationStore(client);
+        await store.bindDocument(document);
+        const first = makeRecord({ revision: 1, document, target });
+        const second = await store.create(makeRecord({ id: 'second' }), target);
+        vi.mocked(client.remove).mockImplementationOnce(async () => {
+            await store.update({ ...second, comment: 'Newer note' }, null);
+            return { ok: true, data: { deleted: true } };
+        });
+        expect(await store.removeMany([first, second])).toEqual([second]);
+        expect(store.listForConversation().map(note => note.comment)).toEqual(['Newer note']);
+        store.dispose();
+    });
+
+    it('refreshes local consumers once after deleting multiple notes', async () => {
+        const store = new PageAnnotationStore(client);
+        await store.bindDocument(document);
+        const first = await store.create(makeRecord(), target);
+        const second = await store.create(makeRecord({ id: 'second' }), target);
+        const refresh = vi.fn();
+        store.onChange(refresh);
+        expect(await store.removeMany([first, second])).toEqual([]);
+        expect(store.listForConversation()).toEqual([]);
+        expect(refresh).toHaveBeenCalledOnce();
+        store.dispose();
+    });
+
+    it('keeps requests bound across title changes but not when returning from another conversation', async () => {
+        const store = new PageAnnotationStore(client);
+        await store.bindDocument(document);
+        const first = makeRecord({ revision: 1, document, target });
+        const second = makeRecord({ id: 'second', revision: 1, document, target });
+        const third = makeRecord({ id: 'third', revision: 1, document, target });
+        vi.mocked(client.remove).mockImplementationOnce(async () => {
+            await store.bindDocument({ ...document, title: 'New title' });
+            return { ok: true, data: { deleted: true } };
+        }).mockImplementationOnce(async () => {
+            await store.bindDocument({ ...document, conversationId: 'conversation-2' });
+            await store.bindDocument(document);
+            return { ok: true, data: { deleted: true } };
+        });
+        expect(await store.removeMany([first, second, third])).toEqual([third]);
+        expect(client.remove).toHaveBeenCalledTimes(2);
+        store.dispose();
+    });
+
     it('stops a batch deletion if the conversation changes while a request is pending', async () => {
         const store = new PageAnnotationStore(client);
         await store.bindDocument(document);

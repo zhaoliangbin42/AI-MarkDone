@@ -170,8 +170,16 @@ function requireCompleteBookmarkIndex(index: string[], storedKeys: string[]): vo
     }
 }
 
+function captureBackup() {
+    return backgroundStorageQueue.enqueue(async () => {
+        const key = STORAGE_KEYS.bookmarksJournalV1;
+        if ((await localStoragePort.get(key))[key]) throw new Error('SNAPSHOT_CORRUPTED');
+        return captureLibraryExport(Date.now(), libraryReaders);
+    });
+}
+
 async function backupNow() {
-    const payload = await backgroundStorageQueue.enqueue(() => captureLibraryExport(Date.now(), libraryReaders));
+    const payload = await captureBackup();
     const snapshot = await createLibraryCloudBackupSnapshot(payload);
     const summary = await providerFactory().uploadSnapshot(snapshot);
     const currentStatus = await readStatus();
@@ -358,38 +366,42 @@ export async function handleCloudBackupRequest(request: ExtRequest): Promise<Han
                 return { response: ok(request.id, request.type, diagnostics) };
             }
             case 'cloudBackup:connect': {
-                await writeStatus({ ...(await readStatus()), connected: false, lastError: null });
-                const result = await providerFactory().connect();
-                const connectedAt = new Date().toISOString();
-                const connectedAccount: CloudBackupConnectedAccount = {
-                    accountEmail: result.accountEmail ?? null,
-                    accountDisplayName: result.accountDisplayName ?? null,
-                    accountPhotoUrl: result.accountPhotoUrl ?? null,
-                    connectedAt,
-                };
-                await writeStatus({
-                    connected: true,
-                    connectedAt,
-                    connectedAccount,
-                    sessionState: providerFactory().getSessionState?.() ?? 'readyInThisSession',
-                    lastVerifiedAt: connectedAt,
-                    lastError: null,
-                    ...result,
+                return await cloudBackupQueue.changeAccount(async () => {
+                    await writeStatus({ ...(await readStatus()), connected: false, lastError: null });
+                    const result = await providerFactory().connect();
+                    const connectedAt = new Date().toISOString();
+                    const connectedAccount: CloudBackupConnectedAccount = {
+                        accountEmail: result.accountEmail ?? null,
+                        accountDisplayName: result.accountDisplayName ?? null,
+                        accountPhotoUrl: result.accountPhotoUrl ?? null,
+                        connectedAt,
+                    };
+                    await writeStatus({
+                        connected: true,
+                        connectedAt,
+                        connectedAccount,
+                        sessionState: providerFactory().getSessionState?.() ?? 'readyInThisSession',
+                        lastVerifiedAt: connectedAt,
+                        lastError: null,
+                        ...result,
+                    });
+                    return { response: ok(request.id, request.type, await readStatus()) };
                 });
-                return { response: ok(request.id, request.type, await readStatus()) };
             }
             case 'cloudBackup:disconnect':
-                await providerFactory().disconnect();
-                await writeStatus({
-                    connected: false,
-                    connectedAccount: null,
-                    sessionState: 'unknown',
-                    lastError: null,
-                    accountEmail: null,
-                    accountDisplayName: null,
-                    accountPhotoUrl: null,
+                return await cloudBackupQueue.changeAccount(async () => {
+                    await providerFactory().disconnect();
+                    await writeStatus({
+                        connected: false,
+                        connectedAccount: null,
+                        sessionState: 'unknown',
+                        lastError: null,
+                        accountEmail: null,
+                        accountDisplayName: null,
+                        accountPhotoUrl: null,
+                    });
+                    return { response: ok(request.id, request.type, await readStatus()) };
                 });
-                return { response: ok(request.id, request.type, await readStatus()) };
             case 'cloudBackup:backupNow':
                 return { response: ok(request.id, request.type, await cloudBackupQueue.run(backupNow)) };
             case 'cloudBackup:listSnapshots':
@@ -409,6 +421,9 @@ export async function handleCloudBackupRequest(request: ExtRequest): Promise<Han
         }
     } catch (error) {
         const mapped = mapError(error);
+        if (mapped.code === 'CONFLICT') {
+            return { response: err(request.id, request.type, mapped.code, mapped.message) };
+        }
         await writeStatus({ ...(await readStatus()), sessionState: 'error', lastError: mapped.message });
         return { response: err(request.id, request.type, mapped.code, mapped.message) };
     }

@@ -4,7 +4,7 @@ import type { Theme } from '../../core/types/theme';
 import { createAppearanceSnapshot, type AppearanceSnapshot } from '../../style/appearance';
 import { AppearanceScope } from '../../style/appearanceScope';
 import type { UserThemeOverrides } from '../../style/tokens';
-import { ensureStyle } from '../../style/shadow';
+import { ensureStyle, releaseRootStyles } from '../../style/shadow';
 import { TooltipDelegate } from '../../utils/tooltip';
 import { showToast } from '../../utils/toast';
 import { createIcon } from './components/Icon';
@@ -125,7 +125,6 @@ export class MessageToolbar {
         this.host.className = 'aimd-message-toolbar-host';
         this.host.dataset.aimdVariant = this.collapsible ? 'capsule' : opts?.variant ?? 'default';
         if (this.collapsible) this.host.dataset.bookmarked = '0';
-        this.host.setAttribute('data-aimd-theme', this.appearance.theme);
         this.shadow = this.host.attachShadow({ mode: 'open' });
         this.appearanceScope = AppearanceScope.forShadowRoot(this.shadow, { styleId: 'aimd-toolbar-tokens' });
         this.appearanceScope.apply(this.appearance);
@@ -211,6 +210,7 @@ export class MessageToolbar {
         this.hoverActionPortal?.dispose();
         this.hoverActionPortal = null;
         this.appearanceScope.dispose();
+        releaseRootStyles(this.shadow);
     }
 
     setPlacement(placement: 'actionbar' | 'content'): void {
@@ -220,7 +220,6 @@ export class MessageToolbar {
 
     setAppearance(snapshot: AppearanceSnapshot): void {
         this.appearance = snapshot;
-        this.host.setAttribute('data-aimd-theme', snapshot.theme);
         this.appearanceScope.apply(snapshot);
         this.hoverActionPortal?.setAppearance(snapshot);
     }
@@ -1009,7 +1008,7 @@ export class MessageToolbar {
 .capsule-actions { box-sizing: border-box; }
 .capsule-actions .group-left { min-width: 0; overflow-x: auto; scrollbar-width: none; gap: var(--aimd-space-1); }
 .message-metadata { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 0; font-size: var(--aimd-text-xs); line-height: var(--aimd-leading-normal); color: var(--aimd-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.message-metadata time { font-size: calc(var(--aimd-text-xs) * 0.9); }
+.message-metadata time { font-size: var(--aimd-text-xs); color: var(--aimd-text-tertiary); }
 .message-metadata .stats { min-width: 0; padding: 0; }
 .message-metadata time[hidden] { display: none; }
 

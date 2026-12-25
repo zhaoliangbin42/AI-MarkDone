@@ -1,4 +1,7 @@
 import { chevronDownIcon, chevronUpIcon } from '../../../../../assets/icons';
+import { getEffectiveLocale } from '../../../components/i18n';
+import { parseChangelogDoc } from '../../content/parser';
+import type { ParsedChangelogEntry } from '../../content/types';
 import { loadParsedChangelogDoc } from '../../content/changelog';
 import { createIcon } from '../../../components/Icon';
 import { renderInfoBlocks } from './renderInfoBlocks';
@@ -10,6 +13,9 @@ type ChangelogTabViewParams = {
 
 export class ChangelogTabView {
     private root: HTMLElement;
+    private readonly locale = getEffectiveLocale() === 'zh_CN' ? 'zh' : 'en';
+    private readonly list = document.createElement('div');
+    private loading = false;
     private resolveAssetUrl?: (assetPath: string) => string;
 
     constructor(params: ChangelogTabViewParams = {}) {
@@ -37,10 +43,30 @@ export class ChangelogTabView {
         const section = document.createElement('section');
         section.className = 'info-section';
 
-        const list = document.createElement('div');
-        list.className = 'info-disclosure-list';
+        this.list.className = 'info-disclosure-list';
+        this.appendEntries(doc.entries);
+        section.appendChild(this.list);
+        shell.append(hero, section);
+        this.root.replaceChildren(shell);
+    }
 
-        doc.entries.forEach((entry, index) => {
+    async loadHistory(): Promise<void> {
+        // Development builds already include all entries in the raw import.
+        if (this.loading || this.list.childElementCount !== 1 || !this.resolveAssetUrl) return;
+        this.loading = true;
+        try {
+            const response = await fetch(this.resolveAssetUrl(`history/changelog.${this.locale}.md`));
+            if (response.ok) this.appendEntries(parseChangelogDoc(await response.text()).entries);
+        } catch {
+            // Keep the latest entry usable and retry on the next tab visit.
+        } finally {
+            this.loading = false;
+        }
+    }
+
+    private appendEntries(entries: ParsedChangelogEntry[]): void {
+        entries.forEach(entry => {
+            const index = this.list.childElementCount;
             const disclosure = document.createElement('article');
             disclosure.className = 'info-disclosure';
             disclosure.dataset.open = index === 0 ? '1' : '0';
@@ -85,11 +111,7 @@ export class ChangelogTabView {
             });
 
             disclosure.append(button, body);
-            list.appendChild(disclosure);
+            this.list.appendChild(disclosure);
         });
-
-        section.appendChild(list);
-        shell.append(hero, section);
-        this.root.replaceChildren(shell);
     }
 }

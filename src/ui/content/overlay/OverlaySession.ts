@@ -7,7 +7,7 @@ import {
 import { AppearanceScope } from '../../../style/appearanceScope';
 import type { UserThemeOverrides } from '../../../style/tokens';
 import { ModalHost } from '../components/ModalHost';
-import { installInputEventBoundary } from '../components/inputEventBoundary';
+import { DEFAULT_INPUT_BOUNDARY_EVENT_TYPES, installInputEventBoundary } from '../components/inputEventBoundary';
 import {
     getDefaultSurfaceMotionProfile,
     SurfaceSession,
@@ -23,6 +23,8 @@ export type OverlaySessionOptions = {
     theme: Theme;
     themeOverrides?: UserThemeOverrides;
     surfaceCss: string;
+    /** Panel styles already include modal geometry, controls and backdrop motion. */
+    modalStyles?: 'standalone' | 'in-panel';
     lockScroll?: boolean;
     surfaceStyleId: string;
     overlayStyleId: string;
@@ -68,8 +70,13 @@ export class OverlaySession {
                 apply: (snapshot) => this.appearanceScope.apply(snapshot),
             },
         });
-        this.modalHost = new ModalHost(this.handle.modalRoot);
-        this.removeSurfaceBoundary = installInputEventBoundary(this.handle.surfaceRoot);
+        this.modalHost = new ModalHost(this.handle.modalRoot, options.modalStyles);
+        // Let inner controls handle keydown first. Stop it on the same host as
+        // the keyboard scope so Tab and Escape reach that scope before ChatGPT.
+        const removeSurface = installInputEventBoundary(this.handle.surfaceRoot,
+            DEFAULT_INPUT_BOUNDARY_EVENT_TYPES.filter(type => type !== 'keydown'));
+        const removeKeydown = installInputEventBoundary(this.handle.host, ['keydown']);
+        this.removeSurfaceBoundary = () => { removeSurface(); removeKeydown(); };
         this.removeModalBoundary = installInputEventBoundary(this.handle.modalRoot);
     }
 

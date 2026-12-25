@@ -13,15 +13,6 @@ export function escapeExportHtml(text: string): string {
         .replace(/'/g, '&#39;');
 }
 
-export function sanitizeExportFilename(name: string): string {
-    const base = (name || 'Conversation')
-        .replace(/[<>:"/\\|?*]/g, '_')
-        .replace(/\s+/g, '_')
-        .trim()
-        .substring(0, 100);
-    return base || 'Conversation';
-}
-
 export function tokenCssAsScope(theme: 'light' | 'dark', scope: string): string {
     return getTokenCss(theme).replace(/:host/g, scope);
 }

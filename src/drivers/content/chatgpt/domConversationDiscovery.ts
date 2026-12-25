@@ -15,6 +15,8 @@ export type ChatGPTDomRoundRef = {
     groupEls: HTMLElement[];
     assistantIndex: number;
     isStreaming: boolean;
+    /** Local proof survives a missing global stop control during regeneration. */
+    isGeneratingLocally?: boolean;
     source: 'turn-wrapper' | 'legacy-container' | 'role-scan' | 'assistant-only';
 };
 

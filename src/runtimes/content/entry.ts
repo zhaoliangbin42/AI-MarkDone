@@ -4,12 +4,8 @@ import { ChatGPTMessageMetadataReader } from '../../drivers/content/chatgpt/Chat
 import { getAdapter } from '../../drivers/content/adapters/registry';
 import { ThemeManager } from '../../drivers/content/theme/theme-manager';
 import { FormulaAssetHoverController } from '../../ui/content/controllers/FormulaAssetHoverController';
-import { isSameChatGPTConversationUrl, peekPendingNavigation } from '../../drivers/content/bookmarks/navigation';
 import { browser } from '../../drivers/shared/browser';
-import {
-    requestRuntimeClient,
-    RuntimeClientRequestError,
-} from '../../drivers/shared/clients/clientResult';
+import { requestRuntimeClient } from '../../drivers/shared/clients/clientResult';
 import { PROTOCOL_VERSION, createRequestId, isExtRequest, type ExtRequest, type ExtResponse } from '../../contracts/protocol';
 import { logger } from '../../core/logger';
 import { createConversationDocumentKeyV1 } from '../../contracts/conversationContent';
@@ -59,19 +55,15 @@ import { matchesReaderRichBlockVersions } from '../../services/reader/readerRich
 import { sendText } from '../../services/sending/sendService';
 import { readComposer, writeComposer } from '../../drivers/content/sending/composerPort';
 import { armChatGPTSendPositionRestore } from '../../drivers/content/chatgpt/sendPositionRestoreEvents';
-import { DEFAULT_GLOBAL_FONT_SIZE_PX } from '../../core/settings/types';
 import {
     normalizeChatGPTDirectoryMode,
     normalizeChatGPTInputEnhancementSettings,
     normalizeChatGPTNavigationSeekStepPx,
-    normalizeGlobalFontSizePx,
-    normalizeThemeAccentColor,
-    loadAndNormalize,
 } from '../../core/settings/migrations';
-import { getChatGPTConversationId } from '../../drivers/content/chatgpt/chatgptRoute';
-import { createChatGPTDirectoryAutoLoad, refreshChatGPTMessageDirectory } from './chatgptDirectoryAutoLoad';
-import type { UserThemeOverrides } from '../../style/tokens';
-import { areAppearanceSnapshotsEqual, createAppearanceSnapshot, resolveAppearanceTheme, type AppearanceSnapshot } from '../../style/appearance';
+import { refreshChatGPTMessageDirectory } from './chatgptDirectoryRefresh';
+import type { AppearanceSnapshot } from '../../style/appearance';
+import { resolveRuntimeAppearance, syncPageAppearance } from '../runtimeAppearance';
+import { createReaderSettingsWriter } from '../readerSettingsWriter';
 import { getFormulaOnlyPlatformProfile, startFormulaOnlyRuntime } from './formulaOnlyRuntime';
 import { resolveFormulaSettings, shouldEnableFormulaInteractions } from './formulaRuntimeSettings';
 import {
@@ -141,17 +133,6 @@ if (chatGPTAdapter) {
     const chatGptConversationContentRuntime = new ChatGPTConversationContentRuntime(adapter);
     const { source: conversationContentSource, materialization: conversationMaterialization, surface: conversationSurface } = chatGptConversationContentRuntime;
     const chatGptMessageMetadata = new ChatGPTMessageMetadataReader();
-    const directoryAutoLoad = createChatGPTDirectoryAutoLoad({
-        window,
-        isBusy: url => {
-            const pending = peekPendingNavigation();
-            if (pending && isSameChatGPTConversationUrl(pending.url, url)) return true;
-            if (adapter.isComposerStreaming?.()) return true;
-            const draft = readComposer(adapter);
-            return draft.ok && Boolean(draft.text.trim());
-        },
-        activate: url => refreshChatGPTMessageDirectory(window, url, true),
-    });
     let cancelContentFeaturePrewarm: (() => void) | null = null;
     let unsubscribeContentFeaturePrewarm: (() => void) | null = null;
     const startContentFeaturePrewarm = () => {
@@ -258,7 +239,7 @@ if (chatGPTAdapter) {
         surface: conversationSurface,
         navigation: conversationNavigation,
         activePositionTracker: chatGptActivePositionTracker,
-        onOpenConversationSearch: () => conversationSearch?.open(),
+        onOpenConversationSearch: opener => conversationSearch.open(opener),
         onToggleAnnotationPanel: () => chatGptPageAnnotation?.toggleAnnotationPanel(),
         onOpenBookmarksPanel: () => bookmarksPanel.show({tab:'settings'}),
         onNavigationControlsReady: (previous, next, refresh) => chatGptDirectory?.setNavigationControls(previous, next, refresh),
@@ -346,9 +327,6 @@ if (chatGPTAdapter) {
         search: () => { conversationSearch.open(); return true; },
         prompts: chatGptPromptAutocomplete,
     });
-    chatGptPromptAutocomplete?.setAnnotationComposer?.((userPrompt) => (
-        chatGptPageAnnotation?.composeCurrentAnnotations(userPrompt) ?? ''
-    ));
     const messageToolbars = new MessageToolbarOrchestrator(adapter, {
         messageMetadata: chatGptMessageMetadata,
         readerPanel,
@@ -416,11 +394,8 @@ if (chatGPTAdapter) {
         syncPageSelectionCoordinator();
     };
     let hostTheme: 'light' | 'dark' = document.documentElement.getAttribute('data-aimd-theme') === 'dark' ? 'dark' : 'light';
-    let appearanceMode = cachedSettings?.appearance?.themeMode;
-    const initialAppearance = createAppearanceSnapshot(
-        resolveAppearanceTheme(hostTheme, appearanceMode),
-        getThemeOverrides(cachedSettings),
-    );
+    let appearanceSettings = cachedSettings?.appearance;
+    const initialAppearance = resolveRuntimeAppearance(hostTheme, appearanceSettings);
     let currentAppearance: AppearanceSnapshot | null = null;
     const getCurrentAppearance = (): AppearanceSnapshot => currentAppearance ?? initialAppearance;
     let formulaInteractionsEnabled: boolean | null = null;
@@ -458,11 +433,13 @@ if (chatGPTAdapter) {
         syncClickToCopy(shouldEnableFormulaInteractions(next));
     };
 
+    let detachedReaderNotice: OverlaySession | null = null;
     async function confirmDetachedReaderExperimentIfNeeded(): Promise<boolean> {
         const settings = settingsClient.getCached() ?? DEFAULT_SETTINGS;
         if (settings.reader.detachedNoticeConfirmed) return true;
+        if (detachedReaderNotice) return false;
 
-        const noticeSession = new OverlaySession({
+        detachedReaderNotice = new OverlaySession({
             id: 'aimd-detached-reader-notice-host',
             theme: getCurrentAppearance().theme,
             themeOverrides: getCurrentAppearance().overrides,
@@ -472,26 +449,23 @@ if (chatGPTAdapter) {
             overlayStyleId: 'aimd-detached-reader-notice-overlay',
         });
         try {
-            const ok = await noticeSession.modalHost.confirm({
+            return await detachedReaderNotice.modalHost.confirm({
                 kind: 'warning',
                 title: t('detachedReaderExperimentalTitle'),
                 message: t('detachedReaderExperimentalMessage'),
                 confirmText: t('detachedReaderExperimentalConfirm'),
                 cancelText: t('detachedReaderExperimentalCancel'),
             });
-            return ok;
         } finally {
-            noticeSession.unmount();
+            detachedReaderNotice.unmount();
+            detachedReaderNotice = null;
         }
     }
 
     async function markDetachedReaderNoticeConfirmed(): Promise<void> {
         const current = settingsClient.getCached()?.reader ?? DEFAULT_SETTINGS.reader;
         if (current.detachedNoticeConfirmed) return;
-        await settingsClient.setCategory('reader', {
-            ...current,
-            detachedNoticeConfirmed: true,
-        });
+        await settingsClient.setCategory('reader', { detachedNoticeConfirmed: true });
     }
 
     async function openDetachedReaderFromStepper(): Promise<void> {
@@ -508,7 +482,8 @@ if (chatGPTAdapter) {
             items: itemsResult.items,
             startIndex: itemsResult.startIndex,
             sourceUrl: window.location.href,
-            theme: getCurrentAppearance().theme,
+            // Keep the source theme available if Reader later switches back to automatic.
+            theme: hostTheme,
             annotationDocument: itemsResult.annotationDocument,
         });
         if (!isReaderContentSourceRevisionCurrent(
@@ -546,18 +521,20 @@ if (chatGPTAdapter) {
         }));
     }
 
-    const startChatGptRuntime = () => {
+    const startChatGptRuntime = (settings: typeof cachedSettings) => {
         chatGptConversationReaderBinding.init();
         viewportResizeSuspend.init();
         chatGptSendPositionRestore.init();
         chatGptComposerEditing.init();
+        chatGptPromptAutocomplete.setAnnotationComposer((userPrompt) => (
+            chatGptPageAnnotation.composeCurrentAnnotations(userPrompt)
+        ));
         chatGptPromptAutocomplete.init();
         chatGptMessageStepper.init();
         chatGptShortcuts.init();
         chatGptShortcuts.setActive(true);
         chatGptPageWidth.init();
-        syncChatGptBehaviorSettings(settingsClient.getCached()?.chatgptBehavior);
-        syncShortcutSettings(settingsClient.getCached()?.shortcuts, settingsClient.getCached()?.chatgptBehavior);
+        syncChatGptBehaviorSettings(settings?.chatgptBehavior);
         chatGptConversationContentRuntime.init();
         startContentFeaturePrewarm();
         writeDebugState({ ChatGptInit: 'start' });
@@ -565,7 +542,7 @@ if (chatGPTAdapter) {
         replyOutline?.setAppearance(getCurrentAppearance());
         conversationSearch?.setAppearance(getCurrentAppearance());
         replyOutline?.init();
-        syncChatGptDirectorySettings(settingsClient.getCached()?.chatgptDirectory);
+        syncChatGptDirectorySettings(settings?.chatgptDirectory);
         writeDebugState({ ChatGptInit: 'done' });
         pendingNavigationRestorer.start();
     };
@@ -580,7 +557,7 @@ if (chatGPTAdapter) {
         if (fingerprint === appliedDirectorySettings) return;
         appliedDirectorySettings = fingerprint;
         chatGptDirectory.setScale?.(next.railScale);
-        replyOutline?.setSettings(next.outlineEnabled, next.outlineScale);
+        replyOutline?.setSettings(next.outlineEnabled, next.outlineScale, next.outlinePosition, next.outlineTrigger, next);
         chatGptDirectory.setDisplayMode(normalizeChatGPTDirectoryMode(next.mode));
         chatGptDirectory.setPromptLabelMode(next.promptLabelMode === 'headTail' ? 'headTail' : 'head');
         chatGptDirectory.setPreviewFontSizePx?.(next.previewFontSizePx);
@@ -591,15 +568,19 @@ if (chatGPTAdapter) {
         chatGptOfficialNavigationVisibility?.setEnabled(Boolean(next.enabled && next.hideOfficialNavigation));
     };
 
+    let appliedBehaviorSettings: string | null = null;
     const syncChatGptBehaviorSettings = (settings: typeof DEFAULT_SETTINGS.chatgptBehavior | undefined) => {
         const next = {
             ...DEFAULT_SETTINGS.chatgptBehavior,
             ...settings,
         };
         const inputEnhancement = normalizeChatGPTInputEnhancementSettings(
-            (settings as any)?.inputEnhancement,
+            settings?.inputEnhancement,
             settings,
         );
+        const fingerprint = JSON.stringify({ ...next, inputEnhancement });
+        if (fingerprint === appliedBehaviorSettings) return;
+        appliedBehaviorSettings = fingerprint;
         const effectiveInputEnhancement = resolveChatGPTInputEnhancement(inputEnhancement);
         chatGptMessageStepper?.setInputEnhancementEnabled?.(effectiveInputEnhancement.enabled);
         chatGptNavigationSeekStepPx = normalizeChatGPTNavigationSeekStepPx(next.navigationSeekStepPx);
@@ -642,14 +623,12 @@ if (chatGPTAdapter) {
     };
 
     const applyAppearance = (nextSnapshot: AppearanceSnapshot) => {
-        if (currentAppearance && areAppearanceSnapshotsEqual(currentAppearance, nextSnapshot)) {
-            return;
-        }
+        if (!syncPageAppearance(currentAppearance, nextSnapshot)) return;
         currentAppearance = nextSnapshot;
-        ensurePageTokens(nextSnapshot.overrides);
         mathClick.setAppearance(nextSnapshot);
         messageToolbars.setAppearance(nextSnapshot);
         readerPanel.setAppearance(nextSnapshot);
+        detachedReaderNotice?.setAppearance(nextSnapshot);
         sendController.setAppearance(nextSnapshot);
         bookmarksController.setAppearance(nextSnapshot);
         saveMessagesDialog.setAppearance(nextSnapshot);
@@ -664,16 +643,15 @@ if (chatGPTAdapter) {
         chatGptPageAnnotation?.setAppearance(nextSnapshot);
     };
 
-    const syncAppearanceOverrides = (settings: typeof DEFAULT_SETTINGS | null | undefined) => {
-        appearanceMode = settings?.appearance?.themeMode;
-        applyAppearance(createAppearanceSnapshot(resolveAppearanceTheme(hostTheme, appearanceMode), getThemeOverrides(settings)));
-    };
-
-    const enableRuntime = () => {
-        if (runtimeEnabled) return;
+    const enableRuntime = (settings: typeof DEFAULT_SETTINGS) => {
+        if (runtimeEnabled) {
+            syncChatGptDirectorySettings(settings.chatgptDirectory);
+            syncChatGptBehaviorSettings(settings.chatgptBehavior);
+            return;
+        }
         runtimeEnabled = true;
         writeDebugState({ RuntimeEnabled: runtimeEnabled });
-        startChatGptRuntime();
+        startChatGptRuntime(settings);
         messageToolbars.init();
     };
 
@@ -695,11 +673,13 @@ if (chatGPTAdapter) {
         replyOutline?.dispose();
         chatGptDirectory?.dispose();
         appliedDirectorySettings = null;
+        appliedBehaviorSettings = null;
         chatGptOfficialNavigationVisibility?.dispose();
         chatGptConversationContentRuntime.suspend();
         viewportResizeSuspend?.dispose();
         chatGptSendPositionRestore?.dispose();
         chatGptComposerEditing?.dispose();
+        chatGptPromptAutocomplete.setEnabled(false);
         chatGptPromptAutocomplete?.dispose();
         chatGptMessageStepper?.dispose();
         inputEnhancementPopover?.close(false);
@@ -722,42 +702,8 @@ if (chatGPTAdapter) {
     syncShortcutSettings(cachedSettings?.shortcuts, cachedSettings?.chatgptBehavior);
     saveMessagesDialog.setContentCleanupSettings(cachedSettings?.content ?? DEFAULT_SETTINGS.content);
     messageToolbars.setContentCleanupSettings(cachedSettings?.content ?? DEFAULT_SETTINGS.content);
-    const initialReaderSettings = cachedSettings?.reader ?? DEFAULT_SETTINGS.reader;
-    let confirmedReaderSettings = cachedSettings?.reader ?? null;
-    let readerSettingsWriteQueue: Promise<void> = Promise.resolve();
-    readerPanel.setReaderSettingsController({
-        onChange: (patch) => {
-            const write = readerSettingsWriteQueue.then(async () => {
-                if (!confirmedReaderSettings) {
-                    const canonical = await settingsClient.getCategoryResult('reader');
-                    if (!canonical.ok) {
-                        readerPanel.setReaderSettings(initialReaderSettings);
-                        throw new RuntimeClientRequestError(canonical.failure);
-                    }
-                    if (typeof canonical.data !== 'object' || canonical.data === null || Array.isArray(canonical.data)) {
-                        readerPanel.setReaderSettings(initialReaderSettings);
-                        throw new RuntimeClientRequestError({
-                            kind: 'transport',
-                            code: 'INVALID_RESPONSE',
-                            message: 'Invalid Reader settings response',
-                            delivery: 'unknown',
-                        });
-                    }
-                    confirmedReaderSettings = loadAndNormalize({ version: 4, reader: canonical.data }).reader;
-                }
-                const next = { ...confirmedReaderSettings, ...patch };
-                const result = await settingsClient.setCategoryResult('reader', next);
-                if (!result.ok) {
-                    readerPanel.setReaderSettings(confirmedReaderSettings);
-                    throw new RuntimeClientRequestError(result.failure);
-                }
-                confirmedReaderSettings = next;
-                readerPanel.setReaderSettings(confirmedReaderSettings);
-            });
-            readerSettingsWriteQueue = write.catch(() => undefined);
-            return write;
-        },
-    });
+    const readerSettings = createReaderSettingsWriter(settingsClient, readerPanel, cachedSettings?.reader);
+    readerPanel.setReaderSettingsController(readerSettings);
     readerPanel.setPromptManagerController({
         onOpenManager: (anchor) => chatGptPromptAutocomplete?.openManager(anchor),
         listReaderPrompts: listReaderPromptsFromLibrary,
@@ -790,30 +736,26 @@ if (chatGPTAdapter) {
             setLazyContentFeatureLocale(lastLocale);
         }
         const nextRuntimeEnabled = snap.settings.platforms?.chatgpt ?? true;
-        if (nextRuntimeEnabled) enableRuntime();
-        syncChatGptDirectorySettings(snap.settings.chatgptDirectory);
-        syncChatGptBehaviorSettings(snap.settings.chatgptBehavior);
+        // Settings and Library stay available while host-specific layout and listeners are suspended.
+        if (nextRuntimeEnabled) enableRuntime(snap.settings);
+        else disableRuntime();
         syncShortcutSettings(snap.settings.shortcuts, snap.settings.chatgptBehavior);
-        if (!nextRuntimeEnabled) disableRuntime();
-        directoryAutoLoad?.setEnabled(nextRuntimeEnabled
-            && (snap.settings.chatgptDirectory?.enabled ?? DEFAULT_SETTINGS.chatgptDirectory.enabled)
-            && (snap.settings.chatgptBehavior?.autoLoadDirectoryOnOpen ?? DEFAULT_SETTINGS.chatgptBehavior.autoLoadDirectoryOnOpen));
         syncFormulaSettings(snap.settings.formula);
-        confirmedReaderSettings = snap.settings.reader;
-        readerPanel.setReaderSettings(snap.settings.reader);
+        readerSettings.receive(snap.settings.reader);
         readerPanel.setContentCleanupSettings(snap.settings.content);
         saveMessagesDialog.setContentCleanupSettings(snap.settings.content);
         messageToolbars.setContentCleanupSettings(snap.settings.content);
         chatGptPageAnnotation?.setReaderSettings(snap.settings.reader);
         saveMessagesDialog.setExportSettings(snap.settings.export ?? DEFAULT_SETTINGS.export);
         messageToolbars.setExportSettings(snap.settings.export ?? DEFAULT_SETTINGS.export);
-        syncAppearanceOverrides(snap.settings);
+        appearanceSettings = snap.settings.appearance;
+        applyAppearance(resolveRuntimeAppearance(hostTheme, appearanceSettings));
         syncMessageToolbarSettings(snap.settings.behavior);
     });
 
     themeManager.subscribe((theme) => {
         hostTheme = theme;
-        applyAppearance(createAppearanceSnapshot(resolveAppearanceTheme(hostTheme, appearanceMode), getCurrentAppearance().overrides));
+        applyAppearance(resolveRuntimeAppearance(hostTheme, appearanceSettings));
     });
 
     const handleDetachedReaderRequest = async (request: ExtRequest): Promise<ExtResponse> => {
@@ -841,7 +783,7 @@ if (chatGPTAdapter) {
                     items: result.items,
                     startIndex: result.startIndex,
                     sourceUrl: window.location.href,
-                    theme: getCurrentAppearance().theme,
+                    theme: hostTheme,
                     annotationDocument: result.annotationDocument,
                 });
                 if (!isReaderContentSourceRevisionCurrent(conversationContentSource, result.sourceRevision)) {
@@ -1021,37 +963,11 @@ if (chatGPTAdapter) {
 
     if (runtimeEnabled) {
         messageToolbars.init();
-        startChatGptRuntime();
+        startChatGptRuntime(cachedSettings);
     }
-    // A saved-conversation link can navigate inside the existing document.
-    // Wait for that conversation's Surface so sending a new chat isn't a reload trigger.
-    let linkedConversation: { id: string; from: string | null } | null = null;
-    const rememberConversationLink = (event: MouseEvent) => {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        const anchor = event.composedPath().find(node => node instanceof HTMLAnchorElement);
-        if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.origin !== window.location.origin) return;
-        const id = getChatGPTConversationId(anchor.href);
-        const from = getChatGPTConversationId(window.location.href);
-        linkedConversation = id && id !== from ? { id, from } : null;
-    };
-    document.addEventListener('click', rememberConversationLink, true);
-    const unsubscribeDirectoryEntry = conversationSurface.subscribeFrame(frame => {
-        if (!linkedConversation) return;
-        const id = getChatGPTConversationId(window.location.href);
-        if (id === linkedConversation.id && frame.document?.conversationId === id
-            && (frame.snapshot || frame.obtainedTurns.length)) {
-            directoryAutoLoad?.enterConversation(id);
-            linkedConversation = null;
-        } else if (id !== linkedConversation.from && id !== linkedConversation.id) {
-            linkedConversation = null;
-        }
-    });
     const disposeAfterPageHide = (event: PageTransitionEvent) => {
         if (event.persisted) return;
         window.removeEventListener('pagehide', disposeAfterPageHide);
-        document.removeEventListener('click', rememberConversationLink, true);
-        unsubscribeDirectoryEntry();
-        directoryAutoLoad.dispose();
         pendingNavigationRestorer.dispose();
         chatGptConversationContentRuntime.dispose();
         adapter.dispose();
@@ -1081,13 +997,4 @@ function resolveCurrentPageBookmarkTitle(url: string): string {
     } catch {
         return url;
     }
-}
-
-function getThemeOverrides(settings: typeof DEFAULT_SETTINGS | null | undefined): UserThemeOverrides {
-    const fontSizePx = normalizeGlobalFontSizePx(settings?.appearance?.fontSizePx);
-    const accentColor = normalizeThemeAccentColor(settings?.appearance?.accentColor);
-    return {
-        ...(accentColor ? { accentColor } : {}),
-        baseFontScale: fontSizePx / DEFAULT_GLOBAL_FONT_SIZE_PX,
-    };
 }

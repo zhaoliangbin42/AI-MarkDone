@@ -1,7 +1,7 @@
 import type { FolderSelectionOptions } from '../../save/BookmarkSaveDialog';
 import type { Theme } from '../../../../../core/types/theme';
 import type { Bookmark } from '../../../../../core/bookmarks/types';
-import { buildBookmarkDedupeKey } from '../../../../../core/bookmarks/keys';
+import { bookmarkKey, getBookmarkIdentityKey } from '../../bookmarksPanelControllerHelpers';
 import type { ReaderItem } from '../../../../../services/reader/types';
 import { PathUtils } from '../../../../../core/bookmarks/path';
 import { validateBookmarkTitle } from '../../../../../core/bookmarks/title';
@@ -13,7 +13,7 @@ import { titleValidationMessage, validateFolderPathInput, validateFolderSegmentN
 import { bookmarkSaveDialog } from '../../save/bookmarkSaveDialogSingleton';
 
 function bookmarkSelectionKey(b: Bookmark): string {
-    return `bm:${buildBookmarkDedupeKey(b)}`;
+    return bookmarkKey(getBookmarkIdentityKey(b));
 }
 
 function buildReaderScopeList(

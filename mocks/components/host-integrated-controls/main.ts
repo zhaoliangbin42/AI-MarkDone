@@ -265,7 +265,16 @@ function mountStepper(): void {
             }
         }
         outline = new ChatGPTReplyOutlineController(surface); outline.setAppearance(createAppearanceSnapshot(variant.theme)); outline.init();
-        outline.setSettings(true, Number(directoryFixtureParams.get('outlineScale') ?? 100));
+        outline.setSettings(
+            true, Number(directoryFixtureParams.get('outlineScale') ?? 100),
+            directoryFixtureParams.get('outlinePosition') === 'reply' ? 'reply' : 'page',
+            directoryFixtureParams.get('outlineTrigger') === 'click' ? 'click' : 'hover',
+            {
+                outlineCollapsed: directoryFixtureParams.has('outlineCollapsed'),
+                outlineLevels: directoryFixtureParams.get('outlineLevels') === 'one' ? 'one'
+                    : directoryFixtureParams.get('outlineLevels') === 'two' ? 'two' : 'all',
+            },
+        );
         directory.setScale(Number(directoryFixtureParams.get('railScale') ?? 100));
         search = new ChatGPTConversationSearchController(surface, { navigate: async input => { const item=frame.obtainedTurns.find(t=>t.target.assistantMessageId===input.assistantMessageId); item?.materialization?.assistantElement.scrollIntoView(); return {ok:true,phase:'already-mounted',resolvedBy:'identity',target:input} as any; }, cancelActive:()=>{} }, {
             showSearchPreview: (id,rect)=>{const index=frame.obtainedTurns.findIndex(t=>t.target.assistantMessageId===id);const g=groups[index];if(g)directory.showExternalPreview({id:g.id,position:index+1,userPrompt:g.userPromptText??'',assistantContent:g.assistantContentRootEl?.textContent??'',preview:'',messageId:id,userMessageId:null,assistantMessageId:id},rect);},

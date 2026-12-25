@@ -1,4 +1,4 @@
-import { SHORTCUT_COMMANDS, getEffectiveBinding, normalizeShortcutSettings, chordMatchesEvent, type ShortcutCommandId, type ShortcutSettings } from '../../../core/shortcuts';
+import { SHORTCUT_COMMANDS, getEffectiveBinding, normalizeShortcutSettings, shortcutChordFromEvent, shortcutChordsEqual, type ShortcutCommandId, type ShortcutSettings } from '../../../core/shortcuts';
 import { getShortcutPlatform, isShortcutEventEligible } from './shortcutEventScope';
 
 export class ChatGPTShortcutController {
@@ -12,6 +12,7 @@ export class ChatGPTShortcutController {
         navigate(delta: -1 | 1): boolean;
         search?(): boolean;
         prompts: {
+            hasKeyboardFocus(event: KeyboardEvent): boolean;
             canOpenSuggestions(event?: KeyboardEvent): boolean;
             openSuggestions(): Promise<boolean>;
             openManager(): Promise<void>;
@@ -23,21 +24,32 @@ export class ChatGPTShortcutController {
     init(): void {
         if (this.initialized) return;
         this.initialized = true;
-        window.addEventListener('keydown', this.onKeyDown, true);
+        // Only the Reader send box isolates keydown inside its shadow root.
+        // Page commands must yield to handlers on the actual ChatGPT target first.
+        window.addEventListener('keydown', this.onReaderKeyDown, true);
+        window.addEventListener('keydown', this.onKeyDown);
     }
     dispose(): void {
         this.initialized = false;
-        window.removeEventListener('keydown', this.onKeyDown, true);
+        window.removeEventListener('keydown', this.onReaderKeyDown, true);
+        window.removeEventListener('keydown', this.onKeyDown);
     }
 
+    private readonly onReaderKeyDown = (event: KeyboardEvent): void => {
+        if (event.target instanceof Element && event.target.id === 'aimd-reader-panel-host') this.onKeyDown(event);
+    };
+
     private readonly onKeyDown = (event: KeyboardEvent): void => {
-        if (!this.active || !this.settings.enabled) return;
+        if (!this.active || !this.settings.enabled || event.defaultPrevented) return;
         const platform = getShortcutPlatform();
+        const candidate = shortcutChordFromEvent(event, platform);
+        if (!candidate) return;
         for (const command of SHORTCUT_COMMANDS) {
             const binding = getEffectiveBinding(this.settings, command.id, platform);
-            if (!binding || !chordMatchesEvent(binding, event, platform)) continue;
+            if (!binding || !shortcutChordsEqual(binding, candidate)) continue;
             if (command.id === 'navigation.search') {
-                if (!isShortcutEventEligible(event, { allowEditable: true }) || !this.actions.search?.()) continue;
+                const composer = this.actions.prompts?.hasKeyboardFocus(event) ?? false;
+                if (!isShortcutEventEligible(event, { allowEditable: composer }) || !this.actions.search?.()) continue;
                 event.preventDefault(); event.stopPropagation(); return;
             }
             if (command.scope === 'composer') {

@@ -83,7 +83,7 @@ export async function renderMessageDocumentPng(
         widthCssPx: options.widthCssPx,
         backgroundColor: '#ffffff',
     });
-    const filename = planMessagePngFilenames(document.title, document.sections.length, 1)
+    const filename = planMessagePngFilenames(document.title, document.sections, 1)
         .artifactFilenames[0]!;
     let metrics: Partial<RenderPngMetrics> = {};
     const blob = await renderPngBlob({

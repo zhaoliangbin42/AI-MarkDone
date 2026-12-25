@@ -5,12 +5,35 @@ import { parseBookmarksDoc, parseChangelogDoc, parseFaqDoc } from '@/ui/content/
 import { loadBookmarksDoc } from '@/ui/content/bookmarks/content/loader';
 
 describe('bookmarks content parser', () => {
+    it('separates paragraphs and numbered updates without splitting soft wraps or decimals', () => {
+        const entry = parseChangelogDoc([
+            '# Changelog', '# 1.2.3', '', '2026-12-12', '', 'A short introduction.',
+            '', 'A second paragraph', 'with another line.', '', '1. **Search**',
+            '2.5 seconds', '2. **Export**', '', 'Thank you.',
+        ].join('\r\n')).entries[0];
+        expect(entry.date).toBe('2026-12-12');
+        expect(entry.leadBlocks.map(block => block.type === 'paragraph' && block.text)).toEqual([
+            'A short introduction.', 'A second paragraph\nwith another line.',
+            '1. **Search**\n2.5 seconds', '2. **Export**', 'Thank you.',
+        ]);
+    });
+
     it('parses changelog markdown for both locales', () => {
         const zh = parseChangelogDoc(loadBookmarksDoc('changelog', 'zh_CN'));
         const en = parseChangelogDoc(loadBookmarksDoc('changelog', 'en'));
         expect(zh.entries[0]?.version).toBe(version);
         expect(en.entries[0]?.version).toBe(version);
         expect(zh.entries.map((entry) => entry.version)).toEqual(en.entries.map((entry) => entry.version));
+
+        for (const doc of [zh, en]) {
+            const update = doc.entries.find(entry => entry.version === '6.5.5');
+            const paragraphs = update?.leadBlocks.map(block => block.type === 'paragraph' ? block.text : '') ?? [];
+            const item = (number: number) => paragraphs.find(text => text.startsWith(`${number}. `));
+            expect(item(2)).toContain('@岁月不言');
+            expect(item(2)).toContain('@花花有点坏');
+            expect(item(6)).toContain('@Jesse');
+            expect(item(8)).toContain('@夜间光合作用');
+        }
 
         const zh650 = zh.entries.find((entry) => entry.version === '6.5.0');
         const en650 = en.entries.find((entry) => entry.version === '6.5.0');
@@ -56,7 +79,9 @@ describe('bookmarks content parser', () => {
         }));
         expect(JSON.stringify(zh.entries[2]?.leadBlocks)).toContain('英雄召集贴');
         expect(JSON.stringify(zh.entries[2]?.leadBlocks)).toContain('缓存中对话的存放位置');
-        expect(en.entries[2]?.leadBlocks[0]?.text).toContain('Message loading changed');
+        expect(en.entries[2]?.leadBlocks).toContainEqual(expect.objectContaining({
+            type: 'paragraph', text: expect.stringMatching(/^2\. Message loading changed/),
+        }));
         expect(zh.entries[2]?.sections.map((section) => section.heading)).toEqual(['修复']);
         expect(en.entries[2]?.sections.map((section) => section.heading)).toEqual(['Fixed']);
         expect(JSON.stringify(zh.entries[2]?.sections[0]?.blocks)).toContain('页面宽度设置刷新后没有恢复');
