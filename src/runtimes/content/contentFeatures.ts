@@ -6,11 +6,18 @@ import type { runFormulaAssetAction as runFormulaAssetActionImplementation } fro
 import type { renderFormulaSvgAsset as renderFormulaSvgAssetImplementation } from '../../services/math/formulaAssetRenderer';
 import type { UiLocale } from '../../ui/content/components/i18n';
 import type { ReaderRichAssetSessions } from '../../services/reader/readerRichAssetSession';
+import type { AnnotationPanelMarkdownRenderer } from '../../ui/content/pageAnnotations/AnnotationPanel';
 import { disposeLoadedRichContentAssets } from '../../drivers/content/export/richContentAssetLifecycle';
 
 export async function createReaderRichAssetSessions(): Promise<ReaderRichAssetSessions> {
     const { ReaderRichAssetSessions } = await import('../../services/reader/readerRichAssetSession');
     return new ReaderRichAssetSessions();
+}
+
+export async function loadAnnotationPanelRenderer(): Promise<AnnotationPanelMarkdownRenderer> {
+    const { renderMarkdownToSanitizedHtml } = await import('../../services/renderer/renderMarkdown');
+    // Excerpts consume HTML only; Reader's semantic outline/selection projection is not needed.
+    return markdown => renderMarkdownToSanitizedHtml(markdown, { softBreaks: true, highlightCode: true });
 }
 
 /** Teardown must not load an asset feature that has never been used. */

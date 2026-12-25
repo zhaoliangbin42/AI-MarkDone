@@ -1,4 +1,5 @@
 import type { ReaderReadingStyle } from './readerStyle';
+import { DEFAULT_ACCENT_PREVIEW } from './appearance';
 /**
  * Settings schema (legacy-compatible).
  *
@@ -22,10 +23,11 @@ import { normalizeShortcutSettings, type ShortcutSettings } from '../shortcuts';
 
 export type SettingsVersion = 6;
 
-export type ChatGPTDirectoryMode = 'preview' | 'expanded';
+export const CHATGPT_DIRECTORY_MODES = ['grouped', 'expanded'] as const;
+export type ChatGPTDirectoryMode = typeof CHATGPT_DIRECTORY_MODES[number];
 export type ChatGPTDirectoryPromptLabelMode = 'head' | 'headTail';
 export type ChatGPTAtomicMarkdownCopyShortcut = 'none' | 'mod-c' | 'mod-shift-c';
-export const PAGE_CONTROL_ACTIONS = ['toggle-page-bookmark', 'open-detached-reader', 'open-prompts', 'open-input-enhancement', 'chatgpt-refresh-message-navigation'] as const;
+export const PAGE_CONTROL_ACTIONS = ['annotation-panel', 'toggle-page-bookmark', 'open-detached-reader', 'open-prompts', 'open-input-enhancement', 'chatgpt-refresh-message-navigation'] as const;
 export type PageControlAction = typeof PAGE_CONTROL_ACTIONS[number];
 export const MESSAGE_CONTROL_ACTIONS = ['bookmark_toggle', 'copy_markdown', 'copy_prompt_reply', 'reader', 'export'] as const;
 export type MessageControlAction = typeof MESSAGE_CONTROL_ACTIONS[number];
@@ -63,6 +65,10 @@ export type ChatGPTDirectorySettings = {
     railScale: number;
     outlineEnabled: boolean;
     outlineScale: number;
+    outlinePosition: 'page' | 'reply';
+    outlineTrigger: 'hover' | 'click';
+    outlineCollapsed: boolean;
+    outlineLevels: 'one' | 'two' | 'all';
     previewFontSizePx: number;
     previewMaxChars: number;
     previewAssistant: boolean;
@@ -87,6 +93,7 @@ export type ChatGPTBehaviorSettings = {
     atomicMarkdownCopyShortcut: ChatGPTAtomicMarkdownCopyShortcut;
     inputEnhancement: ChatGPTInputEnhancementSettings;
     showMessageStepper: boolean;
+    showAnnotationPanelControl: boolean;
     showPageBookmarkControl: boolean;
     showDetachedReaderControl: boolean;
     showPromptControl: boolean;
@@ -141,7 +148,8 @@ export const MIN_GLOBAL_FONT_SIZE_PX = 12;
 export const MAX_GLOBAL_FONT_SIZE_PX = 20;
 export const GLOBAL_FONT_SIZE_STEP_PX = 1;
 export const THEME_ACCENT_SWATCHES = [
-    { value: '#3b5bdb', labelKey: 'themeAccentDefaultBlue' },
+    { value: DEFAULT_ACCENT_PREVIEW, labelKey: 'themeAccentDefaultBlue' },
+    { value: '#006d61', labelKey: 'themeAccentTeal' },
     { value: '#059669', labelKey: 'themeAccentEmerald' },
     { value: '#7c3aed', labelKey: 'themeAccentViolet' },
     { value: '#e11d48', labelKey: 'themeAccentRose' },
@@ -206,6 +214,10 @@ export type AppSettings = {
 
 export type SettingsCategory = Exclude<keyof AppSettings, 'version'>;
 
+export type ReaderSettingsPatch = Partial<Omit<AppSettings['reader'], 'commentExport'>> & {
+    commentExport?: Partial<ReaderCommentExportSettings>;
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
     version: 6,
     shortcuts: normalizeShortcutSettings(undefined),
@@ -241,13 +253,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
     export: DEFAULT_EXPORT_SETTINGS,
     chatgptDirectory: {
         enabled: true,
-        mode: 'preview',
+        mode: 'grouped',
         promptLabelMode: 'head',
         hideOfficialNavigation: true,
         rightInsetPx: DEFAULT_CHATGPT_DIRECTORY_RIGHT_INSET_PX,
         railScale: 100,
         outlineEnabled: true,
         outlineScale: 100,
+        outlinePosition: 'page',
+        outlineTrigger: 'hover',
+        outlineCollapsed: false,
+        outlineLevels: 'all',
         previewFontSizePx: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
         previewMaxChars: DEFAULT_CHATGPT_DIRECTORY_PREVIEW_MAX_CHARS,
         previewAssistant: true,
@@ -260,6 +276,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
             lists: { ...DEFAULT_CHATGPT_INPUT_ENHANCEMENT_SETTINGS.lists },
         },
         showMessageStepper: true,
+        showAnnotationPanelControl: true,
         showPageBookmarkControl: true,
         showDetachedReaderControl: true,
         showPromptControl: true,

@@ -1,7 +1,46 @@
 import { describe, expect, it } from 'vitest';
 import { getTokenCss } from '@/style/tokens';
+import { THEME_ACCENT_SWATCHES } from '@/core/settings/types';
 
 describe('tokens', () => {
+    it('uses one accent across the tinted workspace, focus states and both Reader canvas families', () => {
+        const css = getTokenCss('dark', { accentColor: '#c83186' });
+        for (const part of ['surface', 'sidebar', 'border']) {
+            expect(css).toMatch(new RegExp(`--aimd-sys-workspace-${part}: color-mix[^;]+--aimd-sys-color-accent`));
+        }
+        for (const canvas of ['day', 'night']) {
+            expect(css).toMatch(new RegExp(`--aimd-sys-reader-${canvas}-accent: color-mix[^;]+--aimd-sys-color-accent`));
+        }
+        expect(css).toContain('--aimd-ref-color-highlight-yellow: #554D32;');
+    });
+
+    it('keeps captions, descriptions, item titles and headings distinct at every scale', () => {
+        const css = getTokenCss('light');
+        expect(css).toContain('--aimd-ref-type-size-100: 14px;');
+        expect(css).toContain('--aimd-ref-type-size-150: 15px;');
+        expect(css).toContain('--aimd-ref-type-size-300: 17px;');
+        expect(css).toContain('--aimd-ref-type-size-400: 20px;');
+        expect(css).toContain('--aimd-text-item: var(--aimd-sys-type-body-small-size);');
+    });
+
+    it('pairs the default swatch with a dark-theme variant and distinct readable foregrounds', () => {
+        const light = getTokenCss('light');
+        const dark = getTokenCss('dark');
+        expect(light).toContain(`--aimd-ref-color-brand-600: ${THEME_ACCENT_SWATCHES[0].value};`);
+        expect(light).toContain('--aimd-sys-color-on-accent: var(--aimd-ref-color-neutral-white);');
+        expect(dark).toContain('--aimd-sys-color-on-accent: var(--aimd-ref-color-neutral-black);');
+        expect(dark).toContain('--aimd-text-accent: var(--aimd-sys-color-accent-ink);');
+    });
+
+    it.each(['#ffffff', '#000000', '#3b5bdb'])('preserves %s while deriving legible selection text and focus', accentColor => {
+        for (const theme of ['light', 'dark'] as const) {
+            const css = getTokenCss(theme, { accentColor });
+            expect(css).toContain(`--aimd-sys-color-accent: ${accentColor};`);
+            expect(css).toContain('--aimd-sys-color-focus-ring: var(--aimd-sys-color-accent-ink);');
+            expect(css).toContain('--aimd-sys-color-accent-ink: color-mix(in srgb-linear, var(--aimd-sys-color-accent)');
+        }
+    });
+
     it('emits required token variables from the composed token layers', () => {
         const css = getTokenCss('dark');
         expect(css).toContain('--aimd-bg-primary');
@@ -63,7 +102,7 @@ describe('tokens', () => {
         expect(css).toContain('--aimd-panel-title-line-height');
         expect(css).toContain('--aimd-sys-type-panel-title-size: var(--aimd-sys-type-title-large-size);');
         expect(css).toContain('--aimd-sys-type-panel-title-size-compact: var(--aimd-sys-type-title-medium-size);');
-        expect(css).toContain('--aimd-sys-type-modal-title-size: var(--aimd-sys-type-title-large-size);');
+        expect(css).toContain('--aimd-sys-type-modal-title-size: var(--aimd-sys-type-title-medium-size);');
         expect(css).not.toContain('--aimd-bg-primary: #');
     });
 
@@ -122,14 +161,15 @@ describe('tokens', () => {
         });
 
         expect(css).toContain('--aimd-sys-color-accent: #00aa77;');
-        expect(css).toContain('--aimd-sys-type-body-medium-size: calc(var(--aimd-ref-type-size-200) * 1.1);');
+        expect(css).toContain('--aimd-sys-type-scale: 1.1;');
+        expect(css).toContain('--aimd-sys-type-body-medium-size: calc(var(--aimd-ref-type-size-200) * var(--aimd-sys-type-scale));');
     });
 
     it('maps accent overrides across primary, info, focus, and feedback theme tokens', () => {
         const css = getTokenCss('light', { accentColor: '#059669' });
 
         expect(css).toContain('--aimd-sys-color-accent: #059669;');
-        expect(css).toContain('--aimd-sys-color-state-info-border: color-mix(in srgb, #059669 35%, transparent);');
+        expect(css).toContain('--aimd-sys-color-state-info-border: color-mix(in srgb, var(--aimd-sys-color-accent) 35%, transparent);');
         expect(css).toContain('--aimd-focus-ring: var(--aimd-sys-color-focus-ring);');
         expect(css).toContain('--aimd-tooltip-bg: var(--aimd-interactive-primary);');
         expect(css).toContain('--aimd-toast-bg: var(--aimd-interactive-primary);');
@@ -139,7 +179,7 @@ describe('tokens', () => {
         const minCss = getTokenCss('light', { baseFontScale: 0.75 });
         const maxCss = getTokenCss('light', { baseFontScale: 1.25 });
 
-        expect(minCss).toContain('--aimd-sys-type-body-medium-size: calc(var(--aimd-ref-type-size-200) * 0.75);');
-        expect(maxCss).toContain('--aimd-sys-type-body-medium-size: calc(var(--aimd-ref-type-size-200) * 1.25);');
+        expect(minCss).toContain('--aimd-sys-type-scale: 0.75;');
+        expect(maxCss).toContain('--aimd-sys-type-scale: 1.25;');
     });
 });

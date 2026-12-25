@@ -55,7 +55,7 @@ describe('messagePngRenderer', () => {
         });
 
         expect(renderPngBlob).toHaveBeenCalledWith(expect.objectContaining({
-            filename: 'Conversation-message-001.png',
+            filename: 'Conversation_1.png',
             html: expect.stringContaining('<strong>Answer</strong>'),
             width: 480,
             pixelRatio: 1,

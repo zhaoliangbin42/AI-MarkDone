@@ -93,7 +93,7 @@ function getMarkersCss(): string {
 .reader-comment-highlight[data-color="blue"] { background: var(--aimd-highlight-blue); }
 .reader-comment-highlight[data-color="yellow"] { background: var(--aimd-highlight-yellow); }
 .reader-comment-highlight[data-color="red"] { background: var(--aimd-highlight-red); }
-.reader-comment-highlight--selected { outline: 2px solid var(--aimd-interactive-primary); outline-offset: 1px; }
+.reader-comment-highlight--selected { outline: 2px solid var(--aimd-focus-ring); outline-offset: 1px; }
 
 .reader-comment-anchor {
   position: absolute;
@@ -102,20 +102,15 @@ function getMarkersCss(): string {
   background: var(--_reader-comment-floating-bg);
 }
 
-.reader-comment-anchor .aimd-icon {
-  color: var(--aimd-interactive-primary);
-}
+.reader-comment-anchor .aimd-icon { color: var(--aimd-text-accent); }
+.reader-comment-anchor:focus-visible { outline: 2px solid var(--aimd-focus-ring); outline-offset: 2px; }
 
 .reader-comment-anchor:hover {
-  color: var(--aimd-interactive-primary);
   background: var(--_reader-comment-floating-hover-bg);
-  border-color: var(--_reader-comment-floating-border);
 }
 
 .reader-comment-anchor:active {
-  color: var(--aimd-interactive-primary);
   background: var(--_reader-comment-floating-active-bg);
-  border-color: var(--_reader-comment-floating-border);
 }
 
 .reader-highlight-anchor {

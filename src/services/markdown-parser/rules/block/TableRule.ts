@@ -1,4 +1,42 @@
 import type { Rule, RuleContext } from '../../core/Rule';
+import { readMarkdownSourceRanges } from '../../../../core/content/markdownCodeProtection';
+
+const mathRanges = new Set(['inlineMath', 'math']);
+
+function escapeFormulaPipes(formula: string): string {
+    let depth = 0;
+    let textDepth = 0;
+    const tokens = /(\\verb\*?([^A-Za-z\s])[^\r\n]*?\2)|(\\(?:text(?:normal|rm|md|sf|bf|up|it|tt)?|mbox)\s*\{)|\\[\s\S]|[{}|]/g;
+    return formula.replace(tokens, (token, verbatim: string | undefined, _delimiter: string, text: string | undefined) => {
+        if (verbatim) return token.replace(/\|/g, '\\|');
+        if (token === '{' || text) {
+            depth++;
+            if (text && !textDepth) textDepth = depth;
+        } else if (token === '}') {
+            if (depth === textDepth) textDepth = 0;
+            depth--;
+        } else if (token === '|') {
+            return textDepth ? '\\textbar{}' : '\\vert ';
+        }
+        return token;
+    });
+}
+
+function escapeTablePipes(cell: string): string {
+    if (!cell.includes('|')) return cell;
+    const formulas = cell.includes('$') ? readMarkdownSourceRanges(cell, mathRanges) : [];
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const { start, end } of formulas) {
+        parts.push(cell.slice(cursor, start).replace(/\|/g, '\\|'));
+        // GFM keeps an existing TeX \| in math. Doubling its backslash splits
+        // the cell, while adding one to a bare bar changes it into a norm.
+        parts.push(escapeFormulaPipes(cell.slice(start, end)));
+        cursor = end;
+    }
+    parts.push(cell.slice(cursor).replace(/\|/g, '\\|'));
+    return parts.join('');
+}
 
 export function createTableRule(): Rule {
     return {
@@ -58,7 +96,7 @@ function extractTableRows(table: HTMLTableElement, context: RuleContext): string
         const cells: string[] = [];
         tr.querySelectorAll('th, td').forEach((cell) => {
             let cellText = renderTableCell(cell as HTMLElement, context);
-            cellText = cellText.replace(/\|/g, '\\|');
+            cellText = escapeTablePipes(cellText);
             cellText = cellText.replace(/\s*\n+\s*/g, ' ');
             cells.push(cellText);
         });

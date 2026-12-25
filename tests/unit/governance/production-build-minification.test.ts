@@ -1,53 +1,37 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import devConfig from '../../../vite.config';
+import { createExtensionBuildConfigs, createProductionBuildConfig } from '../../../config/extension/productionBuild';
+import { extensionTargets } from '../../../config/extension/targets';
 import { escapeJavaScriptUnicodeNoncharacters } from '../../../config/extension/utf8JavaScript';
 
 describe('production build minification', () => {
     it('keeps every extension runtime build on the same explicit esbuild minifier', () => {
-        const repoRoot = process.cwd();
-        const configFiles = readdirSync(repoRoot)
-            .filter((name) => /^vite\.config(?:\.(?:chrome|firefox)(?:\.(?:background|reader))?)?\.ts$/.test(name))
-            .sort();
-
-        expect(configFiles).toHaveLength(7);
-        for (const configFile of configFiles) {
-            const source = readFileSync(resolve(repoRoot, configFile), 'utf8');
-            expect(source, configFile).toContain("minify: 'esbuild'");
-            expect(source, configFile).not.toContain('minify: false');
+        for (const target of ['chrome', 'firefox'] as const) {
+            const configs = createExtensionBuildConfigs(target);
+            expect(configs.map(config => config.build?.emptyOutDir)).toEqual([true, false]);
+            for (const config of configs) {
+                expect(config.publicDir).toBe(false);
+                expect(config.build).toMatchObject({ minify: 'esbuild', outDir: extensionTargets[target].distDir });
+            }
+            expect(configs[0]?.build?.modulePreload).toEqual({ polyfill: false });
+            expect(configs[1]?.build?.modulePreload).toBe(false);
         }
-
-        const exportRendererBuild = readFileSync(resolve(repoRoot, 'scripts/build-export-renderer.ts'), 'utf8');
-        expect(exportRendererBuild).toContain("minify: 'esbuild'");
-        expect(exportRendererBuild).not.toContain('minify: false');
+        expect(createProductionBuildConfig('renderer').build?.minify).toBe('esbuild');
+        expect(devConfig.build?.minify).toBe('esbuild');
     });
 
-    it('uses UTF-8 for text-heavy Reader graphs while keeping classic and renderer builds ASCII', () => {
-        const repoRoot = process.cwd();
-        const readerConfigFiles = [
-            'vite.config.chrome.reader.ts',
-            'vite.config.firefox.reader.ts',
-        ];
-        for (const configFile of readerConfigFiles) {
-            const source = readFileSync(resolve(repoRoot, configFile), 'utf8');
-            expect(source, configFile).toContain("charset: 'utf8'");
-            expect(source, configFile).not.toContain("charset: 'ascii'");
-            expect(source, configFile).toContain('escapeUtf8JavaScriptNoncharacters()');
+    it('uses UTF-8 for the shared module graph while keeping the classic background and renderer builds ASCII', () => {
+        for (const target of ['chrome', 'firefox'] as const) {
+            const [content, background] = createExtensionBuildConfigs(target);
+            expect(content.esbuild).toEqual({ charset: 'utf8' });
+            expect(content.plugins).toContainEqual(expect.objectContaining({ name: 'aimd-escape-utf8-javascript-noncharacters' }));
+            expect(background.esbuild).toEqual({ charset: 'ascii' });
         }
-
-        const asciiBuildFiles = [
-            'vite.config.ts',
-            'vite.config.chrome.ts',
-            'vite.config.chrome.background.ts',
-            'vite.config.firefox.ts',
-            'vite.config.firefox.background.ts',
-            'scripts/build-export-renderer.ts',
-        ];
-        for (const buildFile of asciiBuildFiles) {
-            const source = readFileSync(resolve(repoRoot, buildFile), 'utf8');
-            expect(source, buildFile).toContain("charset: 'ascii'");
-            expect(source, buildFile).not.toContain("charset: 'utf8'");
-        }
+        expect(createProductionBuildConfig('renderer').esbuild).toEqual({ charset: 'ascii' });
+        expect(devConfig.esbuild).toEqual({ charset: 'ascii' });
     });
 
     it('preserves ordinary UTF-8 while escaping JavaScript Unicode noncharacters', () => {
@@ -75,16 +59,22 @@ describe('production build minification', () => {
         expect(pkg.scripts['verify:bundle-size']).toBe('tsx scripts/verify-extension-bundle-size.ts chrome firefox');
     });
 
-    it('builds the lazy content feature entry together with Reader so heavy renderer code can be shared', () => {
-        for (const target of ['chrome', 'firefox']) {
-            const source = readFileSync(resolve(process.cwd(), `vite.config.${target}.reader.ts`), 'utf8');
-            expect(source).toContain("base: './'");
-            expect(source).toContain("reader: resolve(__dirname, 'src/runtimes/reader/entry.ts')");
-            expect(source).toContain("'content-features': resolve(__dirname, 'src/runtimes/content/contentFeatures.ts')");
-            expect(source).toContain("entryFileNames: '[name].js'");
-            expect(source).toContain("chunkFileNames: 'content-feature-chunks/[name]-[hash].js'");
-            expect(source).toContain("preserveEntrySignatures: 'exports-only'");
-            expect(source).not.toContain('inlineDynamicImports: true');
+    it('builds the content runtime, Reader and lazy facade in one graph', () => {
+        for (const target of ['chrome', 'firefox'] as const) {
+            const [content, background] = createExtensionBuildConfigs(target);
+            expect(background.build?.rollupOptions?.input).toEqual({ background: resolve('src/runtimes/background/entry.ts') });
+            expect(background.build?.rollupOptions?.output).toMatchObject({ format: 'amd', chunkFileNames: 'background-features.js' });
+            expect(content.base).toBe('./');
+            expect(content.build?.rollupOptions).toMatchObject({
+                input: {
+                    'content-runtime': resolve('src/runtimes/content/entry.ts'),
+                    reader: resolve('src/runtimes/reader/entry.ts'),
+                    'content-features': resolve('src/runtimes/content/contentFeatures.ts'),
+                },
+                output: { entryFileNames: '[name].js', chunkFileNames: 'content-feature-chunks/[name]-[hash].js' },
+                preserveEntrySignatures: 'exports-only',
+            });
+            expect(content.build?.rollupOptions?.output).not.toHaveProperty('inlineDynamicImports', true);
         }
     });
 });

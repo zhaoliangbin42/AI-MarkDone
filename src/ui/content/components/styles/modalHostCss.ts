@@ -4,7 +4,7 @@ import { getModalMotionCss } from './modalMotionCss';
 import { getSurfaceMaterialCss } from './surfaceMaterialCss';
 import { getFlatWorkflowCss } from './flatWorkflowCss';
 
-export function getModalHostShellCss(): string {
+function getModalHostShellCss(): string {
     return `
 ${getInputFieldCss()}
 .mock-modal-host {
@@ -25,8 +25,8 @@ ${getInputFieldCss()}
 }
 
 .mock-modal {
-  --_modal-accent: var(--aimd-interactive-primary);
-  --_modal-accent-soft: color-mix(in srgb, var(--aimd-interactive-primary) 12%, transparent);
+  --_modal-accent: var(--aimd-text-accent);
+  --_modal-accent-soft: var(--aimd-interactive-selected);
   --_modal-accent-border: color-mix(in srgb, var(--aimd-interactive-primary) 24%, var(--aimd-border-default));
   --_modal-width: min(var(--_modal-content-max-width, 520px), 100%);
   --_modal-max-height: min(var(--_modal-content-max-height, 680px), calc(100dvh - var(--aimd-space-5) * 2));
@@ -42,8 +42,6 @@ ${getInputFieldCss()}
 }
 
 .mock-modal[data-kind="info"] {
-  --_modal-accent: var(--aimd-interactive-primary);
-  --_modal-accent-soft: color-mix(in srgb, var(--aimd-interactive-primary) 12%, transparent);
   --_modal-accent-border: color-mix(in srgb, var(--aimd-state-info-border) 72%, transparent);
 }
 
@@ -159,8 +157,9 @@ ${getInputFieldCss()}
 .mock-modal__message {
   margin: 0;
   white-space: pre-wrap;
-  font-size: var(--aimd-text-sm);
-  line-height: 1.6;
+  overflow-wrap: anywhere;
+  font-size: var(--aimd-text-item);
+  line-height: var(--aimd-leading-reading);
   color: var(--aimd-text-secondary);
 }
 
@@ -171,13 +170,12 @@ ${getInputFieldCss()}
 }
 
 .merge-section__heading {
-  font-size: var(--aimd-text-xs);
-  line-height: 1.5;
-  font-weight: 600;
+  font-size: var(--aimd-text-item);
+  line-height: var(--aimd-leading-normal);
+  font-weight: var(--aimd-font-semibold);
   color: var(--aimd-text-secondary);
 }
 
-.merge-summary,
 .merge-entry__top {
   display: flex;
   align-items: center;
@@ -191,9 +189,12 @@ ${getInputFieldCss()}
 
 .merge-summary-item {
   min-width: 0;
-  padding: var(--aimd-space-3) var(--_modal-content-gap);
+  padding: var(--aimd-space-2) var(--_modal-content-gap);
   display: grid;
-  gap: var(--aimd-space-1);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+  gap: var(--aimd-space-2);
 }
 
 .merge-summary-item__label,
@@ -244,7 +245,7 @@ ${getInputFieldCss()}
 }
 
 .merge-entry-status[data-status="rename"] {
-  color: var(--aimd-interactive-primary);
+  color: var(--aimd-text-accent);
   border-color: color-mix(in srgb, var(--aimd-interactive-primary) 22%, transparent);
   background: color-mix(in srgb, var(--aimd-interactive-primary) 10%, transparent);
 }
@@ -263,13 +264,15 @@ ${getInputFieldCss()}
 
 .mock-modal__input {
   width: 100%;
+  font-size: var(--aimd-text-item);
+  line-height: var(--aimd-leading-normal);
   min-height: var(--aimd-size-control-action-panel);
   padding: calc(var(--aimd-space-2) + var(--aimd-space-1) / 2) var(--aimd-space-3);
 }
 
 .mock-modal__error {
-  font-size: var(--aimd-text-xs);
-  line-height: 1.4;
+  font-size: var(--aimd-text-sm);
+  line-height: var(--aimd-leading-normal);
   color: var(--aimd-color-danger);
 }
 
@@ -292,7 +295,7 @@ ${getInputFieldCss()}
   align-items: center;
   justify-content: center;
   font-size: var(--aimd-text-sm);
-  line-height: 1;
+  line-height: var(--aimd-leading-label);
   font-weight: var(--aimd-font-medium);
 }
 

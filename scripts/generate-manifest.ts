@@ -13,16 +13,12 @@ import {
 import { CHROME_WEB_STORE_EXTENSION_ID, CHROME_WEB_STORE_PUBLIC_KEY } from '../config/extension/chromeWebStore';
 import { CHATGPT_HOST_PATTERNS, SUPPORTED_HOST_PATTERNS } from '../config/extension/hosts';
 import { extensionMeta } from '../config/extension/meta';
-import { type ExtensionTarget, extensionTargets } from '../config/extension/targets';
+import { type ExtensionTarget, extensionTargets, isExtensionTarget } from '../config/extension/targets';
 
 type Manifest = Record<string, unknown>;
 type BuildManifestOptions = {
     expectedChromeExtensionId?: string;
 };
-
-export function isExtensionTarget(value: string): value is ExtensionTarget {
-    return value === 'chrome' || value === 'firefox';
-}
 
 export function deriveChromeExtensionIdFromManifestKey(publicKey: string): string {
     const keyBytes = Buffer.from(publicKey.replace(/\s+/g, ''), 'base64');
@@ -36,7 +32,7 @@ export function deriveChromeExtensionIdFromManifestKey(publicKey: string): strin
 }
 
 export function buildManifest(target: ExtensionTarget, options: BuildManifestOptions = {}): Manifest {
-    const targetConfig = extensionTargets[target] as any;
+    const targetConfig = extensionTargets[target];
     const googleDriveCloudBackup = cloudBackupTargets[target].googleDrive;
     const manifest: Manifest = {
         manifest_version: targetConfig.manifestVersion,
@@ -52,7 +48,7 @@ export function buildManifest(target: ExtensionTarget, options: BuildManifestOpt
     };
 
     if (target === 'chrome') {
-        manifest.minimum_chrome_version = targetConfig.minimumChromeVersion;
+        manifest.minimum_chrome_version = extensionTargets.chrome.minimumChromeVersion;
     }
 
     if (target === 'chrome' && googleDriveCloudBackup.enabled) {
@@ -104,13 +100,11 @@ export function buildManifest(target: ExtensionTarget, options: BuildManifestOpt
     }
 
     manifest.content_scripts = [
-        ...(target === 'chrome' || target === 'firefox'
-            ? [{
-                matches: [...CHATGPT_HOST_PATTERNS],
-                js: [extensionAssets.chatgptConversationBootstrap],
-                run_at: 'document_start',
-            }]
-            : []),
+        {
+            matches: [...CHATGPT_HOST_PATTERNS],
+            js: [extensionAssets.chatgptConversationBootstrap],
+            run_at: 'document_start',
+        },
         {
             matches: [...SUPPORTED_HOST_PATTERNS],
             js: [extensionAssets.contentEntry],

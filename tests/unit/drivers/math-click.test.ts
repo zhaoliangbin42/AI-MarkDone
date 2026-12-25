@@ -460,7 +460,7 @@ describe('MathClickHandler', () => {
         document.body.appendChild(container);
 
         const handler = new MathClickHandler({ parserAdapter: getFormulaPlatformParserAdapter('gemini') });
-        handler.enable(container);
+        handler.observeSemanticRoot(container);
 
         const nested = container.querySelector('.katex') as HTMLElement;
         nested.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));

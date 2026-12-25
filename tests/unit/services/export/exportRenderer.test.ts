@@ -6,7 +6,7 @@ import {
     renderExportHostJob,
     type ExportRendererConnector,
 } from '@/services/export/exportRenderer';
-import { EXPORT_RENDER_HOST_PROTOCOL_VERSION } from '@/services/export/exportRenderHostProtocol';
+import { EXPORT_RENDER_HOST_PROTOCOL_VERSION, EXPORT_RENDER_HOST_READY_TYPE } from '@/services/export/exportRenderHostProtocol';
 import { browser } from '@/drivers/shared/browser';
 
 const formulaJob = {
@@ -52,6 +52,7 @@ describe('renderExportHostJob', () => {
     afterEach(() => {
         __resetExportRendererForTests();
         vi.restoreAllMocks();
+        vi.useRealTimers();
     });
 
     it('recreates the host and retries exactly once after a host-unavailable failure', async () => {
@@ -175,9 +176,96 @@ describe('renderExportHostJob', () => {
         expect(starts).toHaveLength(1);
     });
 
-    it('creates a fresh iframe immediately when the host page removes the resolved renderer node', async () => {
+    it('reconnects when the iframe loads without an initialized renderer', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(browser.runtime, 'getURL').mockImplementation((path: string) => `chrome-extension://aimd/${path}`);
+        const unresponsivePort = vi.fn();
+        const readyPort = vi.fn();
+        const delegates = new WeakMap<HTMLIFrameElement, Window>();
+        vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockImplementation(function () {
+            return delegates.get(this) ?? null;
+        });
+
+        const result = renderExportHostJob(formulaJob);
+        await vi.advanceTimersByTimeAsync(0);
+        const unresponsiveFrame = document.querySelector('iframe')!;
+        delegates.set(unresponsiveFrame, {
+            postMessage: (_message: unknown, _origin: string, [port]: MessagePort[]) => {
+                port.addEventListener('message', unresponsivePort);
+                port.start();
+            },
+        } as unknown as Window);
+        unresponsiveFrame.dispatchEvent(new Event('load'));
+        await vi.advanceTimersByTimeAsync(3_000);
+
+        expect(unresponsiveFrame.isConnected).toBe(false);
+        expect(unresponsivePort).not.toHaveBeenCalled();
+        const readyFrame = document.querySelector('iframe')!;
+        delegates.set(readyFrame, {
+            postMessage: (_message: unknown, origin: string, [port]: MessagePort[]) => {
+                expect(origin).toBe('chrome-extension://aimd');
+                port.addEventListener('message', ({ data }: MessageEvent) => {
+                    readyPort(data);
+                    if (data.type === 'start') emitSvg(port, data.jobId);
+                });
+                port.start();
+                port.postMessage({ v: EXPORT_RENDER_HOST_PROTOCOL_VERSION, type: EXPORT_RENDER_HOST_READY_TYPE });
+            },
+        } as unknown as Window);
+        readyFrame.dispatchEvent(new Event('load'));
+
+        await expect(result).resolves.toMatchObject({ artifacts: [expect.any(Object)] });
+        expect(readyPort).toHaveBeenCalledWith(expect.objectContaining({ type: 'start' }));
+    });
+
+    it('releases a cancelled startup before connecting the next job', async () => {
+        vi.spyOn(browser.runtime, 'getURL').mockImplementation((path: string) => `chrome-extension://aimd/${path}`);
+        const abort = new AbortController();
+        const cancelled = renderExportHostJob(formulaJob, { signal: abort.signal });
+        await Promise.resolve();
+        const cancelledFrame = document.querySelector('iframe')!;
+        abort.abort();
+        await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+
+        expect(cancelledFrame.isConnected).toBe(false);
+        const nextAbort = new AbortController();
+        const next = renderExportHostJob(formulaJob, { signal: nextAbort.signal });
+        await vi.waitFor(() => expect(document.querySelector('iframe')).toBeInstanceOf(HTMLIFrameElement));
+        const nextFrame = document.querySelector('iframe');
+        expect(nextFrame).not.toBe(cancelledFrame);
+        cancelledFrame.dispatchEvent(new Event('load'));
+        expect(nextFrame?.isConnected).toBe(true);
+        nextAbort.abort();
+        await expect(next).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('rejects both renderer frames when an empty srcdoc replaces their document', async () => {
+        vi.useFakeTimers();
         vi.spyOn(browser.runtime, 'getURL').mockImplementation((path: string) => `chrome-extension://aimd/${path}`);
         const postMessage = vi.fn();
+        vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue({ postMessage } as unknown as Window);
+        const result = renderExportHostJob(formulaJob);
+        const rejected = expect(result).rejects.toMatchObject({ code: 'HOST_UNAVAILABLE' });
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await vi.advanceTimersByTimeAsync(0);
+            const frame = document.querySelector('iframe')!;
+            expect(frame.src).toBe('chrome-extension://aimd/export-renderer.html');
+            frame.setAttribute('srcdoc', '');
+            frame.dispatchEvent(new Event('load'));
+            expect(frame.isConnected).toBe(false);
+        }
+
+        await rejected;
+        expect(postMessage).not.toHaveBeenCalled();
+        expect(document.querySelector('iframe')).toBeNull();
+    });
+
+    it('creates a fresh iframe immediately when the host page removes the resolved renderer node', async () => {
+        vi.spyOn(browser.runtime, 'getURL').mockImplementation((path: string) => `chrome-extension://aimd/${path}`);
+        const postMessage = vi.fn((_message: unknown, _origin: string, [port]: MessagePort[]) => {
+            port.postMessage({ v: EXPORT_RENDER_HOST_PROTOCOL_VERSION, type: EXPORT_RENDER_HOST_READY_TYPE });
+        });
         vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue({ postMessage } as unknown as Window);
         const connector = new IframeExportRendererConnector();
 
@@ -201,7 +289,7 @@ describe('renderExportHostJob', () => {
                 v: EXPORT_RENDER_HOST_PROTOCOL_VERSION,
                 type: 'aimd:export-render-host:connect',
             }),
-            '*',
+            'chrome-extension://aimd',
             [expect.any(MessagePort)],
         );
         secondConnection.port.close();

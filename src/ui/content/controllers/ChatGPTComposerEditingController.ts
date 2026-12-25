@@ -45,6 +45,7 @@ import {
 } from '../../../style/appearance';
 import { FormulaComposerAssistantPopover } from '../components/FormulaComposerAssistantPopover';
 import { ChatGPTComposerBindingSource, type ChatGPTComposerInput } from './ChatGPTComposerBindingSource';
+import { hostOwnsComposerKeys } from '../shortcuts/shortcutEventScope';
 import type { runFormulaAssetAction } from '../../../services/math/formulaAssetActions';
 import { DEFAULT_FORMULA_ASSET_FONT_SIZE_PX, type FormulaAssetActionSettings } from '../../../core/settings/formula';
 import { showToast } from '../../../utils/toast';
@@ -52,10 +53,10 @@ import { t } from '../components/i18n';
 
 type ComposerInput = ChatGPTComposerInput;
 const FORMULA_REFRESH_DELAY_MS = 120;
+const OPEN_FORMULA_REFRESH_DELAY_MS = 16;
 const FORMULA_PREVIEW_MAX_SOURCE_LENGTH = 4000;
 
 export type ChatGPTComposerEditingControllerOptions = {
-    onOpenInputEnhancement?: (anchor: HTMLElement) => void;
     loadFormulaSnippets?: () => Promise<LatexSnippetCatalog>;
     renderFormula?: (options: FormulaRenderOptions) => Promise<FormulaSvgAsset>;
     prewarmFormula?: () => void;
@@ -81,10 +82,9 @@ export class ChatGPTComposerEditingController {
     private isInsertingNewline = false;
     private isTriggeringSend = false;
     private composing = false;
-    private formulaRefreshTimer: number | null = null;
+    private formulaRefreshTimer: { id: number; delayMs: number } | null = null;
     private formulaRequestId = 0;
     private formulaKey = '';
-    private formulaTokenQuery = '';
     private snippetsRequestId = 0;
     private snippetsCatalog: Promise<LatexSnippetCatalog> | null = null;
     private readonly formulaPipeline = new FormulaPreviewPipeline(options => {if(!this.options.renderFormula)return Promise.reject(new Error('Formula renderer unavailable'));return this.options.renderFormula(options);});
@@ -111,8 +111,7 @@ export class ChatGPTComposerEditingController {
         if (this.initialized) return;
         this.initialized = true;
         document.addEventListener('keydown', this.onDocumentEnterCapture, { capture: true });
-        this.bindComposer();
-        this.unsubscribeBinding = this.bindingSource.subscribe(() => this.bindComposer());
+        this.unsubscribeBinding = this.bindingSource.subscribe(input => this.bindComposer(input));
     }
 
     dispose(): void {
@@ -122,7 +121,7 @@ export class ChatGPTComposerEditingController {
         this.detachComposer();
         this.unsubscribeBinding?.();
         this.unsubscribeBinding = null;
-        this.clearFormulaTimers();
+        this.formulaAssistant?.host.removeEventListener('focusout', this.onFormulaFocusOut);
         this.formulaAssistant?.dispose();
         this.formulaAssistant = null;
         this.formulaPipeline.clear();
@@ -131,11 +130,7 @@ export class ChatGPTComposerEditingController {
 
     setInputEnhancementSettings(settings: ChatGPTInputEnhancementSettings): void {
         this.applyInputEnhancementSettings(settings);
-        if (this.initialized) this.bindComposer();
     }
-
-    /** @deprecated Composer entry was removed; retained for old callers. */
-    setComposerControlVisible(_visible: boolean): void {}
 
     setAppearance(snapshot: AppearanceSnapshot): void {
         if (areAppearanceSnapshotsEqual(this.appearance, snapshot)) return;
@@ -154,8 +149,7 @@ export class ChatGPTComposerEditingController {
         if(this.initialized)this.scheduleFormulaRefresh(0);
     }
 
-    private bindComposer(): void {
-        const next = this.adapter.getComposerInputElement?.() ?? null;
+    private bindComposer(next: ComposerInput | null): void {
         if (next !== this.composer) {
             this.detachComposer();
             if (!next) return;
@@ -167,6 +161,7 @@ export class ChatGPTComposerEditingController {
             next.addEventListener('keyup', this.onComposerCaretChange as EventListener);
             next.addEventListener('click', this.onComposerCaretChange as EventListener);
             next.addEventListener('focus', this.onComposerCaretChange as EventListener);
+            next.addEventListener('blur', this.onFormulaFocusOut as EventListener);
             next.addEventListener('compositionstart', this.onCompositionStart as EventListener);
             next.addEventListener('compositionend', this.onCompositionEnd as EventListener);
             if (document.activeElement === next && this.hasFormulaEnhancement()) this.scheduleFormulaRefresh(0);
@@ -180,8 +175,11 @@ export class ChatGPTComposerEditingController {
         this.composer?.removeEventListener('keyup', this.onComposerCaretChange as EventListener);
         this.composer?.removeEventListener('click', this.onComposerCaretChange as EventListener);
         this.composer?.removeEventListener('focus', this.onComposerCaretChange as EventListener);
+        this.composer?.removeEventListener('blur', this.onFormulaFocusOut as EventListener);
         this.composer?.removeEventListener('compositionstart', this.onCompositionStart as EventListener);
         this.composer?.removeEventListener('compositionend', this.onCompositionEnd as EventListener);
+        // A replaced editor may never deliver compositionend.
+        this.composing = false;
         this.composer = null;
         this.formulaSnippetSession = null;
         this.closeFormulaAssistant();
@@ -218,10 +216,12 @@ export class ChatGPTComposerEditingController {
     };
 
     private onKeyDownCapture = (event: KeyboardEvent): void => {
+        if (this.composing || event.isComposing || event.keyCode === 229) return;
+        if (event.key.length === 1 && !this.shouldToggleBold(event)) return;
         const target = this.composer;
         const enhancement = resolveChatGPTInputEnhancement(this.inputEnhancementSettings);
         if (!enhancement.enabled || this.isInsertingNewline || this.isTriggeringSend || event.defaultPrevented) return;
-        if (!(target instanceof HTMLElement) || !event.composedPath().includes(target)) return;
+        if (!(target instanceof HTMLElement) || !event.composedPath().includes(target) || hostOwnsComposerKeys(target)) return;
         if ((enhancement.formulaSuggestions || enhancement.formulaPreview) && this.handleFormulaKeydown(event, target)) return;
         if (enhancement.lists.enabled && this.handleMarkdownDeletion(event, target, enhancement.lists)) return;
         if (enhancement.boldShortcut && this.shouldToggleBold(event)) {
@@ -264,7 +264,26 @@ export class ChatGPTComposerEditingController {
         event.stopPropagation();
     };
 
-    private onComposerInput = (): void => {
+    private onFormulaFocusOut = (event: FocusEvent): void => {
+        const next = event.relatedTarget;
+        const host = this.formulaAssistant?.host;
+        if (next && (next === this.composer || next === host)) return;
+        if ((!next || next === document) && event.currentTarget === host) {
+            // Replacing the focused action can briefly move focus to the page body.
+            queueMicrotask(() => {
+                if (this.formulaAssistant?.host === host && document.activeElement !== host
+                    && document.activeElement !== this.composer) this.closeFormulaAssistant();
+            });
+            return;
+        }
+        this.closeFormulaAssistant();
+    };
+
+    private onComposerInput = (event: InputEvent): void => {
+        if (event.isComposing) {
+            this.closeFormulaAssistant();
+            return;
+        }
         // Invalidate before the debounce so an older render cannot re-enable exports.
         this.formulaRequestId++;
         this.formulaKey = '';
@@ -272,13 +291,22 @@ export class ChatGPTComposerEditingController {
         this.formulaAssistant?.setExportAvailable(false);
         if (!this.hasFormulaEnhancement() || this.composing || this.applyingFormulaSnippet) return;
         this.formulaSnippetSession = null;
-        this.scheduleFormulaRefresh(FORMULA_REFRESH_DELAY_MS);
+        this.scheduleFormulaInteractionRefresh();
     };
 
-    private onComposerCaretChange = (): void => {
-        this.formulaAssistant?.setExportAvailable(false);
+    private onComposerCaretChange = (event: Event): void => {
         if (!this.hasFormulaEnhancement() || this.composing) return;
-        this.scheduleFormulaRefresh(FORMULA_REFRESH_DELAY_MS);
+        if (event instanceof KeyboardEvent && (event.key === 'Escape' || event.isComposing || event.keyCode === 229)) return;
+        if (
+            this.formulaAssistant?.isOpen() && this.isFormulaPreviewEnabled()
+            && event instanceof KeyboardEvent && !event.metaKey && !event.ctrlKey && !event.altKey
+            && (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete' || event.key === 'Enter')
+        ) {
+            // Editing keys already refresh through input, which may run a full frame before keyup.
+            return;
+        }
+        this.formulaAssistant?.setExportAvailable(false);
+        this.scheduleFormulaInteractionRefresh();
     };
 
     private onCompositionStart = (): void => {
@@ -317,17 +345,33 @@ export class ChatGPTComposerEditingController {
         if (!result.ok && !result.changed) return false;
         event.preventDefault();
         event.stopPropagation();
-        if (result.ok) this.scheduleFormulaRefresh(FORMULA_REFRESH_DELAY_MS);
+        if (result.ok) this.scheduleFormulaInteractionRefresh();
         return result.ok || result.changed;
     }
 
     private handleFormulaKeydown(event: KeyboardEvent, input: ComposerInput): boolean {
-        if (event.isComposing || event.keyCode === 229 || this.composing) return false;
-        if (this.formulaSuggestions.length > 0 && this.formulaToken) {
+        if (event.metaKey || event.ctrlKey || event.altKey) return false;
+        const assistantVisible = this.formulaAssistant?.isOpen() && !this.formulaAssistant.host.hidden;
+        if (event.key === 'Escape' && !assistantVisible) {
+            this.closeFormulaAssistant();
+            return false;
+        }
+        if (!event.shiftKey && assistantVisible && this.formulaSuggestions.length > 0 && this.formulaToken) {
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
                 this.closeFormulaAssistant();
+                return true;
+            }
+            if (!['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(event.key)) return false;
+            const current = this.readFormulaAtCaret()?.token;
+            if (!this.matchesSuggestion(current)) {
+                // A fast Enter on a still-visible but outdated command must not send the draft.
+                const pendingChoice = current && current.start === this.formulaToken.start && (event.key === 'Enter' || event.key === 'Tab');
+                if (!pendingChoice) return false;
+                event.preventDefault();
+                event.stopPropagation();
+                this.scheduleFormulaRefresh(0);
                 return true;
             }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -337,17 +381,17 @@ export class ChatGPTComposerEditingController {
                 this.formulaSelectedIndex = (
                     this.formulaSelectedIndex + delta + this.formulaSuggestions.length
                 ) % this.formulaSuggestions.length;
-                this.formulaAssistant?.updateSelectedIndex(this.formulaSelectedIndex);
+                this.formulaAssistant?.updateSelectedIndex(this.formulaSelectedIndex, true);
                 return true;
             }
-            if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey)) {
+            if (event.key === 'Tab' || event.key === 'Enter') {
                 event.preventDefault();
                 event.stopPropagation();
                 this.insertFormulaSuggestion(input, this.formulaSelectedIndex);
                 return true;
             }
         }
-        if (event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (event.key === 'Tab') {
             return this.moveFormulaTabStop(event, input);
         }
         return false;
@@ -381,30 +425,66 @@ export class ChatGPTComposerEditingController {
             && event.keyCode !== 229;
     }
 
+    private scheduleFormulaInteractionRefresh(): void {
+        const previewOpen = this.formulaAssistant?.isOpen() && this.isFormulaPreviewEnabled();
+        this.scheduleFormulaRefresh(previewOpen ? OPEN_FORMULA_REFRESH_DELAY_MS : FORMULA_REFRESH_DELAY_MS);
+    }
+
     private scheduleFormulaRefresh(delayMs: number): void {
         if (!this.initialized || !this.hasFormulaEnhancement()) return;
-        if (this.formulaRefreshTimer != null) window.clearTimeout(this.formulaRefreshTimer);
-        this.formulaRefreshTimer = window.setTimeout(() => {
+        // Keep the first short deadline so continuous input cannot starve the visible preview.
+        if (delayMs === OPEN_FORMULA_REFRESH_DELAY_MS && this.formulaRefreshTimer?.delayMs === delayMs) return;
+        this.clearFormulaRefreshTimer();
+        const id = window.setTimeout(() => {
             this.formulaRefreshTimer = null;
             void this.refreshFormulaAtCaret();
         }, delayMs);
+        this.formulaRefreshTimer = { id, delayMs };
     }
 
-    private async refreshFormulaAtCaret(): Promise<void> {
+    private readFormulaAtCaret() {
         const input = this.composer;
-        if (!input || !this.hasFormulaEnhancement() || this.composing) return;
-        const snapshot = readComposer(this.adapter);
+        if (!input?.isConnected || !this.hasFormulaEnhancement() || this.composing || hostOwnsComposerKeys(input)) return null;
+        if (document.activeElement !== input && document.activeElement !== this.formulaAssistant?.host) return null;
         const selection = this.getSelection(input);
-        if (!snapshot.ok || !selection || selection.start !== selection.end) {
-            this.closeFormulaAssistant();
-            return;
-        }
+        if (!selection) return null;
+        const session = this.formulaSnippetSession;
+        const stop = session?.stops[session.current];
+        // The editor selects the new placeholder after inserting a snippet.
+        // Keep that preview live, but never open one over an ordinary selection.
+        if (selection.start !== selection.end && (stop?.start !== selection.start || stop.end !== selection.end)) return null;
+        const snapshot = readComposer(this.adapter);
+        if (!snapshot.ok) return null;
         const math = findMarkdownMathAt(snapshot.text, selection.start, { includeOpen: true, includeClosingBoundary: true });
-        if (!math || !math.source.trim()) {
-            this.closeFormulaAssistant();
+        if (!math || !math.source.trim()) return null;
+        const token = selection.start === selection.end ? findLatexCommandToken(snapshot.text, selection.start, math) : null;
+        return { input, math, token };
+    }
+
+    private matchesSuggestion(current: LatexCommandToken | null | undefined): boolean {
+        const token = this.formulaToken;
+        return !!token && !!current && token.start === current.start && token.end === current.end
+            && token.query === current.query && this.sameFormula(current.math, token.math);
+    }
+
+    private sameFormula(current: MarkdownMathRange, expected: MarkdownMathRange): boolean {
+        return current.start === expected.start && current.kind === expected.kind
+            && current.source === expected.source && current.closed === expected.closed;
+    }
+
+    private async refreshFormulaAtCaret(retryRange?: MarkdownMathRange): Promise<void> {
+        const current = this.readFormulaAtCaret();
+        if (!current) {
+            if (!retryRange) this.closeFormulaAssistant();
             return;
         }
-        const token = findLatexCommandToken(snapshot.text, selection.start);
+        const { input, math, token } = current;
+        if (retryRange) {
+            if (!this.sameFormula(math, retryRange)) return;
+            input.focus({ preventScroll: true });
+            this.clearFormulaRefreshTimer();
+            this.formulaKey = '';
+        }
         await this.showFormulaMath(math, this.getFormulaAnchorRect(input), token);
     }
 
@@ -416,45 +496,117 @@ export class ChatGPTComposerEditingController {
         const enhancement = resolveChatGPTInputEnhancement(this.inputEnhancementSettings);
         const suggestionsEnabled = enhancement.formulaSuggestions;
         const previewEnabled = enhancement.formulaPreview;
-        if (!suggestionsEnabled && !previewEnabled) {
-            this.closeFormulaAssistant();
-            return;
-        }
         const source = math.source.trim();
-        if (!source || source.length > FORMULA_PREVIEW_MAX_SOURCE_LENGTH) {
+        const overlong = source.length > FORMULA_PREVIEW_MAX_SOURCE_LENGTH;
+        if (!previewEnabled && (!suggestionsEnabled || !token || overlong)) {
             this.closeFormulaAssistant();
             return;
         }
-        const key=JSON.stringify([source,math.kind,this.formulaAssetFontSizePx,previewEnabled,suggestionsEnabled]);
-        const changed=key!==this.formulaKey;const query=token?.query??'';
-        const suggestionsChanged=changed||query!==this.formulaTokenQuery;
-        this.formulaToken=suggestionsEnabled?token:null;
-        const assistant=this.ensureFormulaAssistant();
-        if(!changed&&!suggestionsChanged&&assistant.isOpen()){assistant.reposition(anchorRect);assistant.setExportAvailable(true);return;}
-        if(changed){this.formulaKey=key;this.formulaRequestId++;this.formulaSuggestions=[];this.formulaSelectedIndex=0;assistant.show({anchorRect,mathKind:math.kind,preview:previewEnabled?{status:'loading'}:null,suggestions:[],selectedIndex:0});}
-        this.formulaTokenQuery=query;
-        const requestId=this.formulaRequestId;
-        if(suggestionsChanged){
-            const suggestionsId=++this.snippetsRequestId;
-            if(suggestionsEnabled&&token){
-                this.snippetsCatalog??=(this.options.loadFormulaSnippets??loadLatexSnippetCatalog)();
-                void this.snippetsCatalog.then(catalog=>{if(suggestionsId!==this.snippetsRequestId||requestId!==this.formulaRequestId||!this.hasFormulaEnhancement())return;this.formulaSuggestions=searchLatexSnippets(catalog,token.query);this.formulaSelectedIndex=0;assistant.setSuggestions(this.formulaSuggestions,0);},()=>{this.snippetsCatalog=null;});
-            }else{this.formulaSuggestions=[];assistant.setSuggestions([],0);}
+        const identity = { mathKind: math.kind, formulaStart: math.start, formulaClosed: math.closed };
+        const key = JSON.stringify([source, math.start, math.closed, math.kind, this.formulaAssetFontSizePx, previewEnabled, suggestionsEnabled]);
+        const changed = key !== this.formulaKey;
+        const suggestionsChanged = changed || (suggestionsEnabled && (
+            token?.query !== this.formulaToken?.query || token?.start !== this.formulaToken?.start
+        ));
+        this.formulaToken = suggestionsEnabled ? token : null;
+        const assistant = this.ensureFormulaAssistant();
+        if (!changed && assistant.isOpen()) {
+            assistant.reposition(anchorRect);
+            assistant.setExportAvailable(true);
         }
-        if(!changed||!previewEnabled)return;
+        if (!suggestionsChanged) return;
+        this.formulaSuggestions = [];
+        this.formulaSelectedIndex = 0;
+        if (changed) {
+            this.formulaKey = key;
+            this.formulaRequestId++;
+            if (previewEnabled) {
+                assistant.show({
+                    ...identity, anchorRect,
+                    preview: overlong ? { status: 'error', reason: 'too-long' } : { status: 'loading' },
+                    suggestions: [], selectedIndex: 0,
+                });
+            }
+        }
+        const requestId = this.formulaRequestId;
+        const suggestionsId = ++this.snippetsRequestId;
+        if (suggestionsEnabled && token) {
+            this.snippetsCatalog ??= (this.options.loadFormulaSnippets ?? loadLatexSnippetCatalog)();
+            void this.snippetsCatalog.then(catalog => {
+                if (suggestionsId !== this.snippetsRequestId || requestId !== this.formulaRequestId) return;
+                const current = this.readFormulaAtCaret();
+                if (!current || !this.matchesSuggestion(current.token)) {
+                    this.formulaToken = null;
+                    return;
+                }
+                this.formulaSuggestions = searchLatexSnippets(catalog, token.query);
+                if (previewEnabled) {
+                    assistant.setSuggestions(this.formulaSuggestions, 0);
+                } else if (this.formulaSuggestions.length) {
+                    assistant.show({
+                        ...identity, anchorRect: this.getFormulaAnchorRect(current.input), preview: null,
+                        suggestions: this.formulaSuggestions, selectedIndex: 0,
+                    });
+                } else this.closeFormulaAssistant();
+            }, () => {
+                this.snippetsCatalog = null;
+                if (suggestionsId === this.snippetsRequestId && !previewEnabled) this.closeFormulaAssistant();
+            });
+        } else if (!changed) {
+            assistant.setSuggestions([], 0);
+        }
+        if (!changed || !previewEnabled || overlong) return;
+        const currentAnchor = (): DOMRect | null => {
+            if (requestId !== this.formulaRequestId || !this.isFormulaPreviewEnabled()) return null;
+            const current = this.readFormulaAtCaret();
+            if (!current || !this.sameFormula(current.math, math)) {
+                // A fast return to this same range must be allowed to pick up the cached result.
+                this.formulaKey = '';
+                return null;
+            }
+            return this.getFormulaAnchorRect(current.input);
+        };
         try {
-            const asset=await this.formulaPipeline.request({source,displayMode:math.kind==='display',fontSizePx:this.formulaAssetFontSizePx});
-            if(requestId!==this.formulaRequestId||!this.isFormulaPreviewEnabled())return;
-            assistant.show({anchorRect,mathKind:math.kind,preview:{status:'ready',asset},suggestions:this.formulaSuggestions,selectedIndex:this.formulaSelectedIndex});
-        }catch{if(requestId===this.formulaRequestId&&this.isFormulaPreviewEnabled()){
-            assistant.show({anchorRect,mathKind:math.kind,preview:{status:'error'},suggestions:this.formulaSuggestions,selectedIndex:this.formulaSelectedIndex});
-        }}
+            const asset = await this.formulaPipeline.request({
+                source, displayMode: math.kind === 'display', fontSizePx: this.formulaAssetFontSizePx,
+            });
+            const readyAnchor = currentAnchor();
+            if (!readyAnchor) return;
+            assistant.show({
+                ...identity, anchorRect: readyAnchor, preview: { status: 'ready', asset },
+                suggestions: this.formulaSuggestions, selectedIndex: this.formulaSelectedIndex,
+            });
+        } catch (error) {
+            const errorAnchor = currentAnchor();
+            if (!errorAnchor) return;
+            const code = error instanceof Error && 'code' in error ? error.code : undefined;
+            const hostUnavailable = code === 'HOST_UNAVAILABLE';
+            if (hostUnavailable) {
+                // A later caret interaction can retry a transient host failure at the same formula.
+                this.formulaKey = '';
+            }
+            assistant.show({
+                ...identity, anchorRect: errorAnchor,
+                preview: {
+                    status: 'error',
+                    reason: hostUnavailable ? 'renderer-unavailable' : code === 'PROTOCOL_ERROR' ? 'invalid-result' : undefined,
+                    onRetry: hostUnavailable || (math.closed && code === 'RENDER_FAILED') ? () => {
+                        if (requestId !== this.formulaRequestId || !assistant.isOpen() || !this.isFormulaPreviewEnabled()) return;
+                        void this.refreshFormulaAtCaret(math);
+                    } : undefined,
+                },
+                suggestions: this.formulaSuggestions, selectedIndex: this.formulaSelectedIndex,
+            });
+        }
     }
 
     private ensureFormulaAssistant(): FormulaComposerAssistantPopover {
         if (this.formulaAssistant) return this.formulaAssistant;
         this.formulaAssistant = new FormulaComposerAssistantPopover({
             onExport: this.options.runFormulaAssetAction ? async (action, asset) => {
+                const current = this.readFormulaAtCaret();
+                if (!current || current.math.source.trim() !== asset.source.trim()
+                    || (current.math.kind === 'display') !== asset.displayMode || asset.fontSizePx !== this.formulaAssetFontSizePx) return;
                 const exportAbort = new AbortController();
                 this.formulaExportAbort = exportAbort;
                 try {
@@ -471,15 +623,24 @@ export class ChatGPTComposerEditingController {
                 }
             } : undefined,
             onSelect: (index) => {
-                if (this.composer) this.insertFormulaSuggestion(this.composer, index);
+                if (this.composer && this.matchesSuggestion(this.readFormulaAtCaret()?.token)) {
+                    this.insertFormulaSuggestion(this.composer, index);
+                }
             },
             onHover: (index) => {
                 this.formulaSelectedIndex = index;
                 this.formulaAssistant?.updateSelectedIndex(index);
             },
-            onDismiss: () => this.closeFormulaAssistant(),
+            onDismiss: reason => {
+                if (reason === 'escape' && document.activeElement === this.formulaAssistant?.host) {
+                    this.composer?.focus({ preventScroll: true });
+                }
+                this.closeFormulaAssistant();
+            },
             getDismissRoots: () => [this.composer],
+            getAnchorRect: () => this.composer?.isConnected ? this.getFormulaAnchorRect(this.composer) : null,
         });
+        this.formulaAssistant.host.addEventListener('focusout', this.onFormulaFocusOut);
         this.formulaAssistant.setAppearance(this.appearance);
         this.formulaAssistant.setAssetActionSettings(this.formulaAssetActionSettings);
         return this.formulaAssistant;
@@ -488,7 +649,7 @@ export class ChatGPTComposerEditingController {
     private insertFormulaSuggestion(input: ComposerInput, index: number): void {
         const snippet = this.formulaSuggestions[index];
         const token = this.formulaToken;
-        if (!snippet || !token) return;
+        if (!snippet || !token || this.adapter.getComposerInputElement?.() !== input) return;
         const compiled = compileLatexSnippet(snippet.insertText);
         const firstStop = compiled.tabStops[0] ?? null;
         const edit = {
@@ -520,9 +681,13 @@ export class ChatGPTComposerEditingController {
                 current: 0,
             }
             : null;
-        this.closeFormulaAssistant();
-        this.scheduleFormulaRefresh(FORMULA_REFRESH_DELAY_MS);
         if (document.activeElement !== input) input.focus();
+        if (this.isFormulaPreviewEnabled()) {
+            this.formulaSuggestions = [];
+            this.formulaToken = null;
+            this.formulaAssistant?.setSuggestions([], 0);
+            this.scheduleFormulaRefresh(0);
+        } else this.closeFormulaAssistant();
     }
 
     private moveFormulaTabStop(event: KeyboardEvent, input: ComposerInput): boolean {
@@ -569,9 +734,7 @@ export class ChatGPTComposerEditingController {
         }
         const rect = input.getBoundingClientRect();
         if (rect.width > 0 || rect.height > 0) {
-            return typeof DOMRect === 'function'
-                ? new DOMRect(rect.left, rect.bottom, 0, 0)
-                : ({ ...rect, left: rect.left, right: rect.left, top: rect.bottom, bottom: rect.bottom, width: 0, height: 0 } as DOMRect);
+            return rect;
         }
         return typeof DOMRect === 'function'
             ? new DOMRect(16, 16, 0, 0)
@@ -579,9 +742,10 @@ export class ChatGPTComposerEditingController {
     }
 
     private closeFormulaAssistant(): void {
+        this.clearFormulaRefreshTimer();
         this.formulaRequestId += 1;
         this.snippetsRequestId++;
-        this.formulaKey='';this.formulaTokenQuery='';
+        this.formulaKey = '';
         this.formulaPipeline.cancel();
         this.formulaSuggestions = [];
         this.formulaSelectedIndex = 0;
@@ -598,8 +762,8 @@ export class ChatGPTComposerEditingController {
         return resolveChatGPTInputEnhancement(this.inputEnhancementSettings).formulaPreview;
     }
 
-    private clearFormulaTimers(): void {
-        if (this.formulaRefreshTimer != null) window.clearTimeout(this.formulaRefreshTimer);
+    private clearFormulaRefreshTimer(): void {
+        if (this.formulaRefreshTimer) window.clearTimeout(this.formulaRefreshTimer.id);
         this.formulaRefreshTimer = null;
     }
 

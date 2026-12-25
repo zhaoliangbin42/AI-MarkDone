@@ -1,8 +1,7 @@
 import type { AppSettings } from '../../../core/settings/types';
-import type { ReaderItem } from '../../../services/reader/types';
 import type { ReaderUserPromptDisplay } from '../../../services/reader/userPromptDisplay';
 import type { ReaderOutlineItem } from '../../../services/renderer/renderMarkdown';
-import type { ReaderWorkflowSnapshot } from './ReaderWorkflow';
+import type { ReaderWorkflowOptions } from './ReaderWorkflow';
 
 export type ReaderStickyBlockView = {
     id: string;
@@ -26,8 +25,6 @@ export type ReaderDisplayState = {
 };
 
 export type ReaderPanelViewModel = {
-    items: readonly ReaderItem[];
-    index: number;
     fullscreen: boolean;
     panelSizeRatio: AppSettings['reader']['panelSizeRatio'];
     contentMaxWidthPx: number;
@@ -48,15 +45,13 @@ export type ReaderPanelViewModel = {
 };
 
 export function createReaderPanelViewModel(params: {
-    workflow: ReaderWorkflowSnapshot;
+    options: ReaderWorkflowOptions;
     display: ReaderDisplayState;
     stickyEnabled: boolean;
     canOpenConversation: boolean;
 }): ReaderPanelViewModel {
-    const { workflow, display } = params;
+    const { options, display } = params;
     return {
-        items: workflow.items,
-        index: workflow.index,
         fullscreen: display.fullscreen,
         panelSizeRatio: display.panelSizeRatio,
         contentMaxWidthPx: display.contentMaxWidthPx,
@@ -71,8 +66,8 @@ export function createReaderPanelViewModel(params: {
         showOutlineRail: display.showOutlineInReader,
         userPromptDisplay: display.userPromptDisplay,
         statusText: display.statusText,
-        showCopy: workflow.options.showCopy,
-        showOpenConversation: workflow.options.showOpenConversation,
+        showCopy: options.showCopy,
+        showOpenConversation: options.showOpenConversation,
         canOpenConversation: params.canOpenConversation,
     };
 }

@@ -16,6 +16,14 @@ import type {
 import type { DiscoveryRepositoryFactsV1 } from '../../contracts/conversationDiscoveryDiagnostics';
 import type { ConversationTargetV1 } from '../../contracts/conversationMaterialization';
 import { freezeRichBlocks, isRichBlocksV1 } from '../../contracts/richContent';
+import { emptyHostOrder, hasObservedWindow, projectAssistantOrder, stageHostOrder, type HostOrder } from './conversationOrder';
+
+export type ConversationHostTailEvidenceV1 = Readonly<{
+    documentKey: string;
+    hostSlotId: string;
+    userMessageId: string;
+    pendingAssistantMessageId?: string;
+}>;
 
 export type ConversationHostTurnObservationV1 = Readonly<{
     turn: ConversationTurnV1;
@@ -60,8 +68,9 @@ type ConversationPool = {
     sourceRevision: number | null;
     sourceAttempted: boolean;
     basis: 'source' | 'hybrid' | 'host' | null;
-    slotOrder: readonly string[];
+    hostOrder: HostOrder;
     hostSlotAliases: Map<string, string>;
+    pendingUserBySlot: ReadonlyMap<string, string>;
     hostSlotProofByAssistantId: Map<string, ConversationHostSlotIdentityV1>;
     turnsByAssistantId: Map<string, ConversationTurnV1>;
     slotIdByAssistantId: Map<string, string>;
@@ -218,15 +227,34 @@ export class ConversationContentRepository implements ConversationContentSourceV
         const incomingOrder = turns.map((turn) => turn.identity.assistantMessageId);
         if (new Set(incomingOrder).size !== incomingOrder.length) return this.state;
 
-        const nextSourceOrder = mergeStableOrder(pool.sourceOrder, incomingOrder);
-        if (!nextSourceOrder || !isSharedOrderCompatibleWithDom(pool, nextSourceOrder)) return this.state;
+        for (const { identity } of turns) {
+            const { assistantMessageId, userMessageId } = identity;
+            const owner = pool.hostSlotProofByAssistantId.get(assistantMessageId)?.userMessageId
+                ?? pool.turnsByAssistantId.get(assistantMessageId)?.identity.userMessageId;
+            if (owner && userMessageId && owner !== userMessageId) return this.state;
+        }
+        const assistantBySlot = new Map([...pool.hostSlotProofByAssistantId.values()].map(proof => [proof.hostSlotId, proof.assistantMessageId]));
+        let nextSourceOrder = mergeStableOrder(pool.sourceOrder, incomingOrder);
+        if (!nextSourceOrder) {
+            // An expanded seed may follow a proved DOM correction of the old
+            // seed. Require every prior source identity in that corrected order.
+            const priorIds = new Set(pool.sourceOrder);
+            const corrected = pool.turns.map(turn => turn.identity.assistantMessageId).filter(id => priorIds.has(id));
+            if (corrected.length !== priorIds.size || !containsSubsequence(incomingOrder, corrected)) return this.state;
+            nextSourceOrder = incomingOrder;
+        }
+        // A first seed needs an identity bridge to obtained DOM history.
+        if (!pool.sourceOrder.length && pool.domObservedAssistantIds.size
+            && !nextSourceOrder.some(id => pool.hostSlotProofByAssistantId.has(id))) return this.state;
+        const order = projectAssistantOrder(pool.hostOrder, nextSourceOrder, assistantBySlot, true);
+        if (!order) return this.state;
         const nextTurnsByAssistantId = new Map(pool.turnsByAssistantId);
         for (const turn of turns) {
             if (pool.acquisitionModeByAssistantId.get(turn.identity.assistantMessageId) !== 'dom-fallback') {
                 nextTurnsByAssistantId.set(turn.identity.assistantMessageId, turn);
             }
         }
-        const projectedTurns = buildProjectedTurns({ ...pool, sourceOrder: nextSourceOrder, turnsByAssistantId: nextTurnsByAssistantId });
+        const projectedTurns = buildProjectedTurns(order, nextTurnsByAssistantId);
         if (!isPublishableProjection(document, pool, projectedTurns)) return this.state;
 
         const previousStatus = pool.historyStatus;
@@ -247,9 +275,8 @@ export class ConversationContentRepository implements ConversationContentSourceV
             pool.acquisitionModeByAssistantId.set(assistantMessageId, 'get');
         }
         pool.basis = pool.basis === 'host' || pool.domObservedAssistantIds.size > 0 ? 'hybrid' : 'source';
-        const sourceAddedNewTurn = projectedTurns.some((turn) => (
-            !previousTurns.some((existing) => existing.identity.assistantMessageId === turn.identity.assistantMessageId)
-        ));
+        const previousAssistantIds = new Set(previousTurns.map(turn => turn.identity.assistantMessageId));
+        const sourceAddedNewTurn = projectedTurns.some(turn => !previousAssistantIds.has(turn.identity.assistantMessageId));
         if (pool.historyStatus !== 'complete' || sourceAddedNewTurn || previousRevision !== pool.sourceRevision) {
             pool.historyStatus = 'get';
         }
@@ -286,6 +313,7 @@ export class ConversationContentRepository implements ConversationContentSourceV
         slotIdentities: readonly ConversationHostSlotIdentityV1[] = [],
         placement?: 'before' | 'after',
         replacements: readonly ConversationHostAssistantReplacementV1[] = [],
+        tailEvidence?: ConversationHostTailEvidenceV1,
     ): ConversationHostBatchAdmissionV1 {
         const result = (admittedAssistantMessageIds: readonly string[], rejectionReason: ConversationHostBatchAdmissionV1['rejectionReason']): ConversationHostBatchAdmissionV1 => Object.freeze({
             state: this.state,
@@ -302,24 +330,46 @@ export class ConversationContentRepository implements ConversationContentSourceV
             : activePool;
         if (!pool) return result([], 'identity-conflict');
 
-        const retainedSlotOrder = pool.slotOrder;
+        const retainedSlotOrder = pool.hostOrder.slots;
         const previousHistoryStatus = pool.historyStatus;
         const rawObservedOrder = normalizeSlotOrder(observedHostSlotOrder);
         const nextAliases = new Map(pool.hostSlotAliases);
         const resolveSlot = (id: string) => nextAliases.get(id) ?? id;
+        const mountedSlots = new Set(rawObservedOrder.map(resolveSlot));
+        if (mountedSlots.size !== rawObservedOrder.length) return result([], 'identity-conflict');
         const identityFactsUnchanged = slotIdentities.every(fact => {
             const known = pool.hostSlotProofByAssistantId.get(fact.assistantMessageId.trim());
             const userId = fact.userMessageId?.trim();
             return known?.hostSlotId === resolveSlot(fact.hostSlotId.trim()) && (!userId || userId === known.userMessageId);
         });
-        if (observations.length === 0 && identityFactsUnchanged && containsSubsequence(retainedSlotOrder, rawObservedOrder.map(resolveSlot))) {
+        if (observations.length === 0 && !tailEvidence && identityFactsUnchanged && hasObservedWindow(pool.hostOrder, [...mountedSlots])) {
             return result([], null);
         }
         const knownSlots = new Set([...retainedSlotOrder, ...rawObservedOrder]);
         const nextSlotProofs = new Map(pool.hostSlotProofByAssistantId);
         const assistantByProvedSlot = new Map([...nextSlotProofs.values()].map(proof => [proof.hostSlotId, proof.assistantMessageId]));
+        const pendingUsers = new Map(pool.pendingUserBySlot);
+        const rawLast = rawObservedOrder[rawObservedOrder.length - 1];
+        const user = tailEvidence?.userMessageId.trim();
+        const signalSlot = rawLast && user && tailEvidence?.documentKey === this.currentDocument.key
+            && rawLast === tailEvidence.hostSlotId ? resolveSlot(rawLast) : undefined;
+        const temporary = tailEvidence?.pendingAssistantMessageId?.trim();
+        // The local streaming marker can arrive after the initial identity.
+        // Preserve the prompt and slot while releasing only its uncompiled ID.
+        if (signalSlot && user && temporary && !activePool.turnsByAssistantId.has(temporary)
+            && !activePool.assistantIdBySlotId.has(signalSlot) && !pool.supersededAssistantIds.has(temporary)) {
+            const old = nextSlotProofs.get(temporary);
+            const owner = assistantByProvedSlot.get(signalSlot);
+            const reserved = pendingUsers.get(signalSlot);
+            if ((!old || (old.hostSlotId === signalSlot && (!old.userMessageId || old.userMessageId === user)))
+                && (!owner || owner === temporary) && (!reserved || reserved === user)) {
+                pendingUsers.set(signalSlot, user);
+                nextSlotProofs.delete(temporary);
+                assistantByProvedSlot.delete(signalSlot);
+            }
+        }
         const identityFacts = [...slotIdentities, ...observations.map(observation => ({ hostSlotId: observation.hostSlotId, ...observation.turn.identity }))];
-        for (const fact of identityFacts) {
+        for (const [factIndex, fact] of identityFacts.entries()) {
             const rawSlotId = fact.hostSlotId.trim();
             const assistantMessageId = fact.assistantMessageId.trim();
             if (!assistantMessageId || !knownSlots.has(rawSlotId)) continue;
@@ -330,18 +380,30 @@ export class ConversationContentRepository implements ConversationContentSourceV
             const userMessageId = fact.userMessageId?.trim() || null;
             if (knownUserId && userMessageId && knownUserId !== userMessageId) return result([], 'identity-conflict');
             let slotId = resolveSlot(rawSlotId);
+            // A recycled outer element may announce an unrelated ID before
+            // its prompt hydrates. Do not let that metadata claim a live slot.
+            const reserved = pendingUsers.get(slotId);
+            if (reserved && factIndex < slotIdentities.length && !userMessageId && !knownUserId) continue;
             const owner = assistantByProvedSlot.get(slotId) || pool.assistantIdBySlotId.get(slotId);
             if (owner && owner !== assistantMessageId) return result([], 'identity-conflict');
             const existingSlotId = existingProof?.hostSlotId || pool.slotIdByAssistantId.get(assistantMessageId);
             if (existingSlotId && existingSlotId !== slotId) {
                 // Exact topology identity proves owner continuity even before
                 // completion; body readiness is a separate admission boundary.
-                if (rawObservedOrder.some(id => id !== rawSlotId && resolveSlot(id) === existingSlotId)) return result([], 'identity-conflict');
+                if (mountedSlots.has(existingSlotId)) return result([], 'identity-conflict');
+                if (mountedSlots.delete(slotId)) mountedSlots.add(existingSlotId);
                 nextAliases.set(rawSlotId, existingSlotId);
                 slotId = existingSlotId;
             }
+            const reservedUser = pendingUsers.get(slotId) ?? reserved;
+            if (reserved && reserved !== reservedUser) return result([], 'identity-conflict');
+            if (reservedUser && (userMessageId || knownUserId) && reservedUser !== (userMessageId || knownUserId)) {
+                return result([], 'identity-conflict');
+            }
+            pendingUsers.delete(slotId);
+            pendingUsers.delete(rawSlotId);
             assistantByProvedSlot.set(slotId, assistantMessageId);
-            nextSlotProofs.set(assistantMessageId, Object.freeze({ hostSlotId: slotId, assistantMessageId, userMessageId: userMessageId || knownUserId }));
+            nextSlotProofs.set(assistantMessageId, Object.freeze({ hostSlotId: slotId, assistantMessageId, userMessageId: userMessageId || knownUserId || reservedUser || null }));
         }
         const pendingObservations: Array<{
             turn: ConversationTurnV1;
@@ -349,6 +411,7 @@ export class ConversationContentRepository implements ConversationContentSourceV
             assistantMessageId: string;
             digest: string;
         }> = [];
+        const pendingDigests = new Map<string, string>();
         const pendingAssistantSlotIds = new Map<string, string>();
         const pendingSlotAssistantIds = new Map<string, string>();
         for (const observation of observations) {
@@ -387,12 +450,11 @@ export class ConversationContentRepository implements ConversationContentSourceV
             ) {
                 return result([], 'identity-conflict');
             }
-            const pendingDuplicate = pendingObservations.find((candidate) => (
-                candidate.assistantMessageId === assistantMessageId
-                && candidate.hostSlotId === hostSlotId
-            ));
-            if (pendingDuplicate && pendingDuplicate.digest !== digest) return result([], 'identity-conflict');
-            if (pendingDuplicate) continue;
+            if (pendingDigests.has(assistantMessageId)) {
+                if (pendingDigests.get(assistantMessageId) !== digest) return result([], 'identity-conflict');
+                continue;
+            }
+            pendingDigests.set(assistantMessageId, digest);
             pendingAssistantSlotIds.set(assistantMessageId, hostSlotId);
             pendingSlotAssistantIds.set(hostSlotId, assistantMessageId);
             pendingObservations.push({
@@ -403,64 +465,39 @@ export class ConversationContentRepository implements ConversationContentSourceV
             });
         }
 
-        const resolvedRetainedOrder = retainedSlotOrder.map(resolveSlot).filter((id, index, order) => index === 0 || id !== order[index - 1]);
-        if (!placement && new Set(resolvedRetainedOrder).size !== resolvedRetainedOrder.length) return result([], 'order-unproven');
-        const previousSlotOrder = normalizeSlotOrder(resolvedRetainedOrder);
-        const normalizedObservedHostSlotOrder = normalizeSlotOrder(rawObservedOrder.map(resolveSlot));
-        if (normalizedObservedHostSlotOrder.length !== rawObservedOrder.length) return result([], 'identity-conflict');
-        const nextAssistantBySlot = new Map(pool.assistantIdBySlotId);
-        for (const observation of pendingObservations) {
-            nextAssistantBySlot.set(observation.hostSlotId, observation.assistantMessageId);
+        const observed = normalizeSlotOrder(rawObservedOrder.map(resolveSlot));
+        if (observed.length !== rawObservedOrder.length) return result([], 'identity-conflict');
+        const last = observed[observed.length - 1];
+        const lastAssistant = last && assistantByProvedSlot.get(last);
+        // A local generation can override a scroll hint, never a historical
+        // regeneration, foreign document, other slot, or existing owner.
+        const tail = last && user && signalSlot === last
+            && (lastAssistant ? nextSlotProofs.get(lastAssistant)?.userMessageId : pendingUsers.get(last)) === user
+            && !activePool.assistantIdBySlotId.has(last)
+            && (!lastAssistant || !activePool.turnsByAssistantId.has(lastAssistant))
+            && !activePool.turns.some(turn => turn.identity.userMessageId === user) ? last : undefined;
+        const sourceSlots = new Set<string>();
+        if (!placement && !tail) {
+            for (const id of pool.sourceOrder) {
+                const proof = nextSlotProofs.get(id);
+                if (proof) sourceSlots.add(proof.hostSlotId);
+            }
         }
-        let nextSlotOrder = reconcileHostSlotOrder(previousSlotOrder, normalizedObservedHostSlotOrder);
-        if (!nextSlotOrder && pool.sourceOrder.length > 0) {
-            // Accepted source identities can connect disjoint DOM windows;
-            // provisional source order never overrides shared DOM anchors.
-            const slotsByAssistant = new Map([...nextSlotProofs].map(([id, proof]) => [id, proof.hostSlotId]));
-            const sourceSlots = pool.sourceOrder.flatMap(id => {
-                const slot = slotsByAssistant.get(id);
-                return slot ? [slot] : [];
-            });
-            nextSlotOrder = reconcileHostSlotOrder(previousSlotOrder, normalizedObservedHostSlotOrder, sourceSlots);
-        }
-        if (!nextSlotOrder && placement) {
-            const shared = normalizedObservedHostSlotOrder.some(id => previousSlotOrder.includes(id));
-            // A virtualized jump may expose no overlap at all. Keep obtained
-            // bodies using the page's batch placement, then let a real shared
-            // window correct the tentative ordering rather than discard them.
-            nextSlotOrder = shared
-                ? mergeProjectionOrder(previousSlotOrder, normalizedObservedHostSlotOrder)
-                : normalizeSlotOrder(placement === 'before'
-                    ? [...normalizedObservedHostSlotOrder, ...previousSlotOrder]
-                    : [...previousSlotOrder, ...normalizedObservedHostSlotOrder]);
-        }
-        if (!nextSlotOrder) return result([], 'order-unproven');
-        const topologyExpanded = nextSlotOrder.length > previousSlotOrder.length;
-        const nextDomAssistantOrder = readDomAssistantOrder(pool, nextAssistantBySlot, nextSlotOrder);
-        let nextSourceOrder = pool.sourceOrder;
-        if (!isOrderCompatibleWithDom(pool, pool.sourceOrder, nextAssistantBySlot, nextSlotOrder)) {
-            // Source order is provisional. Once DOM proves a conflicting
-            // relative order, keep the same pool but let DOM become the order
-            // authority and reinsert source-only turns around that evidence.
-            nextSourceOrder = mergeProjectionOrder(pool.sourceOrder, nextDomAssistantOrder);
-        }
+        const hostOrder = stageHostOrder(pool.hostOrder, observed, nextAliases, sourceSlots, placement, tail);
+        if (!hostOrder) return result([], 'order-unproven');
+        const topologyExpanded = hostOrder.slots.length > retainedSlotOrder.length;
+        const order = projectAssistantOrder(hostOrder, pool.sourceOrder, assistantByProvedSlot)!;
         const nextTurnsByAssistantId = new Map(pool.turnsByAssistantId);
         for (const observation of pendingObservations) {
             if (pool.digests.get(observation.assistantMessageId) !== observation.digest) {
                 nextTurnsByAssistantId.set(observation.assistantMessageId, observation.turn);
             }
         }
-        const nextTurns = buildProjectedTurns({
-            ...pool,
-            slotOrder: nextSlotOrder,
-            sourceOrder: nextSourceOrder,
-            assistantIdBySlotId: nextAssistantBySlot,
-            turnsByAssistantId: nextTurnsByAssistantId,
-        });
+        const nextTurns = buildProjectedTurns(order, nextTurnsByAssistantId);
         if (!isPublishableProjection(this.currentDocument, pool, nextTurns)) return result([], 'identity-conflict');
 
-        pool.sourceOrder = nextSourceOrder;
-        pool.slotOrder = nextSlotOrder;
+        pool.hostOrder = hostOrder;
+        pool.pendingUserBySlot = pendingUsers;
         pool.hostSlotAliases = nextAliases;
         pool.hostSlotProofByAssistantId = nextSlotProofs;
         for (const observation of pendingObservations) {
@@ -475,11 +512,8 @@ export class ConversationContentRepository implements ConversationContentSourceV
         }
 
         const turnProjectionChanged = !sameTurnProjection(pool.turns, nextTurns);
-        const newTurnDiscovered = nextTurns.some((turn) => (
-            !pool.turns.some((existing) => (
-                existing.identity.assistantMessageId === turn.identity.assistantMessageId
-            ))
-        ));
+        const previousAssistantIds = new Set(pool.turns.map(turn => turn.identity.assistantMessageId));
+        const newTurnDiscovered = nextTurns.some(turn => !previousAssistantIds.has(turn.identity.assistantMessageId));
         if (pool.historyStatus === 'complete' && (topologyExpanded || newTurnDiscovered)) {
             pool.historyStatus = pool.sourceOrder.length > 0 ? 'get' : 'partial';
         }
@@ -610,8 +644,9 @@ export class ConversationContentRepository implements ConversationContentSourceV
             sourceRevision: null,
             sourceAttempted: false,
             basis: null,
-            slotOrder: Object.freeze([]),
+            hostOrder: emptyHostOrder(),
             hostSlotAliases: new Map(),
+            pendingUserBySlot: new Map(),
             hostSlotProofByAssistantId: new Map(),
             turnsByAssistantId: new Map(),
             slotIdByAssistantId: new Map(),
@@ -714,14 +749,25 @@ function stageHostReplacements(
     return pool;
 }
 
+// Only repository-owned normalized values are immutable enough to reuse.
+// An externally frozen turn may still contain mutable identity/provenance data.
+const normalizedTurnFacts = new WeakMap<ConversationTurnV1, { digest?: string }>();
+
 function normalizeTurn(turn: ConversationTurnV1, ordinal: number): ConversationTurnV1 | null {
+    const facts = normalizedTurnFacts.get(turn);
+    if (facts) {
+        if (turn.ordinal === ordinal) return turn;
+        const repositioned = Object.freeze({ ...turn, ordinal });
+        normalizedTurnFacts.set(repositioned, facts);
+        return repositioned;
+    }
     const turnId = turn.identity.turnId.trim();
     const assistantMessageId = turn.identity.assistantMessageId.trim();
     const assistantMarkdown = turn.assistantMarkdown.trim();
     if (!turnId || !assistantMessageId || !assistantMarkdown) return null;
     if (turn.assistantRichBlocks !== undefined && !isRichBlocksV1(turn.assistantRichBlocks)) return null;
     const userMessageId = turn.identity.userMessageId?.trim() || null;
-    return Object.freeze({
+    const normalized = Object.freeze({
         ...turn,
         key: turn.key.trim() || `${turnId}:${assistantMessageId}`,
         ordinal,
@@ -738,18 +784,12 @@ function normalizeTurn(turn: ConversationTurnV1, ordinal: number): ConversationT
             ? { assistantProvenance: Object.freeze({ ...turn.assistantProvenance }) }
             : {}),
     });
+    normalizedTurnFacts.set(normalized, {});
+    return normalized;
 }
 
-function buildProjectedTurns(pool: ConversationPool): readonly ConversationTurnV1[] {
-    const domOrder = pool.slotOrder.flatMap((slotId) => {
-        const assistantId = pool.assistantIdBySlotId.get(slotId);
-        return assistantId ? [assistantId] : [];
-    });
-    const orderedAssistantIds = mergeProjectionOrder(pool.sourceOrder, domOrder);
-    return freezeTurns(orderedAssistantIds.flatMap((assistantId) => {
-        const turn = pool.turnsByAssistantId.get(assistantId);
-        return turn ? [turn] : [];
-    }));
+function buildProjectedTurns(order: readonly string[], turns: ReadonlyMap<string, ConversationTurnV1>): readonly ConversationTurnV1[] {
+    return freezeTurns(order.flatMap(id => turns.get(id) ?? []));
 }
 
 function isPublishableProjection(document: ConversationDocumentRefV1, pool: ConversationPool, turns: readonly ConversationTurnV1[]): boolean {
@@ -767,31 +807,6 @@ function isPublishableProjection(document: ConversationDocumentRefV1, pool: Conv
     });
 }
 
-function mergeProjectionOrder(
-    sourceOrder: readonly string[],
-    domOrder: readonly string[],
-): readonly string[] {
-    if (sourceOrder.length === 0) return Object.freeze([...domOrder]);
-    if (domOrder.length === 0) return Object.freeze([...sourceOrder]);
-    const merged = [...domOrder];
-    for (let index = 0; index < sourceOrder.length; index += 1) {
-        const assistantId = sourceOrder[index]!;
-        if (merged.includes(assistantId)) continue;
-        const nextKnown = sourceOrder.slice(index + 1).find((id) => merged.includes(id));
-        if (nextKnown) {
-            merged.splice(merged.indexOf(nextKnown), 0, assistantId);
-            continue;
-        }
-        const previousKnown = sourceOrder.slice(0, index).reverse().find((id) => merged.includes(id));
-        if (previousKnown) {
-            merged.splice(merged.indexOf(previousKnown) + 1, 0, assistantId);
-            continue;
-        }
-        merged.push(assistantId);
-    }
-    return Object.freeze(merged);
-}
-
 function mergeStableOrder(
     existingOrder: readonly string[],
     incomingOrder: readonly string[],
@@ -802,40 +817,6 @@ function mergeStableOrder(
     if (containsSubsequence(incoming, existingOrder)) return incoming;
     if (containsSubsequence(existingOrder, incoming)) return existingOrder;
     return null;
-}
-
-function isOrderCompatibleWithDom(
-    pool: ConversationPool,
-    sourceOrder: readonly string[],
-    assistantBySlot: ReadonlyMap<string, string> = pool.assistantIdBySlotId,
-    slotOrder: readonly string[] = pool.slotOrder,
-): boolean {
-    if (sourceOrder.length === 0) return true;
-    const domAssistantOrder = readDomAssistantOrder(pool, assistantBySlot, slotOrder);
-    return containsSubsequence(sourceOrder, domAssistantOrder);
-}
-
-function isSharedOrderCompatibleWithDom(pool: ConversationPool, sourceOrder: readonly string[]): boolean {
-    const domOrder = readDomAssistantOrder(pool, pool.assistantIdBySlotId);
-    if (domOrder.length === 0) return true;
-    const sourceIds = new Set(sourceOrder);
-    const domIds = new Set(domOrder);
-    const sharedDom = domOrder.filter(id => sourceIds.has(id));
-    const sharedSource = sourceOrder.filter(id => domIds.has(id));
-    // A late seed may omit a newer DOM tail. Only shared identities must
-    // agree; source-only history keeps the established projection policy.
-    return sharedDom.length > 0 && sameStringSequence(sharedDom, sharedSource);
-}
-
-function readDomAssistantOrder(
-    pool: ConversationPool,
-    assistantBySlot: ReadonlyMap<string, string>,
-    slotOrder: readonly string[] = pool.slotOrder,
-): readonly string[] {
-    return slotOrder.flatMap((slotId) => {
-        const assistantId = assistantBySlot.get(slotId);
-        return assistantId ? [assistantId] : [];
-    });
 }
 
 function freezeTurns(turns: readonly ConversationTurnV1[]): readonly ConversationTurnV1[] {
@@ -857,47 +838,6 @@ function normalizeSlotOrder(order: readonly string[]): readonly string[] {
         normalized.push(id);
     }
     return Object.freeze(normalized);
-}
-
-function reconcileHostSlotOrder(
-    existingOrder: readonly string[],
-    observedOrder: readonly string[],
-    anchorOrder: readonly string[] = [],
-): readonly string[] | null {
-    const observed = normalizeSlotOrder(observedOrder);
-    if (observed.length === 0 || sameStringSequence(existingOrder, observed)) return existingOrder;
-    if (existingOrder.length === 0) return observed;
-    if (containsSubsequence(existingOrder, observed)) return existingOrder;
-    if (containsSubsequence(observed, existingOrder)) return observed;
-
-    const existingIds = new Set(existingOrder);
-    const observedIds = new Set(observed);
-    const shared = observed.filter(id => existingIds.has(id));
-    if (!sameStringSequence(existingOrder.filter(id => observedIds.has(id)), shared)) return null;
-    if (shared.length === 0) {
-        const allIds = new Set([...existingOrder, ...observed]);
-        const anchored = normalizeSlotOrder(anchorOrder.filter(id => allIds.has(id)));
-        return anchored.length === allIds.size
-            && containsSubsequence(anchored, existingOrder)
-            && containsSubsequence(anchored, observed) ? anchored : null;
-    }
-
-    // Keep obtained order. Where unseen ranges have several valid interleavings,
-    // use the current window's next shared neighbour instead of blocking hydration.
-    const before = new Map<string, string[]>();
-    let pending: string[] = [];
-    let lastAnchor = shared[0]!;
-    for (const id of observed) {
-        if (!existingIds.has(id)) pending.push(id);
-        else {
-            if (pending.length > 0) before.set(id, pending);
-            pending = [];
-            lastAnchor = id;
-        }
-    }
-    return Object.freeze(existingOrder.flatMap(id => [
-        ...(before.get(id) ?? []), id, ...(id === lastAnchor ? pending : []),
-    ]));
 }
 
 function containsSubsequence(haystack: readonly string[], needle: readonly string[]): boolean {
@@ -927,7 +867,9 @@ function sameStringSequence(left: readonly string[], right: readonly string[]): 
 }
 
 function digestTurnContent(turn: ConversationTurnV1): string {
-    return JSON.stringify({
+    const facts = normalizedTurnFacts.get(turn);
+    if (facts?.digest !== undefined) return facts.digest;
+    const digest = JSON.stringify({
         identity: turn.identity,
         userText: turn.userText,
         assistantMarkdown: turn.assistantMarkdown,
@@ -935,6 +877,8 @@ function digestTurnContent(turn: ConversationTurnV1): string {
         assistantRichBlocks: turn.assistantRichBlocks,
         assistantProvenance: turn.assistantProvenance,
     });
+    if (facts) facts.digest = digest;
+    return digest;
 }
 
 function createContentToken(snapshot: Omit<ConversationSnapshotV1, 'contentToken'>): string {

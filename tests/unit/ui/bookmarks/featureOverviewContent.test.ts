@@ -23,7 +23,7 @@ describe('feature overview content', () => {
         expect(chinese.map(section => section.id)).toEqual([
             'reader', 'navigation', 'copyExport', 'input', 'formula', 'library', 'marks', 'settingsBackup',
         ]);
-        expect(ids).toHaveLength(50);
+        expect(ids).toHaveLength(51);
         expect(new Set(ids).size).toBe(ids.length);
         expect(english.map(section => [section.id, section.items.map(item => item.id)]))
             .toEqual(chinese.map(section => [section.id, section.items.map(item => item.id)]));

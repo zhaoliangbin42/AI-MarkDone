@@ -1,14 +1,7 @@
 import { ChatGPTAdapter } from './sites/chatgpt';
-import type { SiteAdapter } from './base';
 
-const adapters: SiteAdapter[] = [
-    new ChatGPTAdapter(),
-];
+const chatGPTAdapter = new ChatGPTAdapter();
 
-export function getAdapter(url: string = window.location.href): SiteAdapter | null {
-    for (const adapter of adapters) {
-        if (adapter.matches(url)) return adapter;
-    }
-
-    return null;
+export function getAdapter(url: string = window.location.href): ChatGPTAdapter | null {
+    return chatGPTAdapter.matches(url) ? chatGPTAdapter : null;
 }

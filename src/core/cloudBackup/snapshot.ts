@@ -1,6 +1,7 @@
 import type { Bookmark, ExportPayload, ExportPayloadV3 } from '../bookmarks/types';
 import { parseImportData } from '../bookmarks/importExport';
-import { buildBookmarkDedupeKey, buildBookmarkStorageKeyForBookmark } from '../bookmarks/keys';
+import { buildBookmarkDedupeKey } from '../bookmarks/keys';
+import { planImportDestinations } from '../bookmarks/merge';
 import { isLibraryBackupPayload } from './library';
 import type { CloudBackupRestorePlan, CloudBackupSnapshot, CloudBackupSnapshotV2, CloudBackupSnapshotV3, LibraryExportPayloadV4 } from './types';
 
@@ -132,13 +133,14 @@ export function buildCloudBackupRestorePlan(params: {
 
 /** A distinct message identity can still target an occupied legacy URL+position key. */
 export function excludeBookmarkStorageKeyConflicts(plan: CloudBackupRestorePlan, existingIndex: readonly string[]): CloudBackupRestorePlan {
-    if (plan.strategy === 'replaceLocal') return plan;
-    const occupied = new Set(existingIndex);
-    let collisions = 0;
-    const bookmarksToUpsert = plan.bookmarksToUpsert.filter(bookmark => {
-        if (!occupied.has(buildBookmarkStorageKeyForBookmark(bookmark))) return true;
-        collisions++;
-        return false;
-    });
-    return collisions ? { ...plan, bookmarksToUpsert, conflictCount: plan.conflictCount + collisions } : plan;
+    const replace = plan.strategy === 'replaceLocal';
+    const { accepted, conflicts, duplicates } = planImportDestinations(plan.bookmarksToUpsert, replace ? [] : existingIndex);
+    if (replace && conflicts) throw new Error('SNAPSHOT_CORRUPTED');
+    if (!conflicts && !duplicates) return plan;
+    return {
+        ...plan,
+        bookmarksToUpsert: accepted.map(({ bookmark }) => bookmark),
+        conflictCount: plan.conflictCount + conflicts,
+        duplicateCount: plan.duplicateCount + duplicates,
+    };
 }

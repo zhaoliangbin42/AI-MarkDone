@@ -45,12 +45,16 @@ mocks/components/*
 !mocks/components/workflow-dialogs/**
 !mocks/components/message-export/
 !mocks/components/message-export/**
+!mocks/components/pdf-export-editor/
+!mocks/components/pdf-export-editor/**
 !mocks/components/overlay-host/
 !mocks/components/overlay-host/**
 !mocks/components/reader-comments/
 !mocks/components/reader-comments/**
 !mocks/components/page-annotation-manager/
 !mocks/components/page-annotation-manager/**
+!mocks/components/annotation-panel/
+!mocks/components/annotation-panel/**
 !mocks/components/reader-panel/
 !mocks/components/reader-panel/**
 !mocks/components/unsupported-popup/

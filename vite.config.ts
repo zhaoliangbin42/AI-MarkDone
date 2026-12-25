@@ -11,7 +11,6 @@ export default defineConfig({
         },
         rollupOptions: {
             input: {
-                'content-early': resolve(__dirname, 'src/runtimes/content/early.ts'),
                 content: resolve(__dirname, 'src/runtimes/content/entry.ts'),
                 background: resolve(__dirname, 'src/runtimes/background/entry.ts')
             },

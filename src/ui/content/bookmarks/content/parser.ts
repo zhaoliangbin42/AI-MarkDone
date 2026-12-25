@@ -161,7 +161,9 @@ export function parseFaqDoc(raw: string): ParsedFaqDoc {
 }
 
 function parseChangelogEntry(sectionRaw: string): ParsedChangelogEntry {
-    const lines = normalize(sectionRaw).filter((line, index) => index === 0 || line.trim() !== '');
+    // Preserve authored paragraph breaks. Consecutive numbered updates also
+    // start their own paragraph in both the notice and full changelog.
+    const lines = normalize(sectionRaw).flatMap(line => /^\d+\.\s+/.test(line) ? ['', line] : [line]);
     const heading = lines[0]?.trim() ?? '';
     const version = heading.replace(/^#\s+/, '').trim();
     const bodyLines = lines.slice(1);

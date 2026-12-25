@@ -10,7 +10,7 @@ import { DEFAULT_READER_COMMENT_SORT_MODE } from '../../../core/settings/readerC
 import { createIcon } from '../components/Icon';
 import { messageSquarePlusIcon, sendIcon, xIcon } from '../../../assets/icons';
 import { subscribeLocaleChange, t, type UiLocale } from '../components/i18n';
-import { installInputEventBoundary } from '../components/inputEventBoundary';
+import { DEFAULT_INPUT_BOUNDARY_EVENT_TYPES, installInputEventBoundary, isCompositionKey } from '../components/inputEventBoundary';
 import { getSendPopoverCss } from './ui/styles/sendPopoverCss';
 import { buildCommentsExport, resolveReaderCommentExportPrompts } from '../../../services/reader/commentExport';
 import { CommentPromptPickerPopover } from '../components/CommentPromptPickerPopover';
@@ -97,6 +97,7 @@ export class SendPopover {
     private appearance: AppearanceSnapshot = createAppearanceSnapshot('light');
     private surfaceSession: SurfaceSession<AppearanceSnapshot, UiLocale | null> | null = null;
     private pending = false;
+    private waitingForDraft = false;
     private resizeState: ResizeState | null = null;
     private onWindowMouseMove: ((event: MouseEvent) => void) | null = null;
     private onWindowMouseUp: ((event: MouseEvent) => void) | null = null;
@@ -126,6 +127,7 @@ export class SendPopover {
     toggle(params: {
         shadow: ShadowRoot;
         anchor: HTMLElement;
+        opener?: HTMLElement;
         sendPort: SendPort;
         theme: Theme;
         initialText?: string;
@@ -138,7 +140,7 @@ export class SendPopover {
         this.open(params);
     }
 
-    open(params: { shadow: ShadowRoot; anchor: HTMLElement; sendPort: SendPort; theme: Theme; initialText?: string; commentInsert?: CommentInsertContext | null }): void {
+    open(params: { shadow: ShadowRoot; anchor: HTMLElement; opener?: HTMLElement; sendPort: SendPort; theme: Theme; initialText?: string; commentInsert?: CommentInsertContext | null }): void {
         this.ensureStyles(params.shadow);
 
         this.state.sendPort = params.sendPort;
@@ -165,7 +167,8 @@ export class SendPopover {
             },
         });
         this.surfaceSession = session;
-        session.captureFocus();
+        // Reader temporarily disables the trigger while dispatching its action.
+        session.captureFocus(params.opener);
         const resetAnchorPosition = this.ensureAnchorPositioning(params.anchor);
         session.syncPositioner({
             update: () => undefined,
@@ -252,19 +255,19 @@ export class SendPopover {
         });
 
         pop.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                this.close(params.shadow, { syncBack: true });
-                return;
-            }
             event.stopPropagation();
+            if (event.key !== 'Escape' || event.defaultPrevented || isCompositionKey(event)) return;
+            event.preventDefault();
+            if (this.promptPicker.isOpen()) {
+                this.promptPicker.close(params.shadow);
+                pop.querySelector<HTMLButtonElement>('[data-action="insert-comments"]')?.focus({ preventScroll: true });
+            } else if (!this.pending) this.close(params.shadow, { syncBack: true });
         });
 
         session.syncOutsideDismiss({
             eventTarget: document,
             roots: () => [this.popoverEl, this.state.anchor],
-            onDismiss: () => this.close(params.shadow, { syncBack: true }),
+            onDismiss: () => this.close(params.shadow, { syncBack: true, restoreFocus: false }),
         });
 
         if (!this.unsubscribeLocale) {
@@ -278,6 +281,7 @@ export class SendPopover {
     }
 
     private hydrateDraftText(popover: HTMLElement, textarea: HTMLTextAreaElement, initialText?: string): void {
+        this.waitingForDraft = false;
         if (initialText !== undefined) {
             textarea.value = initialText;
             return;
@@ -289,8 +293,14 @@ export class SendPopover {
             return;
         }
 
+        // An empty field before hydration must not clear the original tab's draft.
+        this.waitingForDraft = true;
+        textarea.addEventListener('input', () => {
+            if (this.popoverEl === popover) this.waitingForDraft = false;
+        }, { once: true });
         void (draft as Promise<string>).then((text) => {
-            if (!this.state.open || this.popoverEl !== popover) return;
+            if (!this.state.open || this.popoverEl !== popover || !this.waitingForDraft) return;
+            this.waitingForDraft = false;
             if (textarea.value.length > 0) return;
             textarea.value = text;
         }).catch(() => {
@@ -298,11 +308,11 @@ export class SendPopover {
         });
     }
 
-    close(shadow: ShadowRoot, opts?: { syncBack?: boolean }): void {
+    close(shadow: ShadowRoot, opts?: { syncBack?: boolean; restoreFocus?: boolean }): void {
         const sendPort = this.state.sendPort;
         const text = this.popoverEl?.querySelector<HTMLTextAreaElement>('[data-role="text"]')?.value ?? '';
 
-        if (opts?.syncBack && sendPort?.writeDraft) {
+        if (opts?.syncBack && sendPort?.writeDraft && (!this.waitingForDraft || text.length > 0)) {
             void sendPort.writeDraft(text);
         }
 
@@ -318,7 +328,7 @@ export class SendPopover {
         this.promptPicker.close(shadow);
         this.detachPromptAutocomplete?.();
         this.detachPromptAutocomplete = null;
-        this.surfaceSession?.restoreFocus(shadow);
+        if (opts?.restoreFocus !== false) this.surfaceSession?.restoreFocus();
         this.surfaceSession?.destroy();
         this.surfaceSession = null;
     }
@@ -347,7 +357,8 @@ export class SendPopover {
     }
 
     private installDraftEventBoundary(textarea: HTMLTextAreaElement): void {
-        installInputEventBoundary(textarea);
+        // Let autocomplete consume Escape first, then the Send surface owns any remaining keydown.
+        installInputEventBoundary(textarea, DEFAULT_INPUT_BOUNDARY_EVENT_TYPES.filter(type => type !== 'keydown'));
     }
 
     private attachPromptAutocomplete(textarea: HTMLTextAreaElement | null): void {

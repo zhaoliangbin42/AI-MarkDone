@@ -153,12 +153,12 @@ Adapter owns generic route-token identity. The Host Adapter owns selectors,
 official-action readiness, streaming state and rendered semantic carriers.
 `ConversationContentRepository` is the single production owner of tab-local
 conversation pools, projection tokens and snapshots. `assistantMessageId` is
-the stable body key; the outer `data-turn-id-container` is the stable position
-key. Each Host Monitor capture reads the complete observed outer slot sequence
-once before compiling eligible bodies. Repository accepts only whole-sequence
-contiguous extension, retains a larger sequence when the current DOM is merely
-a subwindow, fills later-mounted bodies at their owning slots, and regenerates
-dense public ordinals from obtained slots. User and assistant body evidence is
+the stable body key. The outer host slot anchors position. The Host Monitor
+reports co-mounted slots before compiling eligible bodies and carries scoped
+local generation evidence. Repository reconciles observed precedence with the
+GET seed, keeping scroll placement provisional across disconnected windows.
+New observations can repair guesses without discarding unmounted history.
+Only obtained bodies receive dense ordinals. See [ADR-0035](../adr/ADR-0035-conversation-order.md). User and assistant body evidence is
 staged: a known empty slot is retained privately and a later non-empty body
 updates that slot in place. Empty topology alone does not change the content
 token. Host `conversation-turn-N` values are mutable diagnostics, never

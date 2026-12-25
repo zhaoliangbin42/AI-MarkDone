@@ -1,6 +1,8 @@
 import type { ReaderRichContentResolver } from '../../../services/reader/types';
 import type { RichBlockV1 } from '../../../contracts/richContent';
 import { prepareRichContentAssets, resolveRichContentMessageRoot } from '../../../drivers/content/export/richContentAssets';
+import { selectReaderRichAssetVariants } from '../../../services/reader/readerRichAssetVariants';
+import { isLocalRichImage } from '../../../services/renderer/renderMarkdown';
 
 export type { ReaderRichContentLease, ReaderRichContentResolver } from '../../../services/reader/types';
 
@@ -9,11 +11,9 @@ export const prepareReaderRichContent: ReaderRichContentResolver = async (item, 
     const lease = await prepareRichContentAssets(item.richBlocks ?? [], {
         ...context, signal, resolveMessageRoot: () => resolveRichContentMessageRoot(context),
     });
-    const assets = (item.richBlocks ?? []).flatMap(block => {
-        const variants = lease.assets.filter(asset => asset.blockId === block.id && asset.visualDigest === block.visualDigest);
-        const asset = variants.find(candidate => candidate.mimeType === 'image/png') ?? variants[0];
-        return asset ? [{ blockId: block.id, url: asset.objectUrl, mimeType: asset.mimeType }] : [];
-    });
+    const assets = selectReaderRichAssetVariants(item.richBlocks ?? [], lease.assets).map(({ primary, pngFallback }) => ({
+        blockId: primary.blockId, url: primary.objectUrl, mimeType: primary.mimeType, pngFallbackUrl: pngFallback?.objectUrl,
+    }));
     return { assets, release: lease.release };
 };
 
@@ -29,9 +29,13 @@ export function hydrateReaderRichSlots(root: HTMLElement, sanitizedHtml: string)
     }
 }
 
-export function fallbackReaderRichSlot(root: HTMLElement, block: RichBlockV1): void {
+export function fallbackReaderRichSlot(root: HTMLElement, block: RichBlockV1, pngFallbackUrl?: string): void {
     for (const image of root.querySelectorAll<HTMLImageElement>('img[data-aimd-rich-block]')) {
         if (image.dataset.aimdRichBlock !== block.id) continue;
+        if (pngFallbackUrl && pngFallbackUrl !== image.getAttribute('src') && isLocalRichImage(pngFallbackUrl, 'image/png')) {
+            image.setAttribute('src', pngFallbackUrl);
+            continue;
+        }
         const fallback = root.ownerDocument.createElement('span');
         fallback.dataset.aimdRichBlock = block.id;
         fallback.textContent = block.fallbackMarkdown.replace(/^>\s*/gm, '');

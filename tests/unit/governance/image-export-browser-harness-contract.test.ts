@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readImageExportReferenceFont } from '../../../scripts/fixtures/image-export-reference-font';
 
 describe('image export browser harness contract', () => {
     it('drives the real renderer in both browser engines without remote resources', () => {
@@ -56,5 +60,24 @@ describe('image export browser harness contract', () => {
             'npm run harness:image-export -- --update-goldens',
         );
         expect(packageJson.scripts['test:core']).not.toContain('harness-image-export');
+    });
+
+    it('does not benchmark with missing or altered reference font bytes', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'aimd-png-font-test-'));
+        const path = join(directory, 'reference.otf');
+        try {
+            await expect(readImageExportReferenceFont(path)).rejects.toThrow('prepare-image-export-reference-font.py');
+
+            const font = Buffer.from('OTTO test file');
+            const sha256 = createHash('sha256').update(font).digest('hex');
+            await writeFile(path, font);
+            await writeFile(`${path}.json`, JSON.stringify({ face: 'PingFangSC-Regular', version: '21.0d1e1', sha256 }));
+            await expect(readImageExportReferenceFont(path)).resolves.toBe(`data:font/otf;base64,${font.toString('base64')}`);
+
+            await writeFile(path, Buffer.from('OTTO changed file'));
+            await expect(readImageExportReferenceFont(path)).rejects.toThrow('prepare-image-export-reference-font.py');
+        } finally {
+            await rm(directory, { recursive: true, force: true });
+        }
     });
 });

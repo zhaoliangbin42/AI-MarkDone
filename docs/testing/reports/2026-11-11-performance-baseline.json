@@ -1,0 +1,159 @@
+{
+  "capturedAt": "2026-11-11T15:30:13.500Z",
+  "platform": "darwin-arm64",
+  "rounds": 200,
+  "mutations": 200,
+  "runs": 3,
+  "bundle": {
+    "contentBytes": 1645962,
+    "contentGzipBytes": 451618
+  },
+  "control": {
+    "drag": {
+      "frameDurationsMs": [
+        0,
+        0,
+        0
+      ],
+      "frameP95Ms": 0,
+      "frameMaxMs": 0,
+      "locateCalls": 0,
+      "materializeCalls": 0,
+      "markdownProjectionCalls": 0,
+      "materializeFormulaScans": 0,
+      "rangeToStringCalls": 0,
+      "formulaFullTreeQueries": 0,
+      "materializeRangeToStringCalls": 0
+    }
+  },
+  "runtime": {
+    "toolbarReadyMs": 704.5,
+    "toolbarRecoveryMs": 106.2000002861023,
+    "featureLoadMs": 147.90000009536743,
+    "featureModuleRequestCount": 6,
+    "exportRendererRequestCount": 0,
+    "toolbarCount": 200,
+    "duplicateActionRows": 0,
+    "shadowRootCount": 203,
+    "shadowDescendantCount": 7617,
+    "usedJsHeapBytes": 9344071,
+    "cold": {
+      "durationMs": 2232.699999809265,
+      "longTaskCount": 3,
+      "longTaskTotalMs": 611,
+      "maxLongTaskMs": 324,
+      "mutationRecords": 6905,
+      "mutationBreakdown": {
+        "childList": 5136,
+        "characterData": 1,
+        "attributes:data-aimd-appearance-fingerprint": 4,
+        "attributes:data-aimd-theme": 2,
+        "attributes:data-expanded": 1,
+        "attributes:aria-expanded": 1,
+        "attributes:hidden": 490,
+        "attributes:data-has-pins": 68,
+        "attributes:aria-hidden": 68,
+        "attributes:inert": 1,
+        "attributes:aria-pressed": 25,
+        "attributes:data-active": 51,
+        "attributes:aria-label": 79,
+        "attributes:data-tooltip": 87,
+        "attributes:aria-description": 8,
+        "attributes:data-pending": 21,
+        "attributes:data-bookmark-state": 21,
+        "attributes:data-visible": 11,
+        "attributes:data-aimd-placement": 400,
+        "attributes:data-bookmarked": 400,
+        "attributes:data-open": 26,
+        "attributes:style": 1,
+        "attributes:data-mode": 2,
+        "attributes:lang": 1
+      }
+    },
+    "idle": {
+      "durationMs": 2004.3999996185303,
+      "longTaskCount": 0,
+      "longTaskTotalMs": 0,
+      "maxLongTaskMs": 0,
+      "mutationRecords": 1,
+      "mutationBreakdown": {
+        "attributes:data-aimd-perf-phase": 1
+      }
+    },
+    "selection": {
+      "durationMs": 454.8999996185303,
+      "longTaskCount": 0,
+      "longTaskTotalMs": 0,
+      "maxLongTaskMs": 0,
+      "mutationRecords": 54,
+      "mutationBreakdown": {
+        "attributes:data-aimd-perf-phase": 4,
+        "attributes:data-expanded": 4,
+        "attributes:aria-expanded": 4,
+        "attributes:hidden": 28,
+        "attributes:data-has-pins": 4,
+        "attributes:aria-hidden": 4,
+        "attributes:style": 3,
+        "attributes:data-open": 1,
+        "childList": 1,
+        "attributes:data-aimd-page-atomic-state": 1
+      }
+    },
+    "drag": {
+      "frameDurationsMs": [
+        0.6000003814697266,
+        0.3000001907348633,
+        0.40000009536743164,
+        0.19999980926513672
+      ],
+      "frameP95Ms": 0.6000003814697266,
+      "frameMaxMs": 0.6000003814697266,
+      "locateCalls": 4,
+      "materializeCalls": 1,
+      "markdownProjectionCalls": 1,
+      "materializeFormulaScans": 0,
+      "rangeToStringCalls": 0,
+      "formulaFullTreeQueries": 0,
+      "materializeRangeToStringCalls": 3
+    },
+    "streaming": {
+      "durationMs": 4130.599999904633,
+      "longTaskCount": 4,
+      "longTaskTotalMs": 310,
+      "maxLongTaskMs": 84,
+      "mutationRecords": 203,
+      "mutationBreakdown": {
+        "attributes:data-aimd-perf-phase": 1,
+        "childList": 202
+      }
+    },
+    "recovery": {
+      "durationMs": 612.7000002861023,
+      "longTaskCount": 1,
+      "longTaskTotalMs": 99,
+      "maxLongTaskMs": 99,
+      "mutationRecords": 126,
+      "mutationBreakdown": {
+        "attributes:data-aimd-perf-phase": 1,
+        "childList": 41,
+        "attributes:data-aimd-placement": 20,
+        "attributes:data-bookmarked": 20,
+        "attributes:data-visible": 1,
+        "attributes:data-pending": 1,
+        "attributes:data-active": 3,
+        "attributes:data-bookmark-state": 1,
+        "attributes:aria-pressed": 3,
+        "attributes:aria-label": 3,
+        "attributes:data-tooltip": 3,
+        "attributes:hidden": 22,
+        "attributes:data-has-pins": 3,
+        "attributes:aria-hidden": 3,
+        "attributes:data-open": 1
+      }
+    }
+  },
+  "selectionBudget": {
+    "p95DeltaMs": 0.6000003814697266,
+    "maxDeltaMs": 0.6000003814697266
+  }
+}

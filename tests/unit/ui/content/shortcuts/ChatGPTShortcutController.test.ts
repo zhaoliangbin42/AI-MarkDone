@@ -12,7 +12,11 @@ function setup(settings: ShortcutSettings = normalizeShortcutSettings(undefined)
     const actions = {
         search: vi.fn(() => true),
         copy: vi.fn(()=>true), selection: vi.fn(()=>true), navigate: vi.fn(()=>true),
-        prompts: {canOpenSuggestions:vi.fn((e?:KeyboardEvent)=>e?.composedPath().some(n=>n instanceof HTMLTextAreaElement)??false),openSuggestions:vi.fn(async()=>true),openManager:vi.fn(async()=>undefined)},
+        prompts: {
+            hasKeyboardFocus: (event: KeyboardEvent) => event.composedPath().some(node => node instanceof HTMLTextAreaElement),
+            canOpenSuggestions:vi.fn((e?:KeyboardEvent)=>e?.composedPath().some(n=>n instanceof HTMLTextAreaElement)??false),
+            openSuggestions:vi.fn(async()=>true),openManager:vi.fn(async()=>undefined),
+        },
     };
     const controller=new ChatGPTShortcutController(actions); controllers.push(controller); controller.setSettings(settings);controller.setActive(true);controller.init();
     return {controller,actions};
@@ -25,6 +29,53 @@ function pressDefault(id: ShortcutCommandId, target: EventTarget = document.body
     return press(binding.code, target, { ctrlKey: binding.primary || binding.control === true, shiftKey: binding.shift, altKey: binding.alt, ...extra });
 }
 describe('ChatGPT shortcut user trigger',()=>{
+    it('respects host key handlers before claiming reading commands, including custom bindings', () => {
+        const { actions } = setup(normalizeShortcutSettings({
+            enabled: true, disabled: [], overrides: { 'navigation.next': { code: 'Digit7', primary: true, shift: true, alt: false } },
+        }));
+        const target = document.createElement('article');
+        document.body.append(target);
+        const consumed = vi.fn((event: KeyboardEvent) => event.preventDefault());
+        target.addEventListener('keydown', consumed);
+        press('Digit7', target);
+        pressDefault('selection.highlight', target);
+        pressDefault('navigation.search', target);
+        expect(consumed).toHaveBeenCalledTimes(3);
+        expect(actions.navigate).not.toHaveBeenCalled();
+        expect(actions.selection).not.toHaveBeenCalled();
+        expect(actions.search).not.toHaveBeenCalled();
+        target.removeEventListener('keydown', consumed);
+        expect(press('Digit7', target).defaultPrevented).toBe(true);
+        expect(actions.navigate).toHaveBeenCalledExactlyOnceWith(1);
+    });
+    it.each(['dialog', 'alertdialog', 'menu', 'listbox', 'tablist', 'slider'])('leaves a host %s in charge of its own keyboard', role => {
+        const { actions } = setup();
+        const host = document.createElement('div');
+        host.setAttribute('role', role);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const keyTarget = document.createElement('button');
+        shadow.append(keyTarget);
+        document.body.append(host);
+        keyTarget.focus();
+        expect(pressDefault('navigation.next', keyTarget, { key: 'ArrowRight' }).defaultPrevented).toBe(false);
+        expect(pressDefault('navigation.search', keyTarget).defaultPrevented).toBe(false);
+        expect(pressDefault('selection.annotate', keyTarget).defaultPrevented).toBe(false);
+        expect(actions.navigate).not.toHaveBeenCalled();
+        expect(actions.search).not.toHaveBeenCalled();
+        expect(actions.selection).not.toHaveBeenCalled();
+    });
+    it('leaves other host inputs and the native search chord alone on Mac and Windows', () => {
+        const { actions } = setup();
+        const input = document.createElement('input');
+        input.type = 'search';
+        document.body.append(input);
+        input.focus();
+        expect(pressDefault('navigation.search', input).defaultPrevented).toBe(false);
+        expect(press('KeyK', input, { shiftKey: false }).defaultPrevented).toBe(false);
+        vi.spyOn(navigator,'platform','get').mockReturnValue('MacIntel');
+        expect(press('KeyK', input, { metaKey: true, ctrlKey: false, shiftKey: false }).defaultPrevented).toBe(false);
+        expect(actions.search).not.toHaveBeenCalled();
+    });
     it.each(['selection.highlight.blue','selection.highlight.yellow','selection.highlight.red','selection.highlight','selection.annotate'] as const)('routes the current default for %s', id=>{
         const {actions}=setup();expect(pressDefault(id).defaultPrevented).toBe(true);expect(actions.selection).toHaveBeenCalledExactlyOnceWith(id);
     });

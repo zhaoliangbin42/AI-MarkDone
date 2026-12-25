@@ -51,13 +51,34 @@ export class ChatGPTAdapter extends SiteAdapter {
         return resolveChatGPTActiveSurface()?.pageRoot.querySelector(ACTIVE_GENERATION_CONTROL_SELECTOR) instanceof HTMLElement;
     }
 
+    private ownsSingleMessageActionScope(scope: HTMLElement, message: HTMLElement): boolean {
+        const ownerId = this.getMessageId(message);
+        if (!ownerId) return false;
+        const selector = this.getMessageSelector();
+        const candidates = Array.from(scope.querySelectorAll<HTMLElement>(selector));
+        if (scope.matches(selector)) candidates.unshift(scope);
+        return candidates.every(candidate => {
+            // A verified report embedded in this body is not another message owner.
+            if (message.contains(candidate) && candidate.matches(DEEP_RESEARCH_IFRAME_SELECTOR)) return true;
+            return (candidate === message || candidate.contains(message) || message.contains(candidate))
+                && this.getMessageId(candidate) === ownerId;
+        });
+    }
+
     private findOfficialActionAnchor(assistantMessageElement: HTMLElement): HTMLElement | null {
-        if (assistantMessageElement.matches('[data-chatgpt-search-unit-key$=":assistant"]')) {
+        const searchUnit = assistantMessageElement.matches('[data-chatgpt-search-unit-key$=":assistant"]');
+        if (searchUnit) {
             const turn = assistantMessageElement.closest('[data-content-search-turn-key]');
             let parent: HTMLElement | null = assistantMessageElement.parentElement;
-            while (parent && parent !== turn) {
-                const row = parent.querySelector(':scope > .turn-action-controls');
-                if (row instanceof HTMLElement) return row;
+            while (parent) {
+                const rows = parent.querySelectorAll<HTMLElement>(':scope > .turn-action-controls');
+                if (rows.length > 0) {
+                    // The official row may be a direct turn child. Do not
+                    // borrow a row from an ancestor owning another reply.
+                    return rows.length === 1 && this.ownsSingleMessageActionScope(parent, assistantMessageElement)
+                        ? rows[0]! : null;
+                }
+                if (parent === turn) break;
                 parent = parent.parentElement;
             }
         }
@@ -68,6 +89,7 @@ export class ChatGPTAdapter extends SiteAdapter {
         if (assistantArticle instanceof HTMLElement) scopes.push(assistantArticle);
 
         for (const scope of scopes) {
+            if (searchUnit && !this.ownsSingleMessageActionScope(scope, assistantMessageElement)) continue;
             const copyBtn = scope.querySelector(this.getActionBarSelector());
             if (!(copyBtn instanceof HTMLElement)) continue;
             const row = copyBtn.closest('div.z-0.flex');
@@ -241,16 +263,18 @@ export class ChatGPTAdapter extends SiteAdapter {
     }
 
     isStreamingMessage(element: HTMLElement): boolean {
+        return this.captureStreamingState()(element);
+    }
+
+    captureStreamingState(): (messageElement: HTMLElement) => boolean {
         // ChatGPT can mount the copy action row before the answer has finished.
         // Use the host's locale-independent generation state; visible labels
         // are translated UI copy and are not content-lifecycle evidence.
-        if (!this.hasActiveGenerationControl()) return false;
-
-        const messages = resolveChatGPTActiveSurface()?.contentRoot.querySelectorAll(this.getMessageSelector());
-        if (!messages) return false;
-        if (messages.length === 0) return false;
+        const surface = resolveChatGPTActiveSurface();
+        if (!(surface?.pageRoot.querySelector(ACTIVE_GENERATION_CONTROL_SELECTOR) instanceof HTMLElement)) return () => false;
+        const messages = surface.contentRoot.querySelectorAll(this.getMessageSelector());
         const lastMessage = messages[messages.length - 1];
-        return lastMessage === element;
+        return element => lastMessage === element;
     }
 
     getMessageId(element: HTMLElement): string | null {

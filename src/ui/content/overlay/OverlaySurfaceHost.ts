@@ -1,4 +1,4 @@
-import { ensureStyle } from '../../../style/shadow';
+import { ensureStyle, releaseRootStyles } from '../../../style/shadow';
 import { mountShadowDialogHost, type ShadowDialogHostHandle } from '../components/shadowDialogHost';
 
 export type OverlaySurfaceHostHandle = {
@@ -86,6 +86,7 @@ export function mountOverlaySurfaceHost(opts: OverlaySurfaceHostOptions): Overla
         modalRoot,
         unmount() {
             handle.unmount();
+            releaseRootStyles(handle.shadow);
         },
     };
 }

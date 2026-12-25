@@ -1,6 +1,6 @@
 import type { ReaderSessionAssetsResultV1 } from '../../contracts/protocol';
 import type { RichBlockV1 } from '../../contracts/richContent';
-import { cloneRichAssetRelayRef } from '../../contracts/richContentAssets';
+import { cloneRichAssetRelayRef, type RichAssetRelayRef } from '../../contracts/richContentAssets';
 import { isRichAssetRelayRef, RICH_ASSET_RELAY_LIMITS } from '../export/richAssetRelayProtocol';
 
 export function readReaderSessionAssetResult(
@@ -13,12 +13,30 @@ export function readReaderSessionAssetResult(
     if (typeof result.leaseId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$/.test(result.leaseId)
         || (expectedLeaseId !== undefined && result.leaseId !== expectedLeaseId)) return null;
     const ids = new Set(blocks.map(block => block.id));
-    const refs = result.refs;
-    if (!refs.every(ref => isRichAssetRelayRef(ref, extensionBaseUrl) && ids.has(ref.blockId))
-        || new Set(refs.map(ref => ref.assetId)).size !== refs.length
-        || new Set(refs.map(ref => ref.blockId)).size !== refs.length
-        || refs.reduce((sum, ref) => sum + ref.byteLength, 0) > RICH_ASSET_RELAY_LIMITS.maxLeaseBytes) return null;
-    return { version: 1, leaseId: result.leaseId, refs: Object.freeze(refs.map(cloneRichAssetRelayRef)) };
+    const assets = new Set<string>();
+    const urls = new Set<string>();
+    const refs: ReaderSessionAssetsResultV1['refs'][number][] = [];
+    let bytes = 0;
+    const accept = (value: unknown): value is RichAssetRelayRef => {
+        if (!isRichAssetRelayRef(value, extensionBaseUrl) || assets.has(value.assetId) || urls.has(value.objectUrl)) return false;
+        assets.add(value.assetId);
+        urls.add(value.objectUrl);
+        bytes += value.byteLength;
+        return assets.size <= RICH_ASSET_RELAY_LIMITS.maxAssetsPerLease && bytes <= RICH_ASSET_RELAY_LIMITS.maxLeaseBytes;
+    };
+    for (const ref of result.refs as unknown[]) {
+        if (!accept(ref) || !ids.delete(ref.blockId)) return null;
+        const primary = cloneRichAssetRelayRef(ref);
+        const fallback = 'pngFallback' in ref ? ref.pngFallback : undefined;
+        if (fallback === undefined) {
+            refs.push(primary);
+        } else {
+            if (ref.mimeType !== 'image/svg+xml' || !accept(fallback)
+                || fallback.mimeType !== 'image/png' || fallback.blockId !== ref.blockId) return null;
+            refs.push(Object.freeze({ ...primary, pngFallback: cloneRichAssetRelayRef(fallback) }));
+        }
+    }
+    return { version: 1, leaseId: result.leaseId, refs: Object.freeze(refs) };
 }
 
 export function matchesReaderRichBlockVersions(blocks: readonly RichBlockV1[], versions: readonly { blockId: string; visualDigest: string }[]): boolean {

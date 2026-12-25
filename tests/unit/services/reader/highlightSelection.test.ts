@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captureHighlightTextFragments, isHighlightableTextSelection, readHighlightSelection, resolveHighlightFragments, resolveHighlightTextFragments } from '@/services/reader/highlightSelection';
+import { cloneHighlightSelection, captureHighlightTextFragments, isHighlightableTextSelection, readHighlightSelection, resolveHighlightFragments, resolveHighlightTextFragments } from '@/services/reader/highlightSelection';
 
 describe('isHighlightableTextSelection', () => {
     it('offers highlighting for prose even when the selection ends inside a formula', () => {
@@ -185,4 +185,14 @@ describe('isHighlightableTextSelection', () => {
         range.setEnd(outside, 3);
         expect(readHighlightSelection(range, root)).toBeNull();
     });
+});
+
+it('preserves only selected formatted text and excludes opaque blocks and partial formulas',()=>{
+ const root=document.createElement('div');root.innerHTML='<p>before <strong>selected bold</strong> after</p><canvas>hidden</canvas><p>end <span class="katex" data-latex-source="x+y"><span class="katex-html">x+y</span></span></p><p>outside</p>';
+ const range=document.createRange();range.setStart(root.querySelector('strong')!.firstChild!,9);range.setEnd(root.querySelector('.katex-html')!.firstChild!,1);
+ const clone=cloneHighlightSelection(range,root);
+ expect(clone.querySelector('strong')?.textContent).toBe('bold');
+ expect(clone.textContent).toBe('bold afterend ');
+ expect(clone.querySelector('canvas,.katex')).toBeNull();
+ expect(root.textContent).toContain('outside');
 });

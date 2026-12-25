@@ -21,8 +21,8 @@ function validateTree(catalog: MarkCatalog): void {
             if (seen.has(current.id))
                 throw new Error('A folder cannot contain itself');
             seen.add(current.id);
-            if (seen.size > 4)
-                throw new Error('Folders support up to four levels');
+            if (seen.size > PathUtils.MAX_DEPTH)
+                throw new Error(`Folders support up to ${PathUtils.MAX_DEPTH} levels`);
             if (current.parentId === null)
                 break;
             current = folders.get(current.parentId);

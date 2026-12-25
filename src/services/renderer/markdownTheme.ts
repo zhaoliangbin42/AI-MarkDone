@@ -158,7 +158,6 @@ ${panel}[data-reading-style="modern"] {
   --_reader-ink: var(--aimd-reader-day-text);
   --_reader-muted: var(--aimd-reader-day-muted);
   --_reader-rule: var(--aimd-reader-day-rule);
-  --_reader-accent: var(--aimd-reader-day-accent);
 }
 ${panel}[data-reading-style="book"] {
   --_reader-canvas: var(--aimd-reader-paper-canvas);
@@ -166,7 +165,7 @@ ${panel}[data-reading-style="book"] {
   --_reader-ink: var(--aimd-reader-paper-text);
   --_reader-muted: var(--aimd-reader-paper-muted);
   --_reader-rule: var(--aimd-reader-paper-rule);
-  --_reader-accent: var(--aimd-reader-paper-accent);
+  --_reader-code-accent: var(--aimd-reader-paper-accent);
 }
 ${panel}[data-reading-style="document"] {
   --_reader-canvas: var(--aimd-reader-night-canvas);
@@ -174,12 +173,13 @@ ${panel}[data-reading-style="document"] {
   --_reader-ink: var(--aimd-reader-night-text);
   --_reader-muted: var(--aimd-reader-night-muted);
   --_reader-rule: var(--aimd-reader-night-rule);
-  --_reader-accent: var(--aimd-reader-night-accent);
 }
 
 /* One semantic theme contract supplies both Markdown and Reader glass controls. */
 ${panel} {
   --_reader-scheme: light;
+  --_reader-accent: var(--aimd-reader-day-accent);
+  --_reader-code-accent: var(--_reader-accent);
   --_reader-highlight-blend: multiply;
   --_reader-glass-solid: var(--_reader-surface);
   --_reader-glass: color-mix(in srgb, var(--_reader-surface) 88%, transparent);
@@ -187,9 +187,9 @@ ${panel} {
   --_reader-control-hover: color-mix(in srgb, var(--_reader-ink) 8%, var(--_reader-surface));
   --_reader-control-selected: color-mix(in srgb, var(--_reader-accent) 18%, var(--_reader-surface));
   --_reader-on-accent: var(--_reader-canvas);
-  --_reader-code-keyword: var(--_reader-accent);
-  --_reader-code-string: var(--_reader-accent);
-  --_reader-code-number: var(--_reader-accent);
+  --_reader-code-keyword: var(--_reader-code-accent);
+  --_reader-code-string: var(--_reader-code-accent);
+  --_reader-code-number: var(--_reader-code-accent);
   color: var(--_reader-ink);
   color-scheme: var(--_reader-scheme);
 }
@@ -199,7 +199,7 @@ ${panel}[data-reading-style="solarized-dark"] {
   --_reader-ink: var(--aimd-reader-solarized-text);
   --_reader-muted: var(--aimd-reader-solarized-muted);
   --_reader-rule: var(--aimd-reader-solarized-rule);
-  --_reader-accent: var(--aimd-reader-solarized-accent);
+  --_reader-code-accent: var(--aimd-reader-solarized-accent);
 }
 ${panel}[data-reading-style="nord"] {
   --_reader-canvas: var(--aimd-reader-nord-canvas);
@@ -207,7 +207,7 @@ ${panel}[data-reading-style="nord"] {
   --_reader-ink: var(--aimd-reader-nord-text);
   --_reader-muted: var(--aimd-reader-nord-muted);
   --_reader-rule: var(--aimd-reader-nord-rule);
-  --_reader-accent: var(--aimd-reader-nord-accent);
+  --_reader-code-accent: var(--aimd-reader-nord-accent);
   --_reader-code-keyword: color-mix(in srgb, var(--aimd-reader-nord-keyword) 75%, var(--aimd-reader-nord-text));
   --_reader-code-string: var(--aimd-reader-nord-string);
   --_reader-code-number: color-mix(in srgb, var(--aimd-reader-nord-number) 75%, var(--aimd-reader-nord-text));
@@ -218,20 +218,28 @@ ${panel}[data-reading-style="dracula"] {
   --_reader-ink: var(--aimd-reader-dracula-text);
   --_reader-muted: var(--aimd-reader-dracula-muted);
   --_reader-rule: var(--aimd-reader-dracula-rule);
-  --_reader-accent: var(--aimd-reader-dracula-accent);
+  --_reader-code-accent: var(--aimd-reader-dracula-accent);
   --_reader-code-keyword: var(--aimd-reader-dracula-keyword);
   --_reader-code-string: var(--aimd-reader-dracula-string);
   --_reader-code-number: var(--aimd-reader-dracula-number);
 }
 ${panel}:is([data-reading-style="document"], [data-reading-style="solarized-dark"], [data-reading-style="nord"], [data-reading-style="dracula"]) {
   --_reader-scheme: dark;
+  --_reader-accent: var(--aimd-reader-night-accent);
   --_reader-highlight-blend: screen;
 }
 ${panel} .reader-body { color-scheme: var(--_reader-scheme); }
 ${prose} { color: var(--_reader-ink); line-height: 1.7; }
-${prose} :where(h1, h2, h3, h4, h5, h6) { color: var(--_reader-ink); border-color: var(--_reader-rule); }
-${prose} :where(h1) { font-size: 1.85em; border-bottom: 1px solid var(--_reader-rule); }
-${prose} :where(h2) { font-size: 1.4em; }
+${prose} :where(h1, h2, h3, h4, h5, h6) {
+  color: var(--_reader-ink);
+  border-color: var(--_reader-rule);
+  line-height: 1.35;
+  font-weight: var(--aimd-font-semibold);
+  letter-spacing: normal;
+  text-wrap: balance;
+}
+${prose} :where(h1) { font-size: 1.75em; border-bottom: 1px solid var(--_reader-rule); }
+${prose} :where(h2) { font-size: 1.375em; border-bottom: 0; padding-bottom: 0; }
 ${prose} :where(a), ${prose} :where(a:hover) { color: var(--_reader-accent); }
 ${prose} :where(blockquote) { color: var(--_reader-muted); background: var(--_reader-surface); border-color: var(--_reader-rule); border-radius: 0; }
 ${prose} :where(th, td) { border-color: var(--_reader-rule); }
@@ -243,7 +251,7 @@ ${prose} :where(hr) { background: var(--_reader-rule); }
 ${prose} :where(pre code *) { color: inherit; background: transparent; }
 ${prose} :where(.hljs) { color: var(--_reader-ink); background: transparent; }
 ${prose} :where(.hljs-comment, .hljs-quote) { color: var(--_reader-muted); }
-${prose} :where(.hljs-keyword, .hljs-selector-tag, .hljs-title, .hljs-string, .hljs-attr, .hljs-number, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-meta) { color: var(--_reader-accent); }
+${prose} :where(.hljs-keyword, .hljs-selector-tag, .hljs-title, .hljs-string, .hljs-attr, .hljs-number, .hljs-literal, .hljs-built_in, .hljs-type, .hljs-meta) { color: var(--_reader-code-accent); }
 ${prose} :where(.hljs-keyword, .hljs-selector-tag) { color: var(--_reader-code-keyword); }
 ${prose} :where(.hljs-string, .hljs-regexp) { color: var(--_reader-code-string); }
 ${prose} :where(.hljs-number, .hljs-literal) { color: var(--_reader-code-number); }

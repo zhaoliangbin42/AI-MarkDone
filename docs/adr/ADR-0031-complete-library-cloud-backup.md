@@ -19,6 +19,8 @@ Google Drive backup currently saves bookmarks alone. The Library now also contai
 
 ## Consequences
 
+- Safe merge checks the final bookmark destination after resolving repeated message IDs. Historical coordinate keys and current message keys can both be occupied. A conflicting incoming row cannot displace local content or reserve a title suffix. Different stable IDs at the same position remain distinct when their destinations are free. This applies to manual Drive restore and local imports.
+
 - Cloud snapshots contain user-written annotation text and selected excerpts, so the backup copy and privacy text must accurately disclose the expanded scope.
 - The background owns all persistent reads and writes; content and Reader continue to use their existing stores and revision contracts.
 - Tests must cover old local arrays/2.0/3.0 files, cloud v1/v2 bookmark-only restoration, 4.0 local and cloud round-trip, corrupt/missing local data, hash mismatch, merge conflicts, folder ID/name collisions, replacement recovery, quota/write failure, and Chrome/Firefox provider and UI flows. A build or fixture alone does not prove a manually reloaded extension against a real profile.

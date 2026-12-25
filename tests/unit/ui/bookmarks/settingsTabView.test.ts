@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS } from '@/core/settings/types';
 import { getBookmarksPanelCss } from '@/ui/content/bookmarks/ui/styles/bookmarksPanelCss';
 import { SettingsTabView } from '@/ui/content/bookmarks/ui/tabs/SettingsTabView';
 
@@ -56,7 +57,7 @@ const baseSettings = {
     },
     chatgptDirectory: {
         enabled: true,
-        mode: 'preview',
+        mode: 'grouped',
         promptLabelMode: 'head',
         hideOfficialNavigation: true,
         rightInsetPx: 0,
@@ -237,7 +238,7 @@ describe('SettingsTabView', () => {
         expect(root.querySelector('[data-role="settings-folding-count"]')).toBeNull();
     });
 
-    it('wires ChatGPT directory settings to the scoped directory category', () => {
+    it('wires ChatGPT directory settings to the scoped directory category', ({ onTestFinished }) => {
         const modal = { confirm: vi.fn(async () => true) } as any;
         const onSetChatGptDirectorySettings = vi.fn(async () => undefined);
 
@@ -251,13 +252,15 @@ describe('SettingsTabView', () => {
         });
 
         const root = view.getElement();
+        document.body.append(root);
+        onTestFinished(() => { view.destroy(); root.remove(); });
         const enabled = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-enabled"]')!;
         const mode = root.querySelector<HTMLElement>('[data-role="settings-chatgpt-directory-mode"]')!;
-        const promptLabelMode = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-prompt-label-mode"]')!;
+        const promptLabelMode = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-prompt-label-mode"] input[value="headTail"]')!;
         const rightInset = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-right-inset"]')!;
         const previewFontSizePx = root.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-directory-preview-font-size-px"]')!;
         expect(previewFontSizePx.value).toBe('13');
-        expect(previewFontSizePx.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectory');
+        expect(previewFontSizePx.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectoryPreview');
         previewFontSizePx.value = '18';
         previewFontSizePx.dispatchEvent(new Event('change', { bubbles: true }));
         expect(onSetChatGptDirectorySettings).toHaveBeenCalledWith({ previewFontSizePx: 18 });
@@ -266,7 +269,7 @@ describe('SettingsTabView', () => {
         expect(root.querySelector('[data-role="settings-chatgpt-directory-retired-notice"]')).toBeNull();
         expect(root.querySelector('[data-role="settings-chatgpt-directory-hide-official-navigation"]')).toBeNull();
         expect(enabled.checked).toBe(true);
-        expect(mode.textContent).toContain('chatgptDirectoryModePreview');
+        expect(mode.textContent).toContain('chatgptDirectoryModeGrouped');
         expect(promptLabelMode.checked).toBe(false);
         expect(rightInset.value).toBe('0');
         expect(rightInset.type).toBe('range');
@@ -281,8 +284,7 @@ describe('SettingsTabView', () => {
 
         enabled.checked = false;
         enabled.dispatchEvent(new Event('change', { bubbles: true }));
-        promptLabelMode.checked = true;
-        promptLabelMode.dispatchEvent(new Event('change', { bubbles: true }));
+        promptLabelMode.click();
         rightInset.value = '53';
         rightInset.dispatchEvent(new Event('change', { bubbles: true }));
         previewMaxChars.value = '1000';
@@ -294,6 +296,33 @@ describe('SettingsTabView', () => {
         expect(onSetChatGptDirectorySettings).toHaveBeenCalledWith({ previewMaxChars: 1000 });
         expect(rightInset.value).toBe('40');
         expect(onSetChatGptDirectorySettings).not.toHaveBeenCalledWith(expect.objectContaining({ hideOfficialNavigation: expect.any(Boolean) }));
+    });
+
+    it('offers only Grouped and Expanded and displays the saved mode', ({ onTestFinished }) => {
+        const save = vi.fn();
+        const view = new SettingsTabView({
+            modal: { confirm: vi.fn() } as any,
+            actions: { setChatGptDirectorySettings: save },
+        });
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        const root = view.getElement();
+        document.body.append(root);
+        onTestFinished(() => { view.destroy(); root.remove(); });
+        const group = root.querySelector<HTMLElement>('[data-role="settings-chatgpt-directory-mode"]')!;
+        expect(group.getAttribute('role')).toBe('radiogroup');
+        expect(group.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectory');
+        view.setState({ settings, storageUsage: null });
+        const choices = Array.from(group.querySelectorAll<HTMLInputElement>('input[type=radio]'));
+        expect(choices.map(input => input.value)).toEqual(['grouped', 'expanded']);
+        expect(choices[0].checked).toBe(true);
+        for (const choice of [choices[1], choices[0]]) {
+            choice.click();
+            expect(save).toHaveBeenLastCalledWith({ mode: choice.value });
+            expect(choices.filter(input => input.checked)).toEqual([choice]);
+        }
+        settings.chatgptDirectory.mode = 'expanded';
+        view.setState({ settings, storageUsage: null });
+        expect(choices[1].checked).toBe(true);
     });
 
     it('wires ChatGPT page width scale to the scoped behavior category', () => {
@@ -444,10 +473,7 @@ describe('SettingsTabView', () => {
         toggle.dispatchEvent(new Event('change', { bubbles: true }));
 
         expect(onSetChatGptBehaviorSettings).toHaveBeenCalledWith({
-            inputEnhancement: {
-                ...baseSettings.chatgptBehavior.inputEnhancement,
-                available: false,
-            },
+            inputEnhancement: { available: false },
         });
     });
 
@@ -704,7 +730,9 @@ describe('SettingsTabView', () => {
         expect(cards[0].contains(googleDriveRow)).toBe(true);
         expect(googleDriveRow.textContent).toContain('Google Drive');
         expect(googleDriveRow.textContent).toContain('cloudBackupExperimentalLabel');
-        expect(cards[1].querySelector('[data-role="settings-local-backup-row"] strong')?.textContent).toBe('localBackupTitle');
+        expect(cards[1].closest('.settings-subgroup')?.querySelector('h4')?.textContent).toBe('settingsGroupLocalBackup');
+        expect(cards[1].querySelector('[data-role="settings-local-backup-row"] strong')).toBeNull();
+        expect(cards[1].querySelector('[data-role="settings-local-backup-row"] p')?.textContent).toBe('backupWarning');
         expect(root.querySelector<HTMLElement>('[data-role="cloud-backup-google-drive-status"]')?.textContent).toContain('Connected as');
         expect(root.querySelector<HTMLElement>('[data-role="cloud-backup-google-drive-status"]')?.textContent).not.toContain('cloudBackupConnectedAs');
         expect(root.querySelector<HTMLElement>('[data-role="cloud-backup-google-drive-status"]')?.textContent).toContain('Liangbin Zhao');
@@ -986,12 +1014,32 @@ describe('SettingsTabView', () => {
         expect(swatches.length).toBeGreaterThan(3);
         expect(swatches.some((button) => button.querySelector('.settings-color-swatch__preview'))).toBe(true);
         expect(swatches.find((button) => button.dataset.color === '#059669')?.dataset.selected).toBe('1');
+        expect(root.querySelector('[data-role="settings-accent-custom"] [data-glyph="plus"]')).not.toBeNull();
+        expect(root.querySelector('.settings-color-swatch[aria-checked="true"] [data-glyph="check"]')).not.toBeNull();
         expect(root.querySelector('[data-role="settings-accent-color-input"]')).toBeNull();
 
         swatches.find((button) => button.dataset.color === '#7c3aed')!.click();
 
         expect(onSetAppearanceSettings).toHaveBeenLastCalledWith({ accentColor: '#7c3aed' });
         expect(swatches.find((button) => button.dataset.color === '#7c3aed')?.dataset.selected).toBe('1');
+    });
+
+    it.each([null, '#3b5bdb', '#006d61'])('displays stored accent %s without rewriting it and only resets on an explicit blue selection', accentColor => {
+        const setAppearanceSettings = vi.fn(async () => undefined);
+        const view = new SettingsTabView({ modal: { confirm: vi.fn(async () => true) } as any, actions: { setAppearanceSettings } });
+        view.setState({ settings: { ...structuredClone(baseSettings), appearance: { fontSizePx: 16, accentColor } }, storageUsage: null });
+        const root = view.getElement();
+        const [blue, teal] = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-role="settings-accent-color-swatch"]'));
+        expect([blue.dataset.color, teal.dataset.color]).toEqual(['#3b5bdb', '#006d61']);
+        expect(root.querySelector<HTMLElement>('.settings-color-swatch[aria-checked="true"]')?.dataset.color).toBe(accentColor ?? '#3b5bdb');
+        expect(setAppearanceSettings).not.toHaveBeenCalled();
+        if (accentColor === null) {
+            teal.click();
+            expect(setAppearanceSettings).toHaveBeenCalledWith({ accentColor: '#006d61' });
+        }
+        blue.click();
+        expect(setAppearanceSettings).toHaveBeenLastCalledWith({ accentColor: null });
+        expect(blue.getAttribute('aria-checked')).toBe('true');
     });
 
     it.each(['#2563eb', '#9333ea'])('preserves removed preset %s as the selected custom color without writing settings', (accentColor) => {
@@ -1001,6 +1049,7 @@ describe('SettingsTabView', () => {
         const custom = view.getElement().querySelector<HTMLButtonElement>('[data-role="settings-accent-custom"]')!;
         expect(custom.dataset.selected).toBe('1');
         expect(custom.style.getPropertyValue('--_settings-accent-color')).toBe(accentColor);
+        expect(custom.querySelector('[data-glyph="check"]')).not.toBeNull();
         expect(setAppearanceSettings).not.toHaveBeenCalled();
     });
 
@@ -1044,7 +1093,7 @@ describe('SettingsTabView', () => {
     it('locks settings scrolling to the vertical axis while keeping settings rows in a stable two-column layout', () => {
         const css = getBookmarksPanelCss();
 
-        expect(css).toContain('.settings-panel-scroll,');
+        expect(css).toContain('.settings-panel-scroll {');
         expect(css).toContain('overflow-x: hidden;');
         expect(css).toContain('overflow-y: auto;');
         expect(css).toContain('scrollbar-gutter: stable;');
@@ -1177,5 +1226,5 @@ describe('SettingsTabView', () => {
     const view = new SettingsTabView({ modal: { confirm: vi.fn() } as any });
     const input = view.getElement().querySelector('[data-role="settings-chatgpt-directory-preview-assistant"]');
     expect(input).not.toBeNull();
-    expect(input?.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectory');
+    expect(input?.closest('[data-settings-group]')?.getAttribute('data-settings-group')).toBe('settingsGroupDirectoryPreview');
  });

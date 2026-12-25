@@ -36,6 +36,12 @@ function getAdoptedStyleSheets(shadowRoot: ShadowRoot): CSSStyleSheet[] | null {
     return sheets as CSSStyleSheet[];
 }
 
+function releaseSheet(record: Extract<RootStyleRecord, { kind: 'sheet' }>): void {
+    const shared = sharedSheetRegistry.get(record.key);
+    if (shared?.sheet !== record.sheet) return;
+    if (--shared.references === 0) sharedSheetRegistry.delete(record.key);
+}
+
 function removeExistingRecord(shadowRoot: ShadowRoot, record: RootStyleRecord): void {
     if (record.kind === 'tag') {
         record.styleEl.remove();
@@ -43,14 +49,10 @@ function removeExistingRecord(shadowRoot: ShadowRoot, record: RootStyleRecord): 
     }
 
     const currentSheets = getAdoptedStyleSheets(shadowRoot);
-    if (!currentSheets) return;
+    releaseSheet(record);
+    if (!currentSheets?.some(sheet => sheet === record.sheet)) return;
     try {
-        (shadowRoot as any).adoptedStyleSheets = currentSheets.filter((sheet) => sheet !== record.sheet);
-        const shared = sharedSheetRegistry.get(record.key);
-        if (shared?.sheet === record.sheet) {
-            shared.references -= 1;
-            if (shared.references <= 0) sharedSheetRegistry.delete(record.key);
-        }
+        shadowRoot.adoptedStyleSheets = currentSheets.filter(sheet => sheet !== record.sheet);
     } catch {
         // If the browser rejects assignment, leave the orphaned constructed sheet alone and let callers fall back.
     }
@@ -61,7 +63,8 @@ function ensureRootStyle(shadowRoot: ShadowRoot, cssText: string, id: string): H
     const existing = registry.get(id);
 
     if (existing?.kind === 'tag') {
-        existing.styleEl.textContent = cssText;
+        if (existing.styleEl.textContent !== cssText) existing.styleEl.textContent = cssText;
+        if (existing.styleEl.parentNode !== shadowRoot) shadowRoot.appendChild(existing.styleEl);
         return existing.styleEl;
     }
 
@@ -95,13 +98,9 @@ function ensureSharedStyle(
     const registry = getRootRegistry(shadowRoot);
     const key = `${sharedKey}::${cssText}`;
     const existing = registry.get(id);
-    if (existing?.kind === 'sheet' && existing.key === key) {
-        return existing.sheet;
-    }
-
-    if (existing) {
-        removeExistingRecord(shadowRoot, existing);
-    }
+    const previous = existing?.kind === 'sheet' ? existing : null;
+    const slot = previous ? currentSheets.indexOf(previous.sheet) : -1;
+    if (previous?.key === key && slot !== -1) return previous.sheet;
 
     let shared = sharedSheetRegistry.get(key);
     if (!shared) {
@@ -118,7 +117,10 @@ function ensureSharedStyle(
 
     if (!currentSheets.some((candidate) => candidate === sheet)) {
         try {
-            (shadowRoot as any).adoptedStyleSheets = [...currentSheets, sheet];
+            // Preserve cascade order and never append a stale snapshot of the old theme.
+            const next = [...currentSheets];
+            next[slot === -1 ? next.length : slot] = sheet;
+            shadowRoot.adoptedStyleSheets = next;
         } catch {
             if (shared.references === 0 && sharedSheetRegistry.get(key)?.sheet === sheet) {
                 sharedSheetRegistry.delete(key);
@@ -126,8 +128,12 @@ function ensureSharedStyle(
             return ensureRootStyle(shadowRoot, cssText, id);
         }
     }
+    if (existing?.kind === 'tag') existing.styleEl.remove();
+    if (previous?.key !== key) {
+        if (previous) releaseSheet(previous);
+        shared.references += 1;
+    }
     registry.set(id, { kind: 'sheet', key, sheet });
-    shared.references += 1;
     return sheet;
 }
 
@@ -153,4 +159,12 @@ export function removeStyle(shadowRoot: ShadowRoot, id: string): void {
     removeExistingRecord(shadowRoot, existing);
     registry.delete(id);
     if (registry.size === 0) rootStyleRegistry.delete(shadowRoot);
+}
+
+/** Only the owner of a retiring root may release all of its registered styles. */
+export function releaseRootStyles(shadowRoot: ShadowRoot): void {
+    const registry = rootStyleRegistry.get(shadowRoot);
+    if (!registry) return;
+    for (const record of registry.values()) removeExistingRecord(shadowRoot, record);
+    rootStyleRegistry.delete(shadowRoot);
 }

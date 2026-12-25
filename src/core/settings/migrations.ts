@@ -2,6 +2,7 @@ import { normalizeReaderReadingStyle } from './readerStyle';
 import { normalizeAccentHex } from './appearance';
 import { normalizeSelectionToolbarActions } from './selectionToolbar';
 import {
+    CHATGPT_DIRECTORY_MODES,
     DEFAULT_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
     MIN_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
     MAX_CHATGPT_DIRECTORY_PREVIEW_FONT_SIZE_PX,
@@ -49,6 +50,7 @@ import {
     DEFAULT_SETTINGS,
     DEFAULT_CHATGPT_INPUT_ENHANCEMENT_SETTINGS,
     type AppSettings,
+    type ChatGPTDirectoryMode,
     type ChatGPTInputEnhancementSettings,
     type ThemeAccentColor,
 } from './types';
@@ -136,22 +138,30 @@ export function normalizeNavigationScale(value: unknown): number {
     return Number.isFinite(n) ? Math.round(Math.min(200, Math.max(50, n)) / 10) * 10 : 100;
 }
 
+export function normalizeChatGPTDirectoryMode(value: unknown): ChatGPTDirectoryMode {
+    return CHATGPT_DIRECTORY_MODES.find(mode => mode === value) ?? DEFAULT_SETTINGS.chatgptDirectory.mode;
+}
+
 export function normalizeChatGPTDirectorySettings(value: unknown): AppSettings['chatgptDirectory'] {
     const record = isRecord(value) ? value : {};
-    const mode = (record as any).mode === 'expanded' ? 'expanded' : DEFAULT_SETTINGS.chatgptDirectory.mode;
     const promptLabelMode = (record as any).promptLabelMode === 'headTail'
         ? 'headTail'
         : DEFAULT_SETTINGS.chatgptDirectory.promptLabelMode;
 
     return {
         enabled: Boolean((record as any).enabled ?? DEFAULT_SETTINGS.chatgptDirectory.enabled),
-        mode,
+        mode: normalizeChatGPTDirectoryMode(record.mode),
         promptLabelMode,
         hideOfficialNavigation: Boolean((record as any).hideOfficialNavigation ?? DEFAULT_SETTINGS.chatgptDirectory.hideOfficialNavigation),
         rightInsetPx: normalizeChatGPTDirectoryRightInsetPx((record as any).rightInsetPx),
         railScale: normalizeNavigationScale(record.railScale),
         outlineEnabled: record.outlineEnabled !== false,
         outlineScale: normalizeNavigationScale(record.outlineScale),
+        outlinePosition: record.outlinePosition === 'reply' ? 'reply' : DEFAULT_SETTINGS.chatgptDirectory.outlinePosition,
+        outlineCollapsed: record.outlineCollapsed === true,
+        outlineLevels: record.outlineLevels === 'one' || record.outlineLevels === 'two'
+            ? record.outlineLevels : DEFAULT_SETTINGS.chatgptDirectory.outlineLevels,
+        outlineTrigger: record.outlineTrigger === 'click' ? 'click' : DEFAULT_SETTINGS.chatgptDirectory.outlineTrigger,
         previewFontSizePx: normalizeChatGPTDirectoryPreviewFontSizePx(record.previewFontSizePx ?? (typeof record.previewFontScale === 'number' ? 13 * record.previewFontScale / 100 : undefined)),
         previewMaxChars: normalizeChatGPTDirectoryPreviewMaxChars((record as any).previewMaxChars),
         previewAssistant: typeof record.previewAssistant === 'boolean' ? record.previewAssistant : DEFAULT_SETTINGS.chatgptDirectory.previewAssistant,
@@ -233,6 +243,7 @@ export function normalizeChatGPTBehaviorSettings(value: unknown): AppSettings['c
         ),
         inputEnhancement: normalizeChatGPTInputEnhancementSettings(record.inputEnhancement, record),
         showMessageStepper: Boolean((record as any).showMessageStepper ?? DEFAULT_SETTINGS.chatgptBehavior.showMessageStepper),
+        showAnnotationPanelControl: Boolean(record.showAnnotationPanelControl ?? true),
         showPageBookmarkControl: Boolean((record as any).showPageBookmarkControl ?? DEFAULT_SETTINGS.chatgptBehavior.showPageBookmarkControl),
         showDetachedReaderControl: Boolean((record as any).showDetachedReaderControl ?? DEFAULT_SETTINGS.chatgptBehavior.showDetachedReaderControl),
         showPromptControl: Boolean((record as any).showPromptControl ?? DEFAULT_SETTINGS.chatgptBehavior.showPromptControl),

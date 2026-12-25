@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { printPdf } from '../../../../../src/drivers/content/export/printPdf';
+import { fitWidePrintFormulas, printPdf } from '../../../../../src/drivers/content/export/printPdf';
 
 const KATEX_CSS = '@font-face{font-family:KaTeX_Main;src:url(fonts/KaTeX_Main-Regular.woff2) format("woff2")}.katex{font-family:KaTeX_Main}';
 const frameId = 'aimd-pdf-export-container-frame';
@@ -75,6 +75,33 @@ describe('printPdf', () => {
         expect(frame()).toBeNull();
     });
 
+    it('uses the edited title only for the native print document', async () => {
+        const hostTitle = document.title;
+        await printPdf({ html: '<h1>Edited draft</h1>', documentTitle: ' Edited draft\n research ' });
+        expect(frame()!.contentDocument!.title).toBe('Edited draft research');
+        expect(document.title).toBe(hostTitle);
+    });
+
+    it('measures wide display formulas after their originals are restored and before writing new sizes', () => {
+        const container = document.createElement('div');
+        container.innerHTML = '<div class="katex-display"><span class="katex" style="font-size: 6px;"></span></div>'.repeat(2);
+        document.body.append(container);
+        const displays = Array.from(container.querySelectorAll<HTMLElement>('.katex-display'));
+        const formulas = Array.from(container.querySelectorAll<HTMLElement>('.katex'));
+        const originalSizes = new Map(formulas.map(formula => [formula, '20px']));
+        const measuredSizes: string[][] = [];
+        for (const display of displays) Object.defineProperty(display, 'clientWidth', { value: 200 });
+        for (const formula of formulas) vi.spyOn(formula, 'getBoundingClientRect').mockImplementation(() => {
+            measuredSizes.push(formulas.map(candidate => candidate.style.fontSize));
+            return new DOMRect(0, 0, 400, 20);
+        });
+
+        fitWidePrintFormulas(container, originalSizes);
+
+        expect(measuredSizes).toEqual([['20px', '20px'], ['20px', '20px']]);
+        expect(formulas.map(formula => formula.style.fontSize)).toEqual(['10px', '10px']);
+    });
+
     it('retains visual resource ownership until actual print context cleanup', async () => {
         const release = vi.fn();
         await printPdf({ html: '<div>rich output</div>' }, { onCleanup: release });
@@ -84,6 +111,38 @@ describe('printPdf', () => {
         const printWindow = frame()!.contentWindow!;
         printWindow.dispatchEvent(new Event('afterprint'));
         printWindow.dispatchEvent(new Event('afterprint'));
+        expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels a draft print before native preview while images are pending', async () => {
+        const controller = new AbortController();
+        const release = vi.fn();
+        const setTimer = vi.spyOn(window, 'setTimeout');
+        const clearTimer = vi.spyOn(window, 'clearTimeout');
+        const outcome = printPdf({ html: '<img src="https://example.com/still-loading.png">' }, {
+            onCleanup: release, signal: controller.signal,
+        }).catch(error => error);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(frame()).not.toBeNull();
+        const imageTimerIndex = setTimer.mock.calls.findIndex(([, delay]) => delay === 2000);
+        expect(imageTimerIndex).toBeGreaterThanOrEqual(0);
+        controller.abort();
+        expect(frame()).toBeNull();
+        await expect(outcome).resolves.toMatchObject({ name: 'AbortError' });
+        expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[imageTimerIndex]?.value);
+        await vi.advanceTimersByTimeAsync(2500);
+        expect(framePrint).not.toHaveBeenCalled();
+        expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not abort native preview after the print request has been handed off', async () => {
+        const controller = new AbortController();
+        const release = vi.fn();
+        await printPdf({ html: '<div>rich output</div>' }, { onCleanup: release, signal: controller.signal });
+        controller.abort();
+        expect(frame()).not.toBeNull();
+        expect(release).not.toHaveBeenCalled();
+        frame()!.contentWindow!.dispatchEvent(new Event('afterprint'));
         expect(release).toHaveBeenCalledTimes(1);
     });
 
@@ -116,6 +175,22 @@ describe('printPdf', () => {
         const promise = printPdf({ html: '<div>hello</div>' });
         await vi.advanceTimersByTimeAsync(1500);
         await promise;
+        expect(framePrint).toHaveBeenCalledTimes(1);
+    });
+
+    it('prints native MathML when the document could not load KaTeX fonts', async () => {
+        mockKatexFetch();
+        configureDocument = doc => Object.defineProperty(doc, 'fonts', {
+            value: Object.assign([{ family: 'KaTeX_Main', status: 'error' }], { ready: Promise.resolve() }),
+        });
+        await printPdf({ html: `<span class="katex">
+            <span class="katex-mathml"><math><semantics><mfrac><mi>x</mi><mi>y</mi></mfrac></semantics></math></span>
+            <span class="katex-html" aria-hidden="true">x / y</span>
+        </span>` });
+
+        const formula = frame()!.contentDocument!.querySelector('.katex');
+        expect(formula?.querySelector(':scope > math mfrac')).not.toBeNull();
+        expect(formula?.querySelector(':scope > .katex-html')).toBeNull();
         expect(framePrint).toHaveBeenCalledTimes(1);
     });
 

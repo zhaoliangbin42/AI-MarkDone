@@ -1,17 +1,15 @@
 import { logger } from '../../core/logger';
 import { PROTOCOL_VERSION, createRequestId, isReaderSessionRichContentWithinBudget, type ReaderSessionSnapshot } from '../../contracts/protocol';
 import { isReaderAnnotationDocument } from '../../contracts/readerAnnotations';
-import { DEFAULT_GLOBAL_FONT_SIZE_PX, DEFAULT_SETTINGS, type AppSettings } from '../../core/settings/types';
+import { DEFAULT_SETTINGS, type AppSettings } from '../../core/settings/types';
 import { chordMatchesEvent, getEffectiveBinding } from '../../core/shortcuts';
 import { getShortcutPlatform, isShortcutEventEligible } from '../../ui/content/shortcuts/shortcutEventScope';
-import { normalizeGlobalFontSizePx, normalizeThemeAccentColor } from '../../core/settings/migrations';
 import {
     createInvalidResponseClientFailure,
     requestRuntimeClient,
     RuntimeClientRequestError,
 } from '../../drivers/shared/clients/clientResult';
 import { ensurePageTokens } from '../../style/pageTokens';
-import type { UserThemeOverrides } from '../../style/tokens';
 import { ReaderPanel } from '../../ui/content/reader/ReaderPanel';
 import { createConversationReaderActions } from '../../ui/content/reader/conversationReaderActions';
 import { setLocale, t } from '../../ui/content/components/i18n';
@@ -31,12 +29,9 @@ import { bookmarksClient } from '../../drivers/shared/clients/bookmarksClient';
 import { resolveConversationBookmarkPositions } from '../../services/bookmarks/conversationBookmarkResolver';
 import { isSamePageUrl } from '../../drivers/content/bookmarks/navigation';
 import { getChatGPTConversationId } from '../../contracts/chatgptConversationId';
-import {
-    areAppearanceSnapshotsEqual,
-    createAppearanceSnapshot,
-    resolveAppearanceTheme,
-    type AppearanceSnapshot,
-} from '../../style/appearance';
+import type { AppearanceSnapshot } from '../../style/appearance';
+import { resolveRuntimeAppearance, syncPageAppearance } from '../runtimeAppearance';
+import { createReaderSettingsWriter } from '../readerSettingsWriter';
 
 type ReaderSessionRecord = {
     sessionId: string;
@@ -139,15 +134,6 @@ function applyBookmarkMetadata(items: ReaderItem[], bookmarkedPositions: Readonl
     });
 }
 
-function getThemeOverrides(settings: AppSettings | null | undefined): UserThemeOverrides {
-    const fontSizePx = normalizeGlobalFontSizePx(settings?.appearance?.fontSizePx);
-    const accentColor = normalizeThemeAccentColor(settings?.appearance?.accentColor);
-    return {
-        ...(accentColor ? { accentColor } : {}),
-        baseFontScale: fontSizePx / DEFAULT_GLOBAL_FONT_SIZE_PX,
-    };
-}
-
 function renderStatus(message: string): void {
     document.body.innerHTML = '';
     const root = document.createElement('main');
@@ -247,15 +233,15 @@ async function run(): Promise<void> {
         getComposerKind: () => 'contenteditable',
     } as any, promptLibraryClient);
     let appliedAppearance: AppearanceSnapshot | null = null;
-    const applyAppearance = (snapshot: AppearanceSnapshot): void => {
-        document.documentElement.setAttribute('data-aimd-theme', snapshot.theme);
-        if (appliedAppearance && areAppearanceSnapshotsEqual(appliedAppearance, snapshot)) return;
+    const syncAppearance = (): AppearanceSnapshot => {
+        const snapshot = resolveRuntimeAppearance(session?.snapshot.theme ?? 'light', settings.appearance);
+        if (!syncPageAppearance(appliedAppearance, snapshot)) return snapshot;
         appliedAppearance = snapshot;
-        ensurePageTokens(snapshot.overrides);
         panel.setAppearance(snapshot);
         promptManager.setAppearance(snapshot);
         sendPopover.setAppearance(snapshot);
         bookmarkSaveDialog.setAppearance(snapshot);
+        return snapshot;
     };
     const listReaderPromptsFromLibrary = async () => {
         const prompts = await promptLibraryClient.listPrompts({ context: 'readerComment' });
@@ -287,31 +273,9 @@ async function run(): Promise<void> {
             void promptManager.openManager();
         }
     };
-    let readerSettingsWriteQueue: Promise<void> = Promise.resolve();
-    panel.setReaderSettingsController({
-        onChange: (patch) => {
-            const write = readerSettingsWriteQueue.then(async () => {
-                const nextSettings = {
-                    ...settings,
-                    reader: {
-                        ...settings.reader,
-                        ...patch,
-                        commentExport: patch.commentExport ?? settings.reader.commentExport,
-                    },
-                };
-                const response = await settingsClient.setCategoryResult('reader', nextSettings.reader);
-                if (!response.ok) {
-                    panel.setReaderSettings(settings.reader);
-                    throw new RuntimeClientRequestError(response.failure);
-                }
-                settings = nextSettings;
-                panel.setReaderSettings(settings.reader);
-                applyAppearance(createAppearanceSnapshot(resolveAppearanceTheme(session?.snapshot.theme ?? 'light', settings?.appearance?.themeMode), getThemeOverrides(settings)));
-            });
-            readerSettingsWriteQueue = write.catch(() => undefined);
-            return write;
-        },
-    });
+    let settingsDisposed = false;
+    const readerSettings = createReaderSettingsWriter(settingsClient, panel, settings.reader, () => !settingsDisposed);
+    panel.setReaderSettingsController(readerSettings);
     panel.setPromptManagerController({
         onOpenManager: (anchor) => promptManager.openManager(anchor),
         listReaderPrompts: listReaderPromptsFromLibrary,
@@ -330,7 +294,7 @@ async function run(): Promise<void> {
     const unsubscribeSettings = settingsClient.subscribe((snapshot) => {
         panel.setContentCleanupSettings(snapshot.settings.content);
         settings = snapshot.settings;
-        panel.setReaderSettings(settings.reader);
+        readerSettings.receive(settings.reader);
         panel.setShortcutSettings(settings.shortcuts);
         promptManager.setEnabled(settings.chatgptBehavior.promptAutocomplete);
         setCanonicalMarkdownCopyFormulaFormat(settings.formula.markdownCopyFormulaFormat);
@@ -339,9 +303,8 @@ async function run(): Promise<void> {
             activeLocale = nextLocale;
             void setLocale(nextLocale);
         }
-        applyAppearance(createAppearanceSnapshot(resolveAppearanceTheme(session?.snapshot.theme ?? 'light', settings?.appearance?.themeMode), getThemeOverrides(settings)));
+        syncAppearance();
     });
-    let settingsDisposed = false;
     const disposeSettingsBackflow = (): void => {
         if (settingsDisposed) return;
         settingsDisposed = true;
@@ -407,7 +370,7 @@ async function run(): Promise<void> {
                     bookmarkedPositions.clear();
                     refreshedBookmarkedPositions.forEach((position) => bookmarkedPositions.add(position));
                     const refreshedItems = withBookmarks(refreshedSession.snapshot);
-                    applyAppearance(createAppearanceSnapshot(resolveAppearanceTheme(refreshedSession.snapshot.theme, settings?.appearance?.themeMode), getThemeOverrides(settings)));
+                    syncAppearance();
                     await panel.replaceItems(refreshedItems, { preserveCurrentIdentity: true });
                     if (settingsDisposed) return;
                     ctx.notify(t(bookmarksAvailable ? 'detachedReaderRefreshed' : 'detachedReaderBookmarksFailed'));
@@ -445,25 +408,28 @@ async function run(): Promise<void> {
                         bookmarkedPositions.delete(position);
                         return { ok: true, bookmarked: false, message: t('removedStatus') };
                     }
+                    const bookmarkSession = session;
                     const dialogResult = await bookmarkSaveDialog.open({
-                        theme: session?.snapshot.theme ?? 'light',
+                        theme: syncAppearance().theme,
                         userPrompt,
                         existingTitle: userPrompt,
                         currentFolderPath: null,
                         mode: 'create',
+                        onSave: async draft => {
+                            if (settingsDisposed || session !== bookmarkSession) return t('bookmarkUnavailable');
+                            const response = await bookmarksClient.save({
+                                url: input.url,
+                                position,
+                                messageId: input.messageId,
+                                userMessage: userPrompt,
+                                aiResponse: input.markdown,
+                                platform: 'ChatGPT',
+                                ...draft,
+                            });
+                            return response.ok ? null : response.message;
+                        },
                     });
                     if (!dialogResult.ok) return { ok: false, cancelled: true };
-                    const response = await bookmarksClient.save({
-                        url: input.url,
-                        position,
-                        messageId: input.messageId,
-                        userMessage: userPrompt,
-                        aiResponse: input.markdown,
-                        platform: 'ChatGPT',
-                        title: dialogResult.title,
-                        folderPath: dialogResult.folderPath,
-                    });
-                    if (!response.ok) return { ok: false, message: response.message };
                     bookmarkedPositions.add(position);
                     return { ok: true, bookmarked: true, message: t('savedStatus') };
                 },
@@ -478,7 +444,8 @@ async function run(): Promise<void> {
                         sendPort: detachedSendPort,
                         shadow,
                         anchor: anchorWrap || anchorBtn,
-                        theme: session.snapshot.theme,
+                        opener: anchorBtn,
+                        theme: syncAppearance().theme,
                         commentInsert: panel.getCommentExportContext(),
                     });
                 },
@@ -503,8 +470,7 @@ async function run(): Promise<void> {
         });
 
         const snapshot = session.snapshot;
-        const readerTheme = resolveAppearanceTheme(snapshot.theme, settings?.appearance?.themeMode);
-        applyAppearance(createAppearanceSnapshot(readerTheme, getThemeOverrides(settings)));
+        const readerTheme = syncAppearance().theme;
         await panel.show(items, snapshot.startIndex, readerTheme, {
             profile: 'conversation-reader',
             annotationDocument: snapshot.annotationDocument,

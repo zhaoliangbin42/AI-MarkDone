@@ -32,7 +32,7 @@ vi.mock('../../../../src/drivers/content/export/zipBlobs', () => ({
 import { downloadText } from '../../../../src/drivers/content/export/downloadFile';
 import { downloadBlob } from '../../../../src/drivers/content/export/downloadBlob';
 import { zipBlobs } from '../../../../src/drivers/content/export/zipBlobs';
-import { exportTurnsMarkdown, exportTurnsPdf, exportTurnsPng } from '../../../../src/services/export/saveMessagesFacade';
+import { exportTurnsMarkdown, exportTurnsMarkdownZip, exportTurnsPdf, exportTurnsPng } from '../../../../src/services/export/saveMessagesFacade';
 import { printPdf } from '../../../../src/drivers/content/export/printPdf';
 import { renderMessageDocumentPng } from '../../../../src/services/export/messagePngRenderer';
 import type { ChatTurn, ConversationMetadata } from '../../../../src/services/export/saveMessagesTypes';
@@ -104,6 +104,57 @@ describe('exportTurnsMarkdown', () => {
         for (const output of [markdown, pdf, png]) expect(output).not.toContain('const answer');
     });
 
+    it('projects only selected turns and preserves source order and indices in every format', async () => {
+        const readUncheckedSource = vi.fn(() => '[Unchecked](https://example.com/third)');
+        const readUncheckedRichBlocks = vi.fn(() => []);
+        const turns: ChatTurn[] = [
+            { user: 'First', assistant: 'first', assistantSource: '[First link](https://example.com/first)', index: 10 },
+            { user: 'Unchecked', assistant: 'unchecked', index: 20,
+                get assistantSource() { return readUncheckedSource(); },
+                get richBlocks() { return readUncheckedRichBlocks(); } },
+            { user: 'Last', assistant: 'last', assistantSource: '[Last link](https://example.com/last)', index: 30 },
+        ];
+        const selection = [2, -1, 0, 0, 12, 1.5];
+        const options = { t, contentCleanup: { preserveLinks: true, includeCodeBlocks: false } };
+        vi.mocked(downloadText).mockClear();
+        vi.mocked(printPdf).mockClear();
+        vi.mocked(renderMessageDocumentPng).mockClear();
+        vi.mocked(zipBlobs).mockClear();
+
+        for (const exportTurns of [exportTurnsMarkdown, exportTurnsPdf, exportTurnsPng, exportTurnsMarkdownZip]) {
+            expect(await exportTurns(turns, selection, metadata, options)).toEqual({ ok: true, noop: false });
+        }
+
+        const markdown = vi.mocked(downloadText).mock.calls[0]![0].content;
+        const pdf = vi.mocked(printPdf).mock.calls[0]![0].html;
+        expect(vi.mocked(downloadText).mock.calls[0]![0].filename).toBe('My_Title_11,31.md');
+        expect(vi.mocked(printPdf).mock.calls[0]![0].documentTitle).toBe('My_Title_11,31');
+        expect(vi.mocked(downloadBlob).mock.calls.slice(-2).map(([args]) => args.filename))
+            .toEqual(['My_Title_11,31.png', 'My_Title_11,31-offline.zip']);
+        const archive = vi.mocked(zipBlobs).mock.calls[0]![0].files;
+        const conversation = archive.find(file => file.filename === 'conversation.md');
+        const archivedMarkdown = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsText(conversation!.blob!);
+        });
+        for (const output of [markdown, pdf, archivedMarkdown]) {
+            expect(output.indexOf('https://example.com/first')).toBeGreaterThanOrEqual(0);
+            expect(output.indexOf('https://example.com/last')).toBeGreaterThan(output.indexOf('https://example.com/first'));
+            expect(output).not.toContain('Unchecked');
+        }
+        expect(markdown).toContain('exportMessagePrefix:1');
+        expect(markdown).toContain('exportMessagePrefix:2');
+        expect(archivedMarkdown).toBe(markdown);
+        expect(vi.mocked(renderMessageDocumentPng).mock.calls[0]![0].sections).toEqual([
+            { sourceIndex: 10, heading: 'pdfMessagePrefix:1', userText: 'First', assistantMarkdown: turns[0]!.assistantSource },
+            { sourceIndex: 30, heading: 'pdfMessagePrefix:2', userText: 'Last', assistantMarkdown: turns[2]!.assistantSource },
+        ]);
+        expect(readUncheckedSource).not.toHaveBeenCalled();
+        expect(readUncheckedRichBlocks).not.toHaveBeenCalled();
+    });
+
     it.each([true, false])('keeps an empty-source snapshot readable across formats (include code: %s)', async (includeCodeBlocks) => {
         const code = '    first()\n\n\n    ```\n    last()';
         const body = `Answer\n\n\`\`\`\`ts\n${code}\n\`\`\`\``;
@@ -156,7 +207,7 @@ describe('exportTurnsPng', () => {
         expect(res.ok).toBe(true);
         expect(res.noop).toBe(false);
         expect(downloadBlob).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export-message-001.png');
+        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export_1.png');
         expect(zipBlobs).not.toHaveBeenCalled();
     });
 
@@ -173,7 +224,7 @@ describe('exportTurnsPng', () => {
         expect(vi.mocked(renderMessageDocumentPng).mock.calls[0][0].sections).toHaveLength(2);
         expect(zipBlobs).not.toHaveBeenCalled();
         expect(downloadBlob).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export-messages.png');
+        expect(vi.mocked(downloadBlob).mock.calls[0][0].filename).toBe('PNG_Export_1-2.png');
     });
 
     it('packages only hard-limit multipart artifacts into a ZIP download', async () => {
@@ -198,17 +249,17 @@ describe('exportTurnsPng', () => {
         expect(zipBlobs).toHaveBeenCalledWith({
             files: [
                 expect.objectContaining({
-                    filename: 'PNG_Export-part-001-of-2.png',
+                    filename: 'PNG_Export_1-2-part-001-of-2.png',
                     chunks: expect.any(Array),
                 }),
                 expect.objectContaining({
-                    filename: 'PNG_Export-part-002-of-2.png',
+                    filename: 'PNG_Export_1-2-part-002-of-2.png',
                     chunks: expect.any(Array),
                 }),
             ],
             signal: undefined,
         });
-        expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({ filename: 'PNG_Export-png.zip' }));
+        expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({ filename: 'PNG_Export_1-2-png.zip' }));
     });
 
     it('reports one render job followed by the final download', async () => {

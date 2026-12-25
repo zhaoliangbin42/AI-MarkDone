@@ -36,6 +36,84 @@ function withDom(html: string, url: string, fn: () => void): void {
 }
 
 describe('ChatGPTAdapter injection contract', () => {
+    it('includes the action scope itself when rejecting a contradictory legacy owner', () => {
+        withDom(`<main><div data-content-search-turn-key="fallback-turn-0">
+            <div data-message-author-role="assistant" data-message-id="a2">
+                <div id="target" data-chatgpt-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1">Nested body</div>
+                <div class="turn-action-controls"><button aria-label="Copy">Copy</button></div>
+            </div>
+        </div></main>`, 'https://chatgpt.com/c/mock', () => {
+            expect(new ChatGPTAdapter().getToolbarAnchorElement(document.getElementById('target')!)).toBeNull();
+        });
+    });
+
+    it('retains a verified embedded research surface inside the same native reply owner', () => {
+        withDom(`<main><div data-content-search-turn-key="fallback-turn-0">
+            <div id="target" data-chatgpt-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1">
+                <div data-conversation-screenshot-content><iframe title="internal://deep-research"></iframe></div>
+            </div>
+            <div class="turn-action-controls"><button aria-label="Copy">Copy</button></div>
+        </div></main>`, 'https://chatgpt.com/c/mock', () => {
+            const row = document.querySelector('.turn-action-controls');
+            expect(new ChatGPTAdapter().getToolbarAnchorElement(document.getElementById('target')!)).toBe(row);
+        });
+    });
+
+    it.each([
+        '<div data-message-author-role="assistant" data-message-id="a2">Different legacy body</div>',
+        '<div data-chatgpt-search-unit-key="fallback-turn-0:3:assistant" data-chatgpt-search-message-ids="a1">Duplicated detached owner</div>',
+    ])('rejects a native action-row scope containing a second physical reply', (otherBody) => {
+        withDom(`<main><article data-turn="assistant"><div data-content-search-turn-key="fallback-turn-0">
+            <div id="target" data-chatgpt-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1">First answer</div>
+            ${otherBody}
+            <div class="turn-action-controls"><button data-testid="copy-turn-action-button">Copy</button></div>
+        </div></article></main>`, 'https://chatgpt.com/c/mock', () => {
+            expect(new ChatGPTAdapter().getToolbarAnchorElement(document.getElementById('target')!)).toBeNull();
+        });
+    });
+
+    it('does not fall back to a legacy button after rejecting ambiguous native action rows', () => {
+        withDom(`<main><article data-turn="assistant"><div data-content-search-turn-key="fallback-turn-0">
+            <div id="target" data-chatgpt-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1">First answer</div>
+            <div class="turn-action-controls"><button data-testid="copy-turn-action-button">Copy 1</button></div>
+            <div class="turn-action-controls"><button data-testid="copy-turn-action-button">Copy 2</button></div>
+        </div></article></main>`, 'https://chatgpt.com/c/mock', () => {
+            expect(new ChatGPTAdapter().getToolbarAnchorElement(document.getElementById('target')!)).toBeNull();
+        });
+    });
+
+    it('rejects a turn-level action row shared by different assistant identities', () => {
+        withDom(`<main><div data-content-search-turn-key="fallback-turn-0">
+            <div data-chatgpt-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1">First answer</div>
+            <div data-chatgpt-search-unit-key="fallback-turn-0:2:assistant" data-chatgpt-search-message-ids="a2">Different answer</div>
+            <div class="turn-action-controls"><button aria-label="Copy">Copy</button></div>
+        </div></main>`, 'https://chatgpt.com/c/mock', () => {
+            const adapter = new ChatGPTAdapter();
+            for (const message of document.querySelectorAll<HTMLElement>(adapter.getMessageSelector())) {
+                expect(adapter.getToolbarAnchorElement(message)).toBeNull();
+                expect(adapter.injectToolbar(message, document.createElement('div'))).toBe(false);
+            }
+        });
+    });
+
+    it('does not borrow another search turn or a user-message action row', () => {
+        withDom(`<main>
+            <div data-content-search-turn-key="fallback-turn-0">
+                <div data-chatgpt-search-unit-key="fallback-turn-0:1:assistant" data-chatgpt-search-message-ids="a1">First answer</div>
+                <div class="turn-action-controls"><button aria-label="Copy">Copy</button></div>
+            </div>
+            <div data-content-search-turn-key="fallback-turn-1">
+                <div data-chatgpt-search-unit-key="fallback-turn-1:0:user" data-chatgpt-search-message-ids="u2">Prompt<div class="turn-action-controls"><button>Copy message</button></div></div>
+                <div data-chatgpt-search-unit-key="fallback-turn-1:1:assistant" data-chatgpt-search-message-ids="a2">Second answer</div>
+            </div>
+        </main>`, 'https://chatgpt.com/c/mock', () => {
+            const adapter = new ChatGPTAdapter();
+            const message = document.querySelector<HTMLElement>('[data-chatgpt-search-message-ids="a2"]')!;
+            expect(adapter.getToolbarAnchorElement(message)).toBeNull();
+            expect(adapter.injectToolbar(message, document.createElement('div'))).toBe(false);
+        });
+    });
+
     it('fails closed for generation and scrolling when marked page owners nest', () => {
         const html = `<div data-app-shell-active-page="true"><main>
             <div data-message-author-role="assistant" data-message-id="current"><div class="markdown prose">Current answer</div></div>

@@ -1,5 +1,99 @@
 # Architecture Current State (As-Is)
 
+### Library selection and editing (2026-12-12)
+
+The Library owns transient selection, committed search text and the active
+annotation editor. Search excerpts are DOM text projections of visible rows.
+Bookmark selection identity is stricter than import deduplication. Content and
+background share the selection digest in `core/bookmarks/selection.ts`.
+The background validates it against current records in the storage queue.
+Annotations and highlights retain per-record revisions. Folder dialogs capture
+the catalog revision when opened. No draft, index or selection schema is added.
+
+### ChatGPT runtime and surface ownership (2026-12-12)
+
+Reader applies text size, reading width, full screen and panel geometry to the
+mounted shell. During a layout change it temporarily anchors the first visible
+Markdown block, preserving the fraction read inside a tall block or the gap
+above the next block. A bottom-aligned view stays at the bottom. No DOM
+references enter the per-item progress history. The outline uses document
+order and live heading positions to locate the active section.
+
+Conversation search retains source indices and UTF-16 offsets for later result
+pages within the current search task and the existing 10,000-match cap.
+While a hit is being located, revisions to unrelated turns defer the results
+refresh. Navigation still validates document, projection, identities and the
+selected role's text before resolving an occurrence in the mounted DOM.
+
+`src/runtimes/runtimeAppearance.ts` resolves the effective theme and normalized
+appearance for the ChatGPT and separate Reader runtimes. A fixed preference
+wins over host theme detection. The page marker is repaired even on an
+unchanged snapshot. Each owned ShadowRoot receives the effective theme marker
+and scoped token sheet together. Async openings and Reader preference writes
+must keep the latest accepted appearance.
+
+An appearance broadcast updates Reader tokens in place. A size change also
+repositions controls and annotations. When a local answer first acquires pool
+metadata, the open Send editor can stay mounted only for the same confirmed
+conversation, assistant identity, item ID, question, reply and source, with
+no rich blocks. The workflow, actions, pager, scroll keys and annotations
+still update. Other replacements keep the normal content lifecycle.
+
+Settings and Library remain available during platform suspension. Only the
+enabled runtime applies behavior and directory preferences to ChatGPT. Resume
+uses the incoming snapshot, resets the applied-settings fingerprints and binds
+annotation composition again. Editing and Prompt completion consume the same
+input reference from `ChatGPTComposerBindingSource`. Replacement resets
+composition state on both consumers. A non-default thread width waits for an
+eligible element by inspecting changed ancestors and inserted subtrees, then
+disconnects. None of these paths owns message discovery.
+
+`AppearanceScope` reuses the most recent generated ShadowRoot token text.
+`shadow.ts` replaces an adopted sheet in the original cascade slot. Missing
+styles are reattached when requested again. Toolbar and overlay root owners
+release registered styles on terminal teardown. Nested dialogs use their
+panel's material sheet. See [surface contracts](../design.md) for composition
+order, keyboard ownership and the standalone fallback. Reader session messages
+and the single conversation pool are unchanged.
+
+Reader preferences share one writer across the page and separate Reader.
+Only changed fields are queued. Acknowledged settings are the base for local
+previews and failed updates roll back to that base. Settings navigation uses
+declared groups and one editor per preference. Page shortcuts yield to handled
+events, native dialogs, editable fields outside the command scope and IME.
+The Reader send box keeps its scoped shortcuts.
+
+> **Content runtime performance and toolbar attachment (2026-11-12)**
+>
+> ChatGPT discovery retains the same PageIndex → HostMonitor → Repository →
+> Surface authority and admission checks. One synchronous discovery batch now
+> reuses parent/child adjacency indices and `SiteAdapter.captureStreamingState()`;
+> the returned predicate must not be retained across events or awaits. Standalone
+> streaming checks still read the current active page. HostMonitor resolves dirty
+> rounds through one batch-local slot index and preserves post-compile owner/epoch
+> checks. Repository reuses exact digests only for its own normalized immutable
+> turns; content-token hashing, atomic validation and retention are unchanged.
+>
+> Native search-unit replies can use a unique official action row directly under
+> their owning turn. That scope must contain only the same physical, exact-ID
+> reply; mixed owners and multiple native rows fail closed. Toolbar reconciliation
+> repairs a connected host outside its current anchor and rebinds actions when a
+> message element is replaced. Optional word-count failure cannot interrupt later
+> toolbar mounting. Locale refresh updates existing controls; exact-text numeric
+> word counts have a bounded disposable cache separate from retained content.
+>
+> Page/Reader outlines retain their existing geometry and navigation semantics,
+> batch layout reads before writes where applicable, and update only changed
+> active controls. Directory display projection is cached by document/projection/
+> content token while bookmark and materialization facts continue to refresh.
+> AnnotationPanel loads sanitized Markdown rendering through the existing
+> extension-origin feature facade when rich content is actually shown. Successful
+> first opening waits for formatted cards; failure keeps the full quote fallback.
+> Card reuse preserves focus and scroll, and late work is fenced by the latest
+> open/document intent. Search uses cancellable time slices and commits the same
+> complete ordered results; its 6ms slice budget is not a hard limit on one atomic
+> semantic parse. No storage, settings schema or runtime protocol changes.
+
 > **Closed formula copy (2026-10-14 follow-up)**
 >
 > Strict atomic selection treats rendered math as opaque. Once a non-collapsed
@@ -132,8 +226,9 @@
 > resource lease. Current production message PNG still renders in content
 > runtime, not the legacy extension iframe message job.
 >
-> Page Reader hydrates only rich slots with render/identity fences. Detached
-> Reader uses sender-bound versioned metadata requests and a lightweight
+> Page Reader hydrates only rich slots with render/identity fences. Both Reader
+> views prefer a sanitized SVG image and can retry the prepared PNG after a
+> decode failure. Detached Reader uses sender-bound versioned metadata requests and a lightweight
 > extension-origin binary relay; runtime/session storage never carries bitmap
 > base64, byte arrays or page-owned Blob URLs. Sources/assets stay transient.
 > Its source-side asset manager is loaded only on an explicit asset RPC through
@@ -218,8 +313,8 @@
 > display keys can be renumbered. The Repository and
 > the single `ChatGPTPageIndex` are joined by
 > `ChatGPTConversationSurface` for Directory, Reader and multi-message Export.
-> The legacy explicit `?message=` reload remains a manual control; current host
-> versions need not expose its former navigation skeleton. It never starts a
+> The directory uses an empty `?message=` for manual refresh or once on eligible
+> conversation entry. Current host versions need not expose its former navigation skeleton. It never starts a
 > whole-history DOM sweep. Toolbar and
 > current-message actions use mounted PageIndex facts and current DOM directly,
 > without waiting for source or full-history admission. Formula actions remain
@@ -341,7 +436,7 @@
 - 入口：`src/runtimes/content/entry.ts`
 - 当前职责：
   - 先按 URL 分流：ChatGPT 进入完整 content runtime；Gemini、Claude、DeepSeek 进入 formula runtime；未知 host 不启动页面能力
-  - 为 ChatGPT 选择当前站点 adapter
+  - 在完整 ChatGPT runtime 里装配唯一的 ChatGPT adapter、PageIndex、Host Monitor、Repository 和 Conversation Surface。运行时设置停用暂停活跃采集和恢复监听，重新启用接回同一会话池。页面真正卸载时释放 runtime。
   - 初始化 theme、math click、send controller，以及 Reader / Bookmarks / export / Copy PNG 的轻量 lazy ports
   - 初始化 bookmarks controller 与 message toolbar orchestrator；重型 panel / dialog / renderer 实现不进入页面启动图
   - ChatGPT 完整 runtime 与 Gemini/Claude/DeepSeek formula runtime 都监听 background 发来的 `ui:toggle_toolbar`；ChatGPT 切换完整 BookmarksPanel，formula runtime 允许复用全局书签管理面板作为扩展图标入口
@@ -350,11 +445,12 @@
 
 当前 content feature 加载边界：
 
-- `content.js` 仍是 manifest 直接声明的 classic content script，只包含站点启动、controller、port 与 lazy loader；`ReaderPanel`、`BookmarksPanel`、`SaveMessagesDialog`、`BookmarkSaveDialog`、Copy PNG 和公式资产 renderer 实现不得被它静态导入。
+- `content.js` 是 manifest 声明的 classic 启动脚本，通过固定扩展地址加载 `content-runtime.js`。Reader、Bookmarks、Save Messages、Bookmark Save、Copy PNG 和公式资产动作的实现保持在启动静态闭包之外。构建会检查启动闭包的模块归属。
 - `src/runtimes/content/lazyContentFeatures.ts` 通常在真实用户动作首次调用对应 port 时，通过 `browser.runtime.getURL(extensionAssets.contentFeaturesEntry)` 动态导入扩展自身的 `content-features.js`；ChatGPT 在已有 verified snapshot、页面可见且空闲时允许对 Reader/export 做一次受控预热。两条路径共享 module promise；加载失败会清空 promise，允许下一次用户动作重试。
-- `content-features.js` 是保留公开导出的 ES module facade；每个 facade 方法再按 Reader、Bookmarks、Save Messages、bookmark save、Copy PNG 或公式资产动作的实际触发分别加载对应 chunk。它与 detached `reader.js` 在同一个 Rollup graph 中构建，以共享 Markdown / Reader 依赖而不复制整套 renderer。
+- `content-features.js` 保留按用户动作分别加载功能的 ES module interface。`content-runtime.js`、这个入口和 detached `reader.js` 共用一个 Rollup graph，因此共享依赖在同一个扩展包中只编译一次。
 - `content-features.js` 与 `content-feature-chunks/*.js` 只作为受控 web-accessible extension resources 暴露给受支持 host。chunk preload 必须用 `import.meta.url` 解析到扩展 origin，禁止退化为 ChatGPT host-origin 请求。
-- classic `content.js` 与 lazy `content-features.js` 属于独立 module graph，各自持有 i18n module state。content runtime 必须把当前 storage-backed locale 同步给 `ContentFeatureModuleLoader`；loader 在创建任何 Reader、Bookmarks、Settings、Save 或 Copy PNG surface 前等待 lazy graph 完成同一 locale 应用，不能只依赖设置变化后的局部 `setLocale()`。
+- `ContentFeatureModuleLoader` 仍等待已保存语言应用完成后再创建界面。页面启动和延迟模块可共用同一页面的 i18n 实例，detached Reader 在自己的扩展文档内独立初始化。
+- Pending Reader, Bookmarks, and Save Messages presentation tracks the latest open/close intent independently of the shared module import. A close or a superseding open invalidates the old presentation. Runtime disable closes Reader and Save Messages. The extension-action Bookmarks entry remains available while the page runtime is disabled. Pure SVG conversion can use the imported feature module before UI locale synchronization and checks cancellation on both sides of loading.
 - 快捷键规则与默认值统一在纯 `src/core/shortcuts/*`；settings schema 6 的 `shortcuts` 保存总开关、用户覆盖与停用列表。缺省覆盖恢复平台默认，`null` 表示空绑定，单项停用保留原组合；旧复制和方向键偏好迁移保留。`ChatGPTShortcutController` 只负责页面分发，复制、注释/高亮与导航仍由既有 owner 执行；Reader 在自己的 document/selection 上执行同一命令，lazy port 缓存并重放最新配置。
 - 页面快捷键在编辑控件、输入法组合、录制器或已有弹层拥有键盘时让行。`attachDialogKeyboardScope` 在 light-DOM host 标记 `data-aimd-keyboard-scope`，卸载时按 token 移除，使 classic 页面 controller 也能识别 lazy Reader / modal 的键盘所有权，不依赖跨 module graph 共享内存栈。
 - 原生主修饰键 `C` 仍通过 `keydown → copy` 意图交给 Atomic Selection 的最终 clipboard writer；其他已绑定复制组合走显式用户手势下的 canonical Markdown 写入。调度器只有在功能 owner 确认可执行后才认领按键，不模拟按钮点击，也不新增选区监听、内容池或浏览器 `commands`。
@@ -366,7 +462,8 @@
 - 入口：`src/runtimes/background/entry.ts`
 - 当前职责：
   - 响应 content 发起的 protocol request
-  - 路由到 bookmarks handler / settings handler
+  - 协议校验通过后直接分发到对应请求类别的 handler
+  - 通过 `src/drivers/background/browserOperations.ts` 统一使用 Chrome callback 和 Firefox Promise 调用，校验 background 发给 tab 的回执
   - 处理 action icon/popup 状态：supported hosts 保持 active/no-popup 并通过 `ping -> ui:toggle_toolbar` 路由到 content runtime；其它页面显示 unsupported popup
   - 通过 `readerSession:*` protocol 为 detached Reader extension page 维护 `sessionId + sourceTabId + readerTabId` 绑定，并把 refresh/draft/beforeSend/send/locate 请求路由回源 ChatGPT content runtime
   - 对已关闭、discard/freeze 恢复中、content script 暂不可达的 tab 做 best-effort 静默降级
@@ -380,7 +477,8 @@
 - 平台契约：`src/contracts/platform.ts`
 - 存储契约：`src/contracts/storage.ts`
 - 当前（2026-09-25）完整本地导出是 4.0 资料库文件：保留原书签字段，并加入含空目录的书签文件夹路径、已持久化高亮/注释 bundle、共享组织目录。`bookmarks:export/import` 的完整资料库入口与新云快照 v3 共用 `captureLibraryExport`、4.0 校验和 `applyLibraryExport` 安全合并；旧数组、2.0/3.0 本地书签文件及旧云快照仍可读取，旧格式只影响书签。新云快照在 background storage queue 中捕获一致数据，云端保留原有 Drive 路径与授权链路；显式替换先保存完整本地应急快照。运行时临时注释、设置及 Prompt Library 不在备份范围内。决策边界见 `docs/adr/ADR-0031-complete-library-cloud-backup.md`。
-- Google Drive 书签备份位于 Settings → Data Management → Google Drive Backup。本地导出位于 Settings → Data Management → Local Backup。Google Drive Backup v1 不会实时双向更新，而是用户主动触发的不可变 bookmark snapshot 备份/安全合并恢复：本地读取与恢复写入仍通过 bookmarks storage/index 与 background storage queue，Drive 副作用经 `cloudBackup:*` runtime protocol 和 background provider 执行。Chromium build 使用 manifest `oauth2` 作为 `chrome.identity.getAuthToken` 的 Google OAuth SSOT，先按能力调用浏览器托管身份缓存，失败时再用 Web application OAuth client 与 `identity.getRedirectURL()` 走 `identity.launchWebAuthFlow`；Firefox 使用同一 WebAuth fallback，Firefox allizom redirect 会转成 MDN 允许的 loopback redirect。OAuth client ID 只标识 AI-MarkDone 这个公开应用，不携带开发者 Google 账号登录态；用户安装后授权的是当前浏览器/profile 中自己的 Google 账号。连接前 UI 会先显示 AI-MarkDone 的简短确认，用户确认后才启动 Google 授权。连接后本地状态只保存 Drive `about.get` 返回的账号摘要（邮箱、显示名、头像 URL）用于用户确认，不把 refresh token、cookie 或 Google account id 写入 extension storage。浏览器 identity cache 管理长期授权体验；provider 只把短期 access token 缓存在 extension local storage，过期前用于抗 service worker 重启。
+- 「设置 → 数据与备份」提供本地导出和 Google Drive。每次手动备份新建独立文件。后台通过 `cloudBackup:*` 协议和共享 Drive 操作队列串行处理手动请求，保留旧快照的读取、预览与确认合并。详见 [ADR-0034](../adr/ADR-0034-manual-library-backup.md)。
+- 连接前先显示确认。Chrome 使用 manifest `oauth2` 和浏览器身份缓存，WebAuth 回退与 Firefox 共用扩展重定向。仅用户主动操作可弹出登录流程。连接摘要和本地短期令牌不进入偏好同步或资料库文件。详见 [运行时协议](RUNTIME_PROTOCOL.md)。
 
 当前 content ↔ background 协议已经具备：
 
@@ -409,7 +507,7 @@
 - ChatGPT 内容发现采用 **5.3 GET seed + 官方 action row/DOM fallback + `?message=` 官方导航骨架 + 标签页内多会话池 + 原子 Surface**。`ChatGPTConversationContentRuntime` 统一处理初始化、PageIndex 事实、会话身份、History 事件、`pageshow`、`resume` 与 visible 恢复。Chrome/Firefox 的 document-start bridge 只观察宿主自己的 same-origin GET；扩展主动 conversation GET/POST 恒为零，不恢复旧 Settings Retry 或 Graph UI。
   - `ChatGPTConversationHostMonitor` 只订阅唯一 `ChatGPTPageIndex` observer。普通启动和 `?message=` 触发都只捕获当前已挂载且具备非空 assistant DOM、旧版 `data-message-id` 或新版 `data-chatgpt-search-message-ids` 稳定身份、已连接官方复制 action row、且不在生成状态的消息。不会为了补全历史逐条滚动页面；缺少官方导航或正文时保持 partial/get，不轮询、不建立第二 source。400ms quiet coalescing 最多延后 1000ms，持续 hydration 不能无限阻止已取得正文发布；这是发布延迟上界，不是 discovery 截止时间。同一 document 内的 immutable clones 不因无关消息造成 PageIndex revision 改变而整批丢弃，而是在发布后安排下一次 capture；route/dispose fence 仍拒绝旧 document 工作。
   - 每条首次获得或真实变化的消息只 clone 当前 user/assistant 根一次，经既有 Adapter 规范化并各转换一次 Markdown。完整 user/assistant pair 成功编译后，同一稳定 assistant ID 的纯结构虚拟化重挂只更新 mounted 顺序与 host surface，不重复 clone/compile；content/identity mutation、late user-body hydration、generation completion、页面生命周期重扫仍重读。assistant-only capture 因后续可能恢复 user prompt，不进入这项跳过条件。user prompt 是 best-effort，可为空或未挂载；assistant ID 与非空正文是最低准入条件。公式/代码不做预扫描，编译器不做第二次全文语义签名比对，只保留基础节点、输入、输出和执行时间预算。
-  - Repository 按 `assistantMessageId` 维护一个共享正文 Map，同时保留 provisional GET source order 与 DOM 旧版 `data-turn-id-container` 或新版 `data-turn-key` slot 骨架：GET order 提供初始可用投影，DOM identity overlap 可校正顺序；缺少重叠时，当前 scroll root 的批次位置提示可把完整正文暂放在已获得内容之前或之后，后续真实 mounted 顺序继续校正。精确身份、配对、同时存在的 owner 冲突或不可发布的 V1 投影才整批拒绝。正文按所属 `hostSlotId` 原位填充，同 ID 同 Markdown 不发布，DOM body 覆盖 GET body，late user/assistant body 按原绑定更新。公共 V1 只投影已获得正文并重新稠密化 ordinal，空槽增长本身不改变 `contentToken`。`conversation-turn-N` 只属于宿主当前状态，不作为 identity 或排序数字；DOM 虚拟化移除不删槽位或正文。内部 `Map<conversationKey, ConversationPool>` 支持 SPA A→B→A 恢复，刷新页面后清空。普通 DOM 快照为 `partial`，GET seed 为 `get`；当前 runtime 不通过自动全量 DOM sweep 发布 `complete`，新槽位按是否仍有有效 GET seed 降回 `get` 或 `partial`。
+  - Repository 按 `assistantMessageId` 维护一个共享正文 Map，同时保留 provisional GET source order 与 DOM 旧版 `data-turn-id-container` 或新版 `data-turn-key` slot 骨架：GET order 提供初始可用投影，DOM identity overlap 可校正顺序；缺少重叠时，当前 scroll root 的批次位置提示可把完整正文暂放在已获得内容之前或之后，后续真实 mounted 顺序继续校正。按 [ADR-0035](../adr/ADR-0035-conversation-order.md) 保留同窗先后约束，局部生成证据可校正末条位置。身份、配对、同时存在的 owner、已证实的先后关系冲突或不可发布的 V1 投影均整批拒绝。正文按所属 `hostSlotId` 原位填充，同 ID 同 Markdown 不发布，DOM body 覆盖 GET body，late user/assistant body 按原绑定更新。公共 V1 只投影已获得正文并重新稠密化 ordinal，空槽增长本身不改变 `contentToken`。`conversation-turn-N` 只属于宿主当前状态，不作为 identity 或排序数字；DOM 虚拟化移除不删槽位或正文。内部 `Map<conversationKey, ConversationPool>` 支持 SPA A→B→A 恢复，刷新页面后清空。普通 DOM 快照为 `partial`，GET seed 为 `get`；当前 runtime 不通过自动全量 DOM sweep 发布 `complete`，新槽位按是否仍有有效 GET seed 降回 `get` 或 `partial`。
   - 当前消息 Toolbar、word count、whole-message Copy、Reader fallback 与单消息 Export fallback 在用户动作时读取对应已挂载 DOM，不等待 Repository。跨消息 Reader、Save Messages、Directory 和后续目录能力仍消费 `ConversationContentSourceV1` 有序池；书签提交继续要求 canonical identity 与已证明 position。公式点击复制及 PNG/SVG/MathML 直接使用公式 DOM 与 parser Adapter。
   - `src/contracts/semanticContent.ts` + `src/services/semantic-content/SemanticContent.ts` 是 provider-neutral Semantic Content Module：输入 canonical Markdown、revision、coverage 与 provenance，输出 AI-MarkDone 自有不可变节点、UTF-16 半开 source spans、plain text、Reader units/outline 与 canonical/fragment projections。unified/remark 只属于实现；DOM、Range、browser global、platform id、host selector、clipboard 与 UI 不进入该 Module。
   - `ContentSurfaceAdapter` 只在拖选阶段定位同一非流式 assistant message 的原生 Range。复制或注释动作发生时，`PageMarkdownSelectionResolver` 优先使用可用的 canonical `SurfaceProjection`；若池尚未收录、token 已变化或缓存正文不可用，则从仍连接的 owning message DOM 构建当前 Markdown。跨消息、detached 或 streaming selection 仍 fail closed；拖选期间不编译 Markdown。
@@ -422,7 +520,7 @@
   - 右下角旧的 `ChatGPTTopScrollController` 已删除。`ChatGPTMessageStepperController` 复用原有 lower-right host，提供“刷新消息导航”按钮；点击后通过共享 route helper 设置空 `message` 参数并刷新当前 ChatGPT conversation。旧 `autoTopTimeoutMs` 设置、滑块和到顶采样逻辑不再存在。
   - ChatGPT conversation route 识别只由共享 route helper 定义；内容发现的路由生命周期只由 `ChatGPTConversationContentRuntime` 持有。Directory、Toolbar、Stepper 与 Conversation Surface 信任 Runtime 已绑定的 page/canonical document，不再各自重解析 URL 来判断内容是否可用；内容链路没有 500 ms RouteWatcher。其它非内容功能若仍使用共享 RouteWatcher，不构成正文发现输入。
   - `ChatGPTDirectoryController` + `ChatGPTDirectoryRail` 是新安装默认开启、现有用户保留开关状态的 ChatGPT right-side surface，由 `chatgptDirectory.enabled` 控制。目录宿主在 Runtime 初始化时独立挂载到 `document.body`，使用与 lower-right controls 相同的 page-level fixed portal；body 尚未创建时才暂挂到 `document.documentElement`。Directory 生产路径只订阅一个 Surface Frame，并在一次 `reconcile(frame)` 中同时更新条目、可见性、DOM geometry、书签投影与 active observer，因此不存在“Shadow DOM 已有条目但 rail 仍隐藏”的独立状态。所有 obtained turns 都进入目录；未挂载项保留条目，挂载项使用完整 message group 计算高亮。当前 DOM hydration window 变小不得缩短目录。无 canonical ID 时目录仍工作，但不读取消息书签状态。rail/preview 几何与官方导航隐藏规则保持原有 tokenized、fail-open 边界，不修改官方 DOM，也不影响 Reader、Save Messages、复制或书签存储。
-  - `ChatGPTMessageStepperController` 是独立于 directory rail 的轻量 lower-right surface：它以单个圆形品牌按钮收起，悬停、焦点或点击向左展开玻璃抽屉，内部按原顺序提供管理面板入口、当前页面收藏、独立阅读器、Prompts、刷新消息导航及 Input Enhancement；上一条/下一条按钮仍由该 controller 管理行为与状态，但交由 Directory 独立停靠在页面右下角、品牌按钮上方，竖排为上/下箭头，不进入抽屉或 pin 选项。Escape/外部点击收起，内部焦点保持展开，窄屏可横向滚动，减少动画设置关闭过渡。刷新消息导航按钮只调用共享 `?message=` route helper 并刷新，不执行滚动寻迹；其余按钮和左右键导航保持现有设置与安全边界。
+  - `ChatGPTMessageStepperController` 是独立于 directory rail 的轻量 lower-right surface：它以单个圆形品牌按钮收起，悬停、焦点或点击向左展开玻璃抽屉，内部按原顺序提供管理面板入口、当前页面收藏、独立阅读器、Prompts 及 Input Enhancement；刷新消息目录、上一条与下一条仍由该 controller 管理行为与状态，但交由 Directory 在右下角品牌按钮上方依次竖排，不进入抽屉或 pin 选项。Escape/外部点击收起，内部焦点保持展开，窄屏可横向滚动，减少动画设置关闭过渡。刷新消息目录按钮调用共享 `?message=` route helper 并刷新，不执行滚动寻迹；其余按钮和左右键导航保持现有设置与安全边界。
   - `ChatGPTComposerEditingController` 继续持有官方 composer 绑定、键盘优先级、列表删除和公式助手，观察与编辑链路不变。配置入口已迁入 Settings 的 Input & Prompts 分类；总开关显示 `available && enabled`，主动开启才使两项都满足，关闭保留子项值。不再挂载加号旁增强按钮、配置弹层或单独语法弹层。
   - composer 事件优先级固定为 IME/重入放行 → 已打开公式联想 → Cmd/Ctrl + Enter 发送与 Shift + Enter 宿主行为 → 已启用列表类型的 Backspace/Delete → 已启用粗体快捷键 → 普通 Enter。Enter 换行关闭时，普通文本 Enter 交还 ChatGPT，只有命中已启用真实列表类型才拦截。行前缀只做廉价候选检查，`markdownListEditing` 继续以 Lezer CommonMark AST 确认 `OrderedList` / `BulletList → ListItem`；有序/无序开关分别关闭对应类型全部规则。续写、拆分、空项退出、连续 sibling 重编号、loose list、引用、嵌套、等宽 marker 删除、二次合并和完整中间行删除继续共用纯规则与一个 native range edit；代码块、伪 marker、跳号边界、IME 和失败编辑交还宿主，不允许 `replaceChildren` 重建 ProseMirror。
   - Cmd/Ctrl + B 仍只写入或移除可见 `**`。公式联想和公式预览是独立能力：只开联想时只按需加载 `vendor/latex-workshop/formula-snippets.json` 且不调用 renderer；只开预览时只渲染 `$...$` / `$$...$$` 浮层且不加载目录；两者都关时不调度 scanner、目录或 renderer。目录继续来自固定 LaTeX Workshop upstream commit 的 1,250 条离线筛选项，不读取 `at-suggestions.json`、不实现 `@` 语法；候选和 Prompt autocomplete 复用 `ComposerSuggestionList`，公式插入只走 native range port。当前不接入 Reader，也不提供输入框内富文本、表格辅助、`\\(...\\)` / `\\[...\\]` 或用户宏。
@@ -445,7 +543,7 @@
   - ChatGPT adapter 的 observer container 契约由唯一 `ChatGPTPageIndex` 持有；conversation root 替换、typed identity、完成 action anchor、Deep Research hydration 与当前 DOM anchor 都从这一个 Page Monitor 投影。`MessageToolbarOrchestrator` 在 ChatGPT 生产组合中不创建 `MutationObserver`、`RouteWatcher`、`ScanScheduler` 或 targeted recovery timer，只订阅 `ChatGPTConversationSurface`。只要 assistant 已退出 streaming、官方 action row 与消息 DOM 仍 connected，即使 Repository 尚未发布该 turn，也立即在该官方 anchor 挂载工具栏；词数和当前消息动作按需读取该消息 DOM。无 canonical ID 或 pool-proven position 时正文操作继续可用，书签 action 被禁用；identity promotion 后原位恢复。anchor 卸载时移除、稳定重挂时保持单例。`dirtyMessages + incremental reconcile` 仅为非 ChatGPT adapter 的现有兼容生命周期。
   - ChatGPT toolbar record 以 logical turn 的 `primaryMessageEl` 为唯一 identity；同一回复内多个 assistant segment 共享一个官方 action row 时，full 与 incremental reconcile 都必须先归一到该 turn，不能各自创建并争抢 toolbar host。
   - 每条 `MessageToolbar` 的常态 Shadow DOM 只保留立即可用的动作与状态结构；仅 Copy PNG 等次级任务真正开始时，才按需创建 `TaskProgressPanel` 子树和对应 CSS。`TooltipDelegate` 在调用方明确 `upgradeTitles: false` 时只保留事件委托，不创建无效 `MutationObserver`。这些延迟资源不得改变 hover 入口、取消、进度、完成反馈、主题 token 或 dispose 行为。
-  - `drivers/content/virtualization/*` 与相关设计文档目前只保留为历史实验资产，不构成现行 shipping path
+  - 旧实验的 DOM placeholder、subtree compaction、流式隔离与对应启动入口已移除。现用的宿主虚拟化适配仍由 PageIndex、Host Monitor 和 Surface 处理。
 
 ChatGPT 内容发现与页面交互必须保持一个内容池、一个 PageIndex、一个原子 Conversation Surface，以及一个独立的局部选择证明：
 
@@ -490,6 +588,7 @@ flowchart TD
 - ChatGPT 已获得正文、当前顺序与 typed message identity 只由 `ConversationContentRepository` 的 V1 snapshot 负责；React props、内部 store 与消费者侧独立缓存不得恢复成第二套正文池。当前已观察 DOM 消息可消费，未挂载、未加载的隐藏历史不属于当前池，也不得被伪称为已获得。
 - ChatGPT snapshot 可能包含官方页面渲染层已经消化掉的内部 annotation token，例如 entity metadata 或 GenUI math widget；这些 token 必须在 snapshot Markdown normalizer 层转换/清理，而不是依赖 Reader renderer 或 DOM fallback 后处理。
 - Directory、Stepper 与同页 Navigation 只消费 `ChatGPTConversationSurface`；Frame 把冻结的 V1 order 与当前 connected anchors/assistant-only projections 按 typed identity 原子连接。Toolbar 只消费同一 Frame 的官方 anchor/streaming facts，并在显式当前消息动作时读取该 anchor 对应 DOM，不另建内容池。Reader locate、Bookmark Go 与 pending navigation 复用由同一 Frame 投影的 Materialization/Navigation ports。旧 `ChatGPTConversationIndex`、独立 `ChatGPTConversationMaterialization` 与 Discovery Coordinator 已删除；任何消费者都不得重新建立累积 Content/PageIndex join。Prompt 文本、URL 文本和 DOM-local position 永远不是消息 identity。
+- An append-only Reader update commits one validated suffix synchronously and updates pagination without replacing the current body. Replacement continues through the existing identity-preserving render path. Directory display settings and preview toolbar configuration are applied only when their effective inputs change.
 - Directory、Stepper 与消息工具栏 host 使用统一 Surface consumer marker。ChatGPT hydration 若移除这些扩展自有节点，唯一 `ChatGPTPageIndex` observer 只发布一次 surface lifecycle fact，由消费者从当前 Frame 重建；不得为自愈增加消费者 Observer、重新读取正文或改变 content token。逐字符 content mutation 只进入 Host Monitor dirty 合并，不触发 Surface 重建或 PageIndex topology 重扫。
 - ChatGPT Reader 打开后的内容页集来自当前 Repository snapshot。已经进入池但后来未挂载的轮次仍属于 Reader；新加载或同 ID 更新的 DOM 正文通过同一池发布。异步结果写入前仍校验 route token、projection 与 content token。
 - 四个职责固定：V1 Repository/Source 回答“当前已获得内容是什么”；`ChatGPTConversationSurface` 回答“这些内容当前如何挂载以及有哪些 pending UI surfaces”；Semantic Content Module 回答“这份 Markdown 的稳定语义与 source span 是什么”；语义 `SurfaceProjection` 回答“这次 Range 是否唯一对应当前 canonical Markdown”。PageIndex 只是 host facts 输入，不是第三个内容源。
@@ -565,11 +664,12 @@ flowchart TD
 
 ### Image Export Renderer
 
+- 直接 PDF、PDF 草稿、Copy PNG 和 Save PNG 共用文档准备入口。它负责选取、正文投影、标签和图片资源的释放；PDF 与 PNG 直接渲染 `ExportDocumentV1` section。Markdown 文本和二进制附件共用 Blob 下载驱动。
 - 当前保留三个用户入口：当前消息 Copy PNG、Save Messages PNG、单公式 PNG/SVG/MathML；语义输入只有 fresh `ReaderItem[] -> ChatTurn[] -> ExportDocumentV1` 与公式 source 两类。Markdown 文件导出、PDF 交付、Reader 展示和现有宽度/倍率 settings schema 不变。
 - 当前消息 Copy PNG 与 Save Messages PNG 都先构建 `ExportDocumentV1`，再由 `message-card-v1` 生成闭合 HTML/CSS，最终统一进入 content-side `renderPngBlob()`。调用方不传 renderer function，clipboard/download 仍留在 content driver。
 - 消息栅格化不复制 ChatGPT 宿主计算样式；导出 profile 自持 Markdown、highlight、KaTeX 和静态图片规则。PNG 会移除不可见 MathML 树、将超宽 display formula 等比收敛、让代码与表格在配置宽度内换行，避免滚动条和横向裁切。
 - 超过 2,000 CSS px 或节点、复杂节点、文本预算时，renderer 按 message section 与 `.reader-markdown` 顶层 block 分组调用 `html-to-image`，每个分段之间主动 yield，并恢复多段进度；最终使用一个安全倍率下的 stitched Canvas 编码为一张 PNG。倍率按 16,384 单边与 24,000,000 pixels 的保守预算自动降低，优先稳定产出。
-- authoritative TeX 公式 SVG/PNG/MathML 继续由 lazy `export-renderer.html`、私有 `MessageChannel` 与 bounded cache 处理；`dom-only` 公式 PNG 继续使用唯一 content-side compatibility adapter。消息 PNG 不再依赖 iframe handshake、host timeout 或 worker stream。
+- authoritative TeX 公式 SVG/PNG/MathML 由 lazy `export-renderer.html`、私有 `MessageChannel` 与 bounded cache 处理。`dom-only` 公式 PNG 使用 content-side compatibility adapter。发布版渲染宿主只接收公式任务，旧带状消息 PNG 实验及 Worker 由图像基准命令在临时目录构建。
 
 ### ChatGPT Directory And Stepper
 
@@ -578,7 +678,7 @@ flowchart TD
 - Directory 点击在当前 Surface 中按 turn/assistant identity 重新读取 ordinal，避免历史补齐后、rail 延迟重绘前的旧序号误拒绝。仅 `directory` / `stepper` 来源允许在其他 round 缺少 user identity 时定位目标自身的唯一 typed host slot；按序号校准仍要求完整身份，Reader / Bookmark 与未标记来源保持原有校验和滚动行为。
 - Directory / Stepper 向旧消息寻址并到达当前滚动顶部时，最多等待 1.2 秒供 ChatGPT 补载历史；期间仍只依靠已有 Surface 更新和短暂定时复查，不引入额外内容发现或网络请求。等待无进展即按原失败结果结束，Reader / Bookmark 保持原有边界行为。
 - Directory rail 必须把 `window.innerWidth - document.documentElement.clientWidth` 测得的 classic scrollbar 宽度与 `chatgptDirectory.rightInsetPx` 用户边距相加后作为 right offset；默认用户边距为 0px，用于在 overlay scrollbar 或浏览器滚动条视觉入侵时手动兜底。该设置只调整 rail/preview 的右侧定位，不改变条目长度、目录发现、active following 或导航模型。
-  - 右下角 page-control cluster 由独立 `ChatGPTMessageStepperController` 持有，不属于 directory rail；它承载管理面板入口、当前页面收藏、独立阅读器、Prompts、刷新消息导航和 Input Enhancement；Previous/Next DOM 控件复用同一 controller 并独立停靠在右下角品牌按钮上方。管理面板入口使用 AI-MarkDone 品牌 Logo、固定在页面底部，并替代 ChatGPT header 注入入口；刷新消息导航按钮保留空 `?message=` 参数的用户显式刷新兼容入口，不保证当前宿主提供旧官方导航骨架，不启动全量 DOM discovery；页面收藏与消息书签的其他安全边界保持不变。`chatgptBehavior.showPageBookmarkControl` 只控制页面收藏按钮；`chatgptBehavior.showDetachedReaderControl` 只控制 Split View；`chatgptBehavior.showPromptControl` 只控制 Prompts；`chatgptBehavior.showMessageStepper` 只控制右下角 Previous/Next 按钮显示，设置入口位于 Buttons 的 Directory 分组；`chatgptBehavior.enableArrowKeyMessageNavigation` 只控制左右方向键监听。
+  - 右下角 page-control cluster 由独立 `ChatGPTMessageStepperController` 持有，不属于 directory rail；它承载管理面板入口、当前页面收藏、独立阅读器、Prompts 和 Input Enhancement；刷新消息目录和 Previous/Next DOM 控件复用同一 controller 并依次停靠在右下角品牌按钮上方。管理面板入口使用 AI-MarkDone 品牌 Logo、固定在页面底部，并替代 ChatGPT header 注入入口；刷新消息目录按钮和默认开启的会话入页补载共用空 `?message=` 兼容入口，不保证当前宿主提供旧官方导航骨架，不启动全量 DOM discovery；页面收藏与消息书签的其他安全边界保持不变。`chatgptBehavior.showPageBookmarkControl` 只控制页面收藏按钮；`chatgptBehavior.showDetachedReaderControl` 只控制 Split View；`chatgptBehavior.showPromptControl` 只控制 Prompts；`chatgptBehavior.showMessageStepper` 只控制右下角 Previous/Next 按钮显示，设置入口位于 Buttons 的 Directory 分组；`chatgptBehavior.enableArrowKeyMessageNavigation` 只控制左右方向键监听。
 - Rail hover preview 与 accordion 的历史约束保留：只能更新 UI 层缓存和邻近 marker 状态，preview 内容从 rail 内轮次缓存读取，preview 位置保持固定 page-root surface，避免 hover 期间触发 layout measurement 或 portal style 重写。
 - 浏览器 viewport 宽度变化超过 8px 时，页面级 resize suspend 会立即保护 action-row message toolbar chrome，并临时隐藏 directory rail、directory preview 与 lower-right message stepper；停止 resize 1 秒后恢复。
 
@@ -625,7 +725,7 @@ flowchart TD
 - 页面选区工具条复用原 page annotation overlay。复制与注释保留源码规则；高亮复用相同的 selection owner 和 verified message identity，通过共享 `highlightSelection` / `highlightRecord` 保存支持的选中部分。资格检查找到支持文字/完整可靠公式即可结束，不因后续不支持块或捕获片段上限隐藏色块；点击后才完整捕获，超限/歧义明确失败而不截断。部分行内代码作为文字，半个公式跳过；可靠完整公式始终保存源码锚点，混入特殊块不改变资格。装饰图标、代码块及外壳、编辑器、图表、图片和不透明富块跳过；host 边界仍由 adapter 的既有 rich-block 分类提供，不抓取资产。工具条按实际按钮宽度定位；注释框仍复用 `ReaderCommentPopover`。
 - 注入节点带 `AIMD_CONVERSATION_SURFACE_CONSUMER_ATTRIBUTE`，由 `contentSource`/`materialization` 订阅 + rAF 节流 resize 对账重建，不新增全局 MutationObserver；重锚经 domRange→textPosition→textQuote 回退，`unanchored` 记录不静默误绑。
 - 注释与高亮矩形以 per-message 零高度 host 就地绘制，随页面滚动；高亮按会话/助手消息分配到已挂载 root。引用等宿主控件的矩形不参与正文高亮；有标记的 root 由单个 `ResizeObserver` 在重排时触发合帧重测。右侧窄色块与注释按钮共用避让槽位，空间不足时不覆盖正文；点击色块会突出对应高亮，并通过现有高亮存储接口改色或删除。颜色先按更新时间覆盖，再与文字合成（浅色 multiply、深色 screen）。同一 materialization/布局版本不重复解析，未挂载消息不扫描正文；Reader 沿用自己的选区入口和重绘生命周期。
-- 当前会话有注释且注释功能启用时，输入框注释入口挂在官方加号按钮旁，兼容旧 `composer-plus-btn` 与新版 `data-composer-navigation-target="add-context"`；没有注释时隐藏。点击后继续使用原注释管理弹窗选择插入，不改插入及删除语义。
+- 当前会话有注释且注释功能启用时，输入框注释入口挂在官方加号按钮旁，兼容旧 `composer-plus-btn` 与新版 `data-composer-navigation-target="add-context"`；没有注释时隐藏。注释弹窗支持逐条操作、勾选和筛选结果全选。删除要求确认并校验会话和版本。插入只追加到当前草稿，“插入并删除”还需验证写入成功。
 - 高亮读写失败沿用统一运行时错误提示；扩展更新后旧页面的内容脚本失去连接时，提示用户刷新当前页面，不自动刷新或重放写入。
   - 普通页面选区由唯一 `ChatGPTPageSelectionCoordinator` 持有一个 `document.selectionchange` listener 与一个 selection rAF；Atomic Selection 与 Page Annotation 只订阅同一轻量 frame。`ContentSurfaceAdapter.locateSelection()` 只验证 Range、message/root 与 revision，不调用 `Range.toString()`、公式全树扫描或 Markdown projection；`materializeSelection()` 仍保留原有 `SurfaceProjection` 证据链，但只在明确的 Copy/Annotation 动作中调用。`PageMarkdownSelectionResolver` 按 selection revision 复用一次 materialization/projection，collapse、跨消息、断开 root、stale token 与关闭时立即丢弃 DOM/Range 引用。页面注释复用已挂载 message→content-root 映射，Reader 内容重新渲染只执行一次持久 anchor pass；selection 变化只更新 transient layer。
 - Reader 的 selectionchange 只执行单 rAF 的视觉 pass，持久注释层与瞬时选区层分离；Markdown/export 只在 Copy/Annotation/Stick 等明确动作中生成。页面注释 overlay 仅在功能启用时创建，关闭后解绑 selection/pointer 订阅并清理 anchor/Range cache。Toolbar 使用 frame-local `ChatGptToolbarFrameIndex`，Directory/Stepper 共享 `ChatGPTActivePositionTracker`，二者均为可丢弃的派生缓存而非新的内容 SSOT。
@@ -686,15 +786,17 @@ The 2026-09-28 content-cleanup addition preserves `assistantSourceMarkdown` when
 
 The 2026-09-30 interaction correction keeps a completed composer formula active at the closing-delimiter boundary and refreshes prefilled formulas on focus. Other Markdown math callers retain content-only boundaries. Directory viewport scans discard zero-size host markers and fall back to real message anchors when needed. A changed rail order follows the already-published active position after rows become visible; content-only redraws keep the existing list scroll/focus contract. The navigation dock owns its viewport-bottom geometry independently from the centered list, without introducing a second active-position or navigation owner.
 
-The custom accent preference remains `appearance.accentColor`, now accepting validated six-digit hex. Eight distinct presets include Light pink; Classic blue and Lilac leave the preset list while their stored values remain valid custom colors. Settings → Data has separate configuration-file, Library-preference, cloud-backup and local-backup cards. Retired composer-entry fields remain accepted for old settings files but are excluded from new exports and ignored during import; runtime visibility no longer consumes them. No content storage schema changes.
+The custom accent preference remains `appearance.accentColor`, now accepting validated six-digit hex. Nine presets include adaptive blue and teal. Classic blue and Lilac remain valid as custom colors. Settings → Data has separate configuration-file, Library-preference, cloud-backup and local-backup cards. Retired composer-entry fields remain accepted for old settings files but are excluded from new exports and ignored during import; runtime visibility no longer consumes them. No content storage schema changes.
 
 ### Rolling hydration and admission (2026-10-01)
 
-The Repository retains position evidence across virtual windows. A linear shared-anchor merge normally keeps obtained order and inserts new ranges before their next shared neighbour or after their last shared neighbour at the tail. Multiple plausible interleavings no longer block discovery. When a window has no overlap or source anchors, an available batch viewport hint places its run before retained content, or after it within one viewport of the latest end. Normal and column-reverse scroll roots use the existing coordinate conventions. This coarse placement preserves eligible bodies immediately; later exact mounted order can correct tentative order and retained historical topology. Exact identity/pair, simultaneous-owner and unpublishable V1 conflicts still reject atomically. Without any usable anchor or hint, order remains deferred. Source-only history and DOM body correction retain the established projection policy; late source admission compares shared identity order and does not discard a newer DOM tail.
+The Repository keeps GET order separate from its projection. Only jointly observed slots establish precedence. The private order helper validates cycles, compacts redundant edges within proven chains and places bodies relative to shared source identities. A disconnected window can use the normal or reverse scroll root for provisional placement. A later compatible GET or shared window can correct the guess without replacing DOM text. See [ADR-0035](../adr/ADR-0035-conversation-order.md).
+
+PageIndex observes local generation state on the existing observer. A matching document, last slot and user can mark a new tail even when the reader is away from the bottom. A global stop control alone cannot. The Repository may release an uncompiled optimistic ID on matching evidence while reserving the prompt. A regenerated historical answer retains its original position. Streaming work waits for completion even when an old action row is still mounted.
 
 The existing PageIndex structure/identity boundary records topology immediately; body work retains its bounded page-level coalescing. Native search-unit assistant-only messages enter under one exact assistant ID and the existing completion guard; a missing Prompt stays nullable and may hydrate later. The placement hint is sampled once per batch before asynchronous compilation and adds no state, listener or lifecycle. `admitHostBatch` returns admitted assistant IDs and a rejection reason; compatibility `ingestHostBatch` still returns Content State V1. Only acknowledged complete pairs enter remount-skip bookkeeping; rejected IDs remain dirty for a real host/lifecycle wake, with no self-retry or new acquisition path. A changed connected assistant owner invalidates only its own in-flight clone. Window-local fallback-turn-* search keys never become semantic IDs; stable message identity prevents collisions after window rebasing. Both source and host input validate the full proposed V1 projection before changing private state, so rejected publication cannot be acknowledged as capture. Optional `admissionRejections` diagnostics contain reason counts only. Empty topology stays private, unmount never removes obtained content, and current `partial/get` status does not claim complete history or exact order for a provisionally placed run.
 
-Identity is layered: conversation/document scope contains an assistant-ID keyed body; user ID validates or enriches its pair, and the exact containing owner supplies position evidence. If outer markers are temporary, the driver's unique exact contained assistant ID proves a logical slot; its contained user ID names that paired position when available. User-only provisional owners, empty placeholders and ambiguous multiple IDs remain unproven. Exact topology identity facts enter the existing Repository before body readiness, so marker continuity does not depend on compilation. The Repository stages owner aliases only for the same assistant and compatible user, preserves semantic turn ID/key, and keeps known Prompt text through empty/unmounted observations. Simultaneous competing owners and conflicting pairs reject without changing identity facts, aliases or content. Historical topology conflicts may be repaired with an available batch placement hint and later mounted order; without placement they remain deferred. These are plain per-conversation pool data, cleared with Runtime disposal; no additional observer, cache of DOM nodes or discovery mechanism is added.
+Identity is layered: conversation/document scope contains an assistant-ID keyed body; user ID validates or enriches its pair, and the exact containing owner supplies position evidence. If outer markers are temporary, the driver's unique exact contained assistant ID proves a logical slot; its contained user ID names that paired position when available. User-only provisional owners, empty placeholders and ambiguous multiple IDs remain unproven. Exact topology identity facts enter the existing Repository before body readiness, so marker continuity does not depend on compilation. The Repository stages owner aliases only for the same assistant and compatible user, preserves semantic turn ID/key, and keeps known Prompt text through empty/unmounted observations. Simultaneous competing owners and conflicting pairs reject without changing identity facts, aliases or content. Only tentative placement can be repaired by later evidence. Conflicting proven precedence rejects the batch. These are plain per-conversation pool data, cleared with Runtime disposal; no additional observer, cache of DOM nodes or discovery mechanism is added.
 
 
 ### Feature overview and workspace presentation (2026-10-02)

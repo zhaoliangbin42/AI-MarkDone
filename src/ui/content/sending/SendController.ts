@@ -32,6 +32,7 @@ export class SendController {
         sendPort?: SendPort;
         shadow: ShadowRoot;
         anchor: HTMLElement;
+        opener?: HTMLElement;
         initialText?: string;
         commentInsert?: {
             listReaderPrompts: () => Promise<ReaderCommentPrompt[]> | ReaderCommentPrompt[];
@@ -47,6 +48,7 @@ export class SendController {
             sendPort,
             shadow: params.shadow,
             anchor: params.anchor,
+            opener: params.opener,
             theme: this.appearance?.theme ?? 'light',
             initialText: params.initialText,
             commentInsert: params.commentInsert,

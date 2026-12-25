@@ -46,11 +46,11 @@ function classifyTransportError(error: unknown): RpcTransportFailure {
     return { code: 'TRANSPORT_FAILED', message: message || 'sendMessage failed', delivery: 'unknown' };
 }
 
-// Only side-effect-free snapshot reads can recover a cold background receiver.
+// Only snapshot reads can recover a cold background receiver.
 // Never replay writes or requests whose delivery is unknown.
 const WAKE_RETRY_READS = new Set<ExtRequest['type']>([
     'settings:getAll', 'settings:getCategory', 'readerSession:get',
-    'bookmarks:list', 'bookmarks:positions',
+    'bookmarks:list', 'bookmarks:positions', 'bookmarks:folders:list',
 ]);
 
 export async function sendExtRequest<T extends ExtRequest>(request: T, options?: RpcOptions): Promise<RpcCallResult> {
@@ -81,6 +81,7 @@ export async function sendExtRequest<T extends ExtRequest>(request: T, options?:
         const first = await send();
         if (finished || !options?.recoverReadOnWake || !WAKE_RETRY_READS.has(request.type)
             || first.kind !== 'transport-failure' || first.failure.code !== 'RECEIVER_UNAVAILABLE'
+            || first.failure.delivery !== 'not-sent'
             || deadline - Date.now() <= 150) return first;
         await new Promise<void>(resolve => {
             finishRetryWait = resolve;

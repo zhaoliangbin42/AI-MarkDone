@@ -159,6 +159,34 @@ describe('SurfaceSession', () => {
         }
     });
 
+    it('does not override a user action during the opening transition or move to an unrelated host action after removal', async () => {
+        vi.useFakeTimers();
+        const opener = document.createElement('button');
+        const other = document.createElement('button');
+        const surface = document.createElement('div');
+        const field = document.createElement('input');
+        const action = document.createElement('button');
+        surface.append(field, action);
+        document.body.append(opener, other, surface);
+        const session = new SurfaceSession({ profile: 'anchored', responsiveProfile, motionProfile });
+        try {
+            session.captureFocus(opener);
+            session.scheduleInitialFocus({ surface, selectors: ['input'] });
+            action.focus();
+            await vi.advanceTimersByTimeAsync(180);
+            expect(document.activeElement === action).toBe(true);
+            opener.remove();
+            session.restoreFocus(document);
+            expect(document.activeElement === action).toBe(true);
+        } finally {
+            session.destroy();
+            opener.remove();
+            other.remove();
+            surface.remove();
+            vi.useRealTimers();
+        }
+    });
+
     it('composes Escape, outside-dismiss, positioning, and releases every handle on destroy', () => {
         const root = document.createElement('div');
         const outside = document.createElement('button');

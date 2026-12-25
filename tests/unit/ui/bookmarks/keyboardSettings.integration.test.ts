@@ -182,11 +182,32 @@ describe('Settings keyboard commands through the real controls entry', () => {
         expect(shadow.querySelector('.keyboard-recorder')).toBeNull(); expect(save).not.toHaveBeenCalled();
     });
 
-    it('synchronizes the independent automatic suggestion toggle with the input settings row', async () => {
+    it('links to the single automatic suggestion control and reflects acknowledged changes only', async () => {
         const { shadow, click, automatic, view } = mount();
-        click('toggle-auto'); await vi.waitFor(() => expect(automatic).toHaveBeenCalledWith({ promptAutocomplete: false }));
-        await vi.waitFor(() => expect(shadow.querySelector('[data-action="toggle-auto"]')?.getAttribute('aria-checked')).toBe('false'));
-        expect(view.getElement().querySelector<HTMLInputElement>('[data-role="settings-chatgpt-prompt-autocomplete"]')!.checked).toBe(false);
+        const search = view.getElement().querySelector<HTMLInputElement>('[data-role="settings-search"]')!;
+        search.value = 'keyboardAutomatic'; search.dispatchEvent(new Event('input'));
+        expect(shadow.querySelector('[data-action="toggle-auto"]')).toBeNull();
+        const status = () => shadow.querySelector('[data-role="automatic-status"]')?.textContent;
+        expect(status()).toBe('settingsValueOn');
+        click('open-automatic-settings');
+        expect(automatic).not.toHaveBeenCalled();
+        const input = view.getElement().querySelector<HTMLInputElement>('[data-role="settings-chatgpt-prompt-autocomplete"]')!;
+        expect(search.value).toBe('');
+        expect(document.activeElement).toBe(input);
+        expect(input.closest('[hidden]')).toBeNull();
+        automatic.mockResolvedValueOnce(false);
+        input.click();
+        await vi.waitFor(() => expect(input.checked).toBe(true));
+        expect(status()).toBe('settingsValueOn');
+        automatic.mockRejectedValueOnce(new Error('Disconnected'));
+        input.click();
+        await vi.waitFor(() => expect(input.checked).toBe(true));
+        expect(status()).toBe('settingsValueOn');
+        input.click(); input.click();
+        await vi.waitFor(() => expect(status()).toBe('settingsValueOff'));
+        expect(automatic).toHaveBeenCalledTimes(3);
+        expect(automatic).toHaveBeenLastCalledWith({ promptAutocomplete: false });
+        expect(input.checked).toBe(false);
     });
 
     it('shows imported Mac Option bindings as unavailable on Windows while keeping edit and reset available', () => {

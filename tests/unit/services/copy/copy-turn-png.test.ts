@@ -81,6 +81,19 @@ describe('copyMessagePng', () => {
         expect(downloadBlob).not.toHaveBeenCalled();
     });
 
+    it('applies the same link and code settings as Save Messages before rendering', async () => {
+        await copyMessagePng({
+            ...turn,
+            assistant: 'Reference\n\n```js\nconst x = 1;\n```',
+            assistantSource: '[Reference](https://example.com)\n\n```js\nconst x = 1;\n```',
+        }, metadata, { t, contentCleanup: { preserveLinks: true, includeCodeBlocks: false } });
+        expect(renderMessageDocumentPng).toHaveBeenCalledWith(
+            expect.objectContaining({ sections: [expect.objectContaining({ assistantMarkdown: '[Reference](https://example.com)' })] }),
+            undefined,
+            expect.any(Object),
+        );
+    });
+
     it('prepares rich assets through the shared export projection and holds the lease through clipboard delivery', async () => {
         const block = richSvgBlock();
         const richTurn = { ...turn, assistant: '![Diagram](aimd-rich:block-1)', richBlocks: [block], messageId: 'assistant-1', documentUrl: metadata.url };
@@ -136,7 +149,7 @@ describe('copyMessagePng', () => {
 
         expect(result).toEqual({ ok: true, noop: false, fallback: 'download' });
         expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({
-            filename: 'PNG_Copy-message-001.png',
+            filename: 'PNG_Copy_2.png',
             blob: expect.any(Blob),
         }));
     });
@@ -162,13 +175,13 @@ describe('copyMessagePng', () => {
         expect(copyImageBlobToClipboard).not.toHaveBeenCalled();
         expect(zipBlobs).toHaveBeenCalledWith({
             files: [
-                { filename: 'PNG_Copy-part-001-of-2.png', chunks: artifacts[0].chunks },
-                { filename: 'PNG_Copy-part-002-of-2.png', chunks: artifacts[1].chunks },
+                { filename: 'PNG_Copy_2-part-001-of-2.png', chunks: artifacts[0].chunks },
+                { filename: 'PNG_Copy_2-part-002-of-2.png', chunks: artifacts[1].chunks },
             ],
             signal: undefined,
         });
         expect(downloadBlob).toHaveBeenCalledWith(expect.objectContaining({
-            filename: 'PNG_Copy-png.zip',
+            filename: 'PNG_Copy_2-png.zip',
         }));
     });
 

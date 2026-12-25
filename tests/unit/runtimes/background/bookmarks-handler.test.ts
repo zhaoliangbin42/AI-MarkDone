@@ -530,6 +530,108 @@ describe('background bookmarks handler', () => {
         expect(store['aimd:bookmarks:index:v1']).toEqual(['bookmark:chatgpt.com/c/1:1']);
     });
 
+    it.each(['bookmarks:bulkMove', 'bookmarks:bulkRemove', 'bookmarks:exportSelected'] as const)(
+        'refuses a stale reviewed scope before %s', async type => {
+            const url = 'https://chatgpt.com/c/1';
+            const key = 'bookmark:chatgpt.com/c/1:1';
+            const store: StorageMap = {
+                [key]: { url, position: 1, userMessage: 'Q', title: 'Changed elsewhere', timestamp: 1, folderPath: 'Work' },
+                'aimd:bookmarks:index:v1': [key], folderPaths: ['Work'],
+            };
+            (globalThis as any).browser = createInMemoryBrowser(store);
+            const { handleBookmarksRequest } = await import('../../../../src/runtimes/background/handlers/bookmarks');
+            const before = structuredClone(store);
+            const response = await handleBookmarksRequest(req(type, {
+                items: [{ url, position: 1 }], targetFolderPath: 'Destination', expectedSelectionHash: 'sha256:' + 'a'.repeat(64),
+            }));
+            expect(response?.response).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+            expect(store).toEqual(before);
+        },
+    );
+
+    it.each(['bookmarks:save', 'bookmarks:page:save'] as const)('rejects stale Library renames through %s', async type => {
+        const url = 'https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc';
+        const page = type === 'bookmarks:page:save';
+        const key = page ? 'bookmark:page:' + url.slice(8) : 'bookmark:' + url.slice(8) + ':1';
+        const record = { url, position: 1, messageId: 'a1', userMessage: 'Q', title: 'Current', timestamp: 1, folderPath: 'Work' };
+        const store: StorageMap = { [key]: record, 'aimd:bookmarks:index:v1': [key] };
+        (globalThis as any).browser = createInMemoryBrowser(store);
+        const { handleBookmarksRequest } = await import('../../../../src/runtimes/background/handlers/bookmarks');
+        const before = structuredClone(store);
+        const result = await handleBookmarksRequest(req(type, {
+            ...record, title: 'Stale', options: { updateExisting: true }, expectedSelectionHash: 'sha256:' + 'a'.repeat(64),
+        }));
+        expect(result?.response).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+        expect(store).toEqual(before);
+    });
+
+    it.each(['new bookmark', 'new folder', 'unchanged'] as const)('checks the reviewed recursive scope before deletion (%s)', async change => {
+        const { hashBookmarkSelection } = await import('../../../../src/core/bookmarks/selection');
+        const url = 'https://chatgpt.com/c/sample';
+        const record = { url, urlWithoutProtocol: url.slice(8), position: 1, messageId: 'a1', userMessage: 'Q', title: 'Current', timestamp: 1, folderPath: 'Work', platform: 'ChatGPT' };
+        const key = 'bookmark:' + url.slice(8) + ':1';
+        const store: StorageMap = { [key]: record, 'aimd:bookmarks:index:v1': [key], folderPaths: ['Work'], 'folder:Work': { path: 'Work' } };
+        const expectedSelectionHash = await hashBookmarkSelection([record], ['Work']);
+        if (change === 'new bookmark') {
+            store['bookmark:chatgpt.com/c/sample:2'] = { ...record, position: 2, messageId: 'a2' };
+            store['aimd:bookmarks:index:v1'].push('bookmark:chatgpt.com/c/sample:2');
+        } else if (change === 'new folder') {
+            store['folder:Work/New'] = { path: 'Work/New' };
+            store.folderPaths.push('Work/New');
+        }
+        (globalThis as any).browser = createInMemoryBrowser(store);
+        const before = structuredClone(store);
+        const { handleBookmarksRequest } = await import('../../../../src/runtimes/background/handlers/bookmarks');
+        const result = await handleBookmarksRequest(req('bookmarks:bulkRemove', {
+            items: [{ url, position: 1, messageId: 'a1' }], folderPaths: ['Work'], expectedSelectionHash,
+        }));
+        if (change === 'unchanged') {
+            expect(result?.response.ok).toBe(true);
+            expect(store[key]).toBeUndefined();
+            expect(store.folderPaths).toEqual([]);
+        } else {
+            expect(result?.response).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+            expect(store).toEqual(before);
+        }
+    });
+
+    it.each(['message', 'page'] as const)('round-trips a reviewed %s through rename, move, export and delete', async kind => {
+        const { hashBookmarkSelection } = await import('../../../../src/core/bookmarks/selection');
+        const url = 'https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc';
+        const key = kind === 'page' ? 'bookmark:page:' + url.slice(8) : 'bookmark:' + url.slice(8) + ':1';
+        const item = kind === 'page' ? { kind, url } : { kind, url, position: 1, messageId: 'duplicate' };
+        const record = { ...item, userMessage: 'Original', title: 'Title', timestamp: 0, folderPath: 'Work' };
+        const otherKey = 'bookmark:' + url.slice(8) + ':2';
+        const other = { ...record, kind: 'message', messageId: 'duplicate', position: 2 };
+        const store: StorageMap = { [key]: record, [otherKey]: other, 'aimd:bookmarks:index:v1': [key, otherKey],
+            folderPaths: ['Work'], 'folder:Work': { path: 'Work', name: 'Work', depth: 1, createdAt: 1, updatedAt: 1 } };
+        (globalThis as any).browser = createInMemoryBrowser(store);
+        const { handleBookmarksRequest } = await import('../../../../src/runtimes/background/handlers/bookmarks');
+        const hash = async () => {
+            const result = await handleBookmarksRequest(req('bookmarks:list'));
+            const row = (result?.response as any).data.bookmarks.find((b: any) => kind === 'page' ? b.kind === 'page' : b.position === 1);
+            expect(row.timestamp).toBe(0);
+            return hashBookmarkSelection([structuredClone(row)]);
+        };
+        const renamed = await handleBookmarksRequest(req(kind === 'page' ? 'bookmarks:page:save' : 'bookmarks:save', {
+            ...record, options: { updateExisting: true }, title: 'Revised', expectedSelectionHash: await hash(),
+        }));
+        expect(renamed?.response.ok).toBe(true);
+        expect(store[key].title).toBe('Revised');
+        expect((await handleBookmarksRequest(req('bookmarks:bulkMove', {
+            items: [item], targetFolderPath: 'Other', expectedSelectionHash: await hash(),
+        })))?.response.ok).toBe(true);
+        expect(store[key].folderPath).toBe('Other');
+        const payload = { items: [item], expectedSelectionHash: await hash() };
+        const exported = await handleBookmarksRequest(req('bookmarks:exportSelected', payload));
+        expect((exported?.response as any).data.payload.bookmarks).toEqual([expect.objectContaining({ title: 'Revised' })]);
+        expect((await handleBookmarksRequest(req('bookmarks:bulkRemove', payload)))?.response.ok).toBe(true);
+        expect(store[key]).toBeUndefined();
+        expect(store[otherKey]).toEqual(other);
+        expect((await handleBookmarksRequest(req('bookmarks:bulkRemove', payload)))?.response).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+        expect(store[otherKey]).toEqual(other);
+    });
+
     it('supports bulk move and exportSelected', async () => {
         const store: StorageMap = {
             folderPaths: ['Import', 'Work'],

@@ -77,6 +77,10 @@ export class PathUtils {
         return normalized.split(this.SEPARATOR).length;
     }
 
+    static canFitSubtree(parentDepth: number, subtreeHeight: number): boolean {
+        return parentDepth + subtreeHeight <= this.MAX_DEPTH;
+    }
+
     static isDescendantOf(childPath: string, parentPath: string): boolean {
         if (!childPath || !parentPath) return false;
         const normalizedChild = this.normalize(childPath);
@@ -222,38 +226,5 @@ export class PathUtils {
             const existingNormalized = this.normalizeFolderName(existing).value;
             return existingNormalized.toLocaleLowerCase() === candidate;
         });
-    }
-
-    static generateAutoRenameName(name: string, existingNames: string[]): string {
-        const validation = this.getFolderNameValidation(name);
-        if (!validation.isValid) {
-            throw new PathValidationError('Invalid folder name for auto rename', name);
-        }
-
-        const normalized = validation.normalized;
-        const existingSet = new Set(
-            existingNames.map((existing) => this.normalizeFolderName(existing).value.toLocaleLowerCase())
-        );
-
-        if (!existingSet.has(normalized.toLocaleLowerCase())) {
-            return normalized;
-        }
-
-        for (let i = 1; i < 10000; i += 1) {
-            const suffix = `-${i}`;
-            const maxBaseLength = this.MAX_NAME_LENGTH - suffix.length;
-            const base = normalized.length > maxBaseLength
-                ? normalized.slice(0, maxBaseLength).replace(/ +$/g, '')
-                : normalized;
-            if (!base) break;
-
-            const candidate = `${base}${suffix}`;
-            const candidateLower = candidate.toLocaleLowerCase();
-            if (!existingSet.has(candidateLower) && this.getFolderNameErrors(candidate).length === 0) {
-                return candidate;
-            }
-        }
-
-        throw new PathValidationError('Unable to generate unique folder name', name);
     }
 }

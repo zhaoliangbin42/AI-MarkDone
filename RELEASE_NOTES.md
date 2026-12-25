@@ -1,5 +1,134 @@
 # Release Notes
 
+## v6.5.5 (2026-12-25)
+
+### 中文发布文案
+
+朋友们好！
+
+上次更新后，有朋友告诉我，切换对话时页面总会刷新一下。排查之后发现，确实和上一版新增的自动加载目录有关。这次我把它去掉了，也借这个机会，把大家平时阅读、做注释和整理资料时经常用到的几个地方重新梳理了一遍。
+
+1. **重新整理了插件界面。** 调整了阅读器、资料库和常用小窗口的字号、间距和按钮布局。窗口高度不够时，右侧的目录条和下方按钮也会跟着调整。
+
+2. **左侧回复大纲可以按自己的习惯设置了。** 可以让大纲靠近回复，或放在页面左侧。容易误触的话，可以改成点击展开，平时只留一个图标。遇到标题特别多的回复，还可以只看最高一级或最高两级标题。（感谢小红书用户 @岁月不言 和 @花花有点坏）
+
+3. **重新整理了设置页面。** 右侧消息目录、左侧回复大纲等各自有了独立分组。位置、显示方式等选项并排放在一起，点一下就能切换。
+
+4. **输入框旁的注释窗口支持逐条和批量操作。** 可以单独插入一条注释，也可以搜索后勾选多条，一起插入或删除。点一下垃圾桶，原处会显示「确认删除」，再点一下即可删除，直接双击也可以。
+
+5. **输入公式时，预览更稳定了。** 改善了预览闪动、位置跳动和内容被遮挡的问题。遇到长公式或大矩阵，可以滚动查看，也可以点「完整显示」看全貌。
+
+6. **导出文件名加入消息编号。** 同一个对话分几次保存，也能看出每份文件里有哪些消息。比如先选第 7 条，再选第 2、3、4 条，导出的文件名会是「对话标题_2-4,7.md」。（感谢小红书用户 @Jesse）
+
+7. **改进了长对话的消息加载和排序。** 修复了新回复偶尔跑到目录第一条的问题。向上翻看历史消息时，目录、阅读器和导出内容的顺序也更稳定了。
+
+8. **取消了切换对话时的自动刷新。** 打开或切换对话时，插件不再自动刷新页面。需要加载更多历史消息时，仍然可以手动点击「刷新消息目录」。（感谢小红书用户 @夜间光合作用）
+
+另外，还修复了一些书签管理、资料库备份和快捷键的问题。在阅读器里调整字号或切换全屏时，也能更好地保留原来的阅读位置。
+
+谢谢大家一直以来的支持！有些小细节，我自己每天都在用，反而不容易注意到。谢谢你们愿意花时间告诉我。
+
+### English
+
+Hello, friends!
+
+After the last update, some of you noticed that the page kept refreshing whenever you switched conversations. I traced it back to the automatic directory loading I added in that release. I've removed it and taken another look at the tools you use to read, annotate, and save conversations.
+
+1. **A refreshed interface.** I adjusted text sizes, spacing, and button layouts in Reader, the Library, and several smaller windows. The directory and the buttons below it also adapt to shorter windows.
+2. **More control over the reply outline.** Keep it beside the reply or move it to the left edge of the page. If you often open it by accident, set it to open on click and collapse to a single icon. You can also show just the top one or two heading levels in each reply. Thanks to Xiaohongshu users @岁月不言 and @花花有点坏.
+3. **Settings are easier to find.** The message directory and reply outline each have their own group. Options like position and display mode sit side by side so you can switch with one click.
+4. **Manage annotations right by the message box.** Insert one annotation, or search and select several to insert or delete together. Click the trash icon once and it turns into a Confirm delete button. Click again to delete, or simply double-click the icon.
+5. **Steadier formula previews.** Previews flicker and shift less as you type. Scroll through a long equation or a large matrix, or fit the whole formula in the preview.
+6. **Export filenames now include message numbers.** It's easier to tell batches from the same conversation apart. Pick message 7 first, then 2, 3, and 4, and your Markdown file will be named Conversation_2-4,7.md. Thanks to Xiaohongshu user @Jesse.
+7. **More reliable message order in long conversations.** Fixed an issue that could put a new reply at the top of the directory. The directory, Reader, and exports also keep messages in order more reliably as older ones load.
+8. **No more automatic refresh when switching conversations.** AI-MarkDone no longer reloads the page when you open or switch chats. You can still click Refresh message directory to load more history. Thanks to Xiaohongshu user @夜间光合作用.
+
+I also fixed a few issues with bookmarks, Library backups, and keyboard shortcuts. Reader does a better job of keeping your place when you change the text size or switch to full screen.
+
+Thanks for using AI-MarkDone and for pointing out the little things I sometimes miss, even when I use the extension every day!
+
+
+## v6.5.0 (2026-12-09)
+
+### 中文发布文案
+
+好久不见，朋友们！
+
+最近我又给 AI-MarkDone 做了一轮更新。这次主要重新整理了长对话的目录条，也把目录怎么显示、要不要自动加载历史，交给大家按自己的习惯设置。经常把对话导出成资料的朋友，现在也可以在保存 PDF 前先看看排版，把想留下的内容改好。
+
+1. **目录条新增「聚合」模式。** 最近 20 轮问答直接显示，更早的消息按日期分组。打开分组，就能看到消息时间和两行摘要，还可以预览或跳到原文。习惯逐条浏览的话，可以在「设置 → 阅读与消息 → 目录条显示方式」里选择「展开」，已有的展开设置也会保留。（感谢小红书用户 @花花有点坏）
+
+2. **目录怎么加载，可以自己选。** 「阅读与消息」里新增了「自动触发目录全量加载」开关。开启后，打开对话时会尝试让 ChatGPT 加载更多历史消息，页面可能刷新一次。「刷新消息目录」也有了独立的显示开关，可以在「按钮与快捷键」里找到。
+
+3. **PDF 导出新增「预览与编辑」。** 在「保存消息」中选择 PDF，就可以先修改 Markdown 正文、调整公式或插入图片，一边编辑一边看排版。编辑区和预览区的宽度可以拖动调整，页面也可以选择正式、简洁、讲义三种主题，并设置纸张和页边距。（感谢QQ用户@                      ）
+
+4. **修复 PDF 公式显示成 LaTeX 代码的问题。** 直接导出和编辑后导出都能正确排版矩阵、方框公式，以及正文和表格里的行内公式。代码块里的 LaTeX 示例仍会按原样保留。（感谢 Email用户@Jingrui）
+
+5. **拖选文字更稳定，示意图更清晰。** 跨段落选中文字后，复制和高亮操作更可靠。阅读器刚打开时也会保留正在拖选的选区。（感谢小红书用户 @章鱼哥今天也忙着宠爱自己）两种阅读器都优先显示可安全呈现的 SVG。可捕获的复杂图卡会以静态图片显示，无法捕获时保留说明。（感谢小红书用户@Jesse）
+
+6. **长对话跳转和资料库操作更顺手。** 修复了点击目录后偶尔提示找不到消息的问题，改善回复连续生成时的卡顿。资料库的排序和搜索更快，保存书签时选择文件夹也更方便。
+
+谢谢大家一直在用 AI-MarkDone，也谢谢愿意发截图、说明复现步骤的朋友。欢迎更新试试，遇到问题也欢迎继续告诉我。
+
+### English
+
+Long time no see, friends!
+
+I've been working on the directory for long ChatGPT conversations. You can now choose how it displays messages and whether to try loading older ones automatically. If you save conversations as PDFs, you can preview the layout and edit the content before printing.
+
+1. **A new Grouped directory view.** The latest 20 turns stay within reach, and older turns are grouped by date. Open a group to see timestamps and two-line summaries, preview a turn, or jump to the original. Choose Expanded in Settings → Reading & messages to browse one turn at a time. Existing Expanded preferences are kept. Thanks to Xiaohongshu user @花花有点坏.
+2. **Choose how the directory loads.** Turn on automatic history loading under Reading & messages to ask ChatGPT to load more history when you open a conversation. The page may reload once. You can also show or hide the manual Refresh message directory button under Buttons & shortcuts.
+3. **Preview and edit PDFs.** In Save Messages, choose PDF and then Preview & edit. Edit the Markdown, adjust formulas, or insert images while you preview the layout. Resize the two panes, choose Formal, Clean, or Notes, and adjust the paper size and margins. Thanks to QQ user @                      .
+4. **Fix formulas showing up as LaTeX code in PDFs.** Matrices, boxed formulas, and inline math in paragraphs and tables render in both direct export and the PDF editor. LaTeX examples inside code blocks stay literal. Thanks to email user @Jingrui.
+5. **Select text more reliably and see sharper diagrams.** Copy and highlight across paragraphs more reliably in ChatGPT. Reader also keeps a text selection that begins while it is opening. Thanks to Xiaohongshu user @章鱼哥今天也忙着宠爱自己. Both Reader views prefer safe SVG diagrams. Complex cards appear as static images when capture succeeds and retain a description when it fails. Thanks to Xiaohongshu user @Jesse.
+6. **Long conversations and large Libraries feel smoother.** Directory jumps are more reliable, continuous generation causes fewer stalls, and Library sorting, search, and choosing a bookmark folder work more smoothly.
+
+Thanks for using AI-MarkDone and for sending screenshots and steps to reproduce issues. I hope the update makes your everyday work a little easier.
+
+
+## v6.4.0 (2026-11-10)
+
+### 中文发布文案
+
+朋友们好，谢谢大家一直以来的支持！
+
+最近忙着写论文，更新少了一些。没想到这段时间还有新朋友在使用 AI-MarkDone，这让我很受鼓舞。大家的反馈我都有认真看，也会尽量在后续更新中逐步完善。
+
+做这个插件的想法其实很简单：从自己作为研究生的学习和研究需求出发，做一个每天用起来都顺手的 ChatGPT 插件。我希望它足够简洁、高效，需要的时候好用，平时也不要打扰大家。
+
+如果你觉得 AI-MarkDone 还不错，也欢迎分享给身边需要的朋友，希望它能帮更多人节省时间、提高效率。
+
+这次 6.4.0 的主要更新如下：
+
+1. 新增 Sticky 高亮栏。对话中标记过的高亮可以集中放在旁边查看，保留下来的 Markdown 内容会按格式展示；支持按颜色筛选、定位原文、修改颜色和删除。高亮栏可以悬浮，也可以停靠在页面右侧，并支持调整大小；窄屏时会自动切回悬浮模式。
+2. 新增页面内的回复大纲。阅读较长回复时，可以从左侧快速查看标题并跳转；阅读器右侧的大纲也统一了样式，加入层级线，方便区分内容结构。
+3. 新增对话内搜索。可以搜索当前已经获取的提问和回复，逐处查看匹配内容；能够确认原文位置时，点击结果会定位到对应位置。搜索快捷键可在设置中自定义。
+4. 目录条预览支持单独调整字体大小，阅读长预览时可以根据自己的习惯设置（感谢 Chrome 用户 @Alex Wang）。
+5. 目录预览中加入完整的消息工具栏，可以直接复制、打开阅读器、收藏或导出，也能查看字数和可取得的消息时间。
+6. 进一步缩小选中文字后出现的工具条，调整了 Sticky 入口图标，并统一大纲、目录和常用按钮的视觉样式。
+7. 改进阅读器底部工具条的稳定性，并修复部分情况下插件更新后旧页面打开阅读器的提示和恢复问题。
+
+### English
+
+Hello, friends, and thank you for your continued support!
+
+I have been busy writing my thesis lately, so updates have been less frequent. Seeing new people continue to use AI-MarkDone has been really encouraging. I read your feedback and will keep working through your suggestions as I can.
+
+I started building this extension to make a ChatGPT tool that I would enjoy using every day, shaped by my own needs as a graduate student. I want it to be simple, efficient and helpful when needed, without getting in the way.
+
+If you find AI-MarkDone useful, please consider sharing it with someone who might benefit from it. I hope it can help more people save time and work more efficiently.
+
+Here are the main changes in 6.4.0:
+
+1. Use the new Sticky highlights panel to keep highlights from the current conversation beside your reading. It renders preserved Markdown and lets you filter by color, locate the source, change colors or delete highlights. The panel can float or dock to the right, can be resized, and returns to floating mode on narrow screens.
+2. Browse the current reply's headings from a new outline on the left side of the page. Reader's outline now shares the same styling and hierarchy guides.
+3. Search questions and replies already obtained in the current conversation, with a separate result for each match. Open a result to locate the passage when its position can be verified. You can customize the search shortcut in Settings.
+4. Adjust the directory preview font size independently for more comfortable reading. Thanks to Chrome user @Alex Wang.
+5. Use the full message toolbar directly in directory previews to copy, open Reader, bookmark or export. Character count and available message times are shown there too.
+6. Make text-selection toolbars smaller, update the Sticky entry icon and bring outlines, directories and common buttons into a more consistent visual style.
+7. Keep Reader's bottom controls steady and improve feedback and recovery when opening Reader from older pages after an extension update.
+
+
 ## v6.3.0 (2026-10-30)
 
 ### 中文发布文案

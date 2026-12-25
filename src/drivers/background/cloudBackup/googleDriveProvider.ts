@@ -1,3 +1,4 @@
+import { invokeWebExtensionMethod } from '../browserOperations';
 import { validateCloudBackupSnapshot } from '../../../core/cloudBackup/snapshot';
 import type { CloudBackupSnapshot } from '../../../core/cloudBackup/types';
 import { CloudBackupProviderError, type CloudBackupProvider } from './provider';
@@ -8,6 +9,9 @@ import {
     isValidGoogleOAuthClientId as isValidConfiguredGoogleOAuthClientId,
 } from '../../../../config/extension/cloudBackup';
 
+// Previously rotated snapshots keep their original file creation date. Display
+// the last content update and recheck the recorded snapshot before trashing.
+const LEGACY_ROTATED_KIND = 'automatic-v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
@@ -70,14 +74,6 @@ function getExtensionRuntime(): any {
     return (globalThis as any).chrome?.runtime ?? (globalThis as any).browser?.runtime;
 }
 
-function getExtensionStorageLocal(): any {
-    return (globalThis as any).chrome?.storage?.local ?? (globalThis as any).browser?.storage?.local;
-}
-
-function getRuntimeLastError(): unknown {
-    return getExtensionRuntime()?.lastError ?? null;
-}
-
 function getChromeManifest(): ChromeManifest | null {
     try {
         return getExtensionRuntime()?.getManifest?.() ?? null;
@@ -86,50 +82,9 @@ function getChromeManifest(): ChromeManifest | null {
     }
 }
 
-async function storageGet(keys: string[]): Promise<Record<string, unknown>> {
-    const storage = getExtensionStorageLocal();
-    if (!storage?.get) return {};
-    return new Promise((resolve) => {
-        try {
-            const finish = (value?: unknown) => resolve((value && typeof value === 'object') ? value as Record<string, unknown> : {});
-            const maybePromise = storage.get(keys, finish);
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then(finish).catch(() => resolve({}));
-            }
-        } catch {
-            resolve({});
-        }
-    });
-}
-
-async function storageSet(values: Record<string, unknown>): Promise<void> {
-    const storage = getExtensionStorageLocal();
-    if (!storage?.set) return;
-    await new Promise<void>((resolve) => {
-        try {
-            const maybePromise = storage.set(values, () => resolve());
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then(() => resolve()).catch(() => resolve());
-            }
-        } catch {
-            resolve();
-        }
-    });
-}
-
-async function storageRemove(keys: string[]): Promise<void> {
-    const storage = getExtensionStorageLocal();
-    if (!storage?.remove) return;
-    await new Promise<void>((resolve) => {
-        try {
-            const maybePromise = storage.remove(keys, () => resolve());
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then(() => resolve()).catch(() => resolve());
-            }
-        } catch {
-            resolve();
-        }
-    });
+function tokenStorage<T>(method: 'get' | 'set' | 'remove', input: string[] | Record<string, unknown>): Promise<T | undefined> {
+    const { chrome, browser } = globalThis as any;
+    return invokeWebExtensionMethod<T>(chrome?.storage?.local, browser?.storage?.local, method, input).catch(() => undefined);
 }
 
 function manifestStrings(value: unknown): string[] {
@@ -405,38 +360,10 @@ function parseAccessTokenFromRedirect(responseUrl: string, cacheKey: string, int
     };
 }
 
-async function launchWebAuthFlow(identity: any, details: { url: string; interactive: boolean; cacheKey: string }): Promise<CachedAccessToken> {
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        const flowDetails = { url: details.url, interactive: details.interactive };
-        const finish = (responseUrl?: string) => {
-            if (settled) return;
-            settled = true;
-            const runtimeError = getRuntimeLastError() as { message?: string } | null;
-            if (runtimeError || !responseUrl) {
-                reject(mapIdentityError(runtimeError?.message || 'Google Drive authorization failed', details.interactive));
-                return;
-            }
-            try {
-                resolve(parseAccessTokenFromRedirect(responseUrl, details.cacheKey, details.interactive));
-            } catch (error) {
-                reject(error);
-            }
-        };
-        try {
-            const maybePromise = identity.launchWebAuthFlow(flowDetails, finish);
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then((responseUrl: string) => finish(responseUrl)).catch((error: unknown) => {
-                    if (settled) return;
-                    settled = true;
-                    const message = error instanceof Error ? error.message : String(error);
-                    reject(mapIdentityError(message, details.interactive));
-                });
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            reject(mapIdentityError(message, details.interactive));
-        }
+function callIdentity<T>(method: 'getAuthToken' | 'launchWebAuthFlow', details: { interactive: boolean; url?: string }): Promise<T> {
+    const { chrome, browser } = globalThis as any;
+    return invokeWebExtensionMethod<T>(chrome?.identity, browser?.identity, method, details).catch((error: unknown) => {
+        throw mapIdentityError(error instanceof Error ? error.message : String(error), details.interactive);
     });
 }
 
@@ -454,38 +381,9 @@ async function requestBrowserManagedTokenRaw(interactive: boolean): Promise<stri
     if (!identity?.getAuthToken) {
         throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive browser identity.getAuthToken is unavailable');
     }
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        const finish = (result?: unknown) => {
-            if (settled) return;
-            settled = true;
-            const runtimeError = getRuntimeLastError() as { message?: string } | null;
-            if (runtimeError) {
-                reject(mapIdentityError(runtimeError.message || 'Google Drive authorization failed', interactive));
-                return;
-            }
-            const token = extractIdentityToken(result);
-            if (!token) {
-                reject(new CloudBackupProviderError('AUTH_REQUIRED', 'Google Drive authorization did not return an access token'));
-                return;
-            }
-            resolve(token);
-        };
-        try {
-            const maybePromise = identity.getAuthToken({ interactive }, finish);
-            if (maybePromise && typeof maybePromise.then === 'function') {
-                maybePromise.then((result: unknown) => finish(result)).catch((error: unknown) => {
-                    if (settled) return;
-                    settled = true;
-                    const message = error instanceof Error ? error.message : String(error);
-                    reject(mapIdentityError(message, interactive));
-                });
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            reject(mapIdentityError(message, interactive));
-        }
-    });
+    const token = extractIdentityToken(await callIdentity('getAuthToken', { interactive }));
+    if (!token) throw new CloudBackupProviderError('AUTH_REQUIRED', 'Google Drive authorization did not return an access token');
+    return token;
 }
 
 function createAccessTokenCacheKey(diagnostics: CloudBackupDiagnostics, authStrategy: CloudBackupAuthStrategy = diagnostics.authStrategy): string {
@@ -512,7 +410,7 @@ function isValidCachedAccessToken(token: CachedAccessToken | null, diagnostics: 
 
 async function persistAccessToken(token: CachedAccessToken): Promise<void> {
     cachedAccessToken = token;
-    await storageSet({
+    await tokenStorage('set', {
         [ACCESS_TOKEN_STORAGE_KEYS.token]: token.token,
         [ACCESS_TOKEN_STORAGE_KEYS.expiresAt]: token.expiresAt,
         [ACCESS_TOKEN_STORAGE_KEYS.cacheKey]: token.cacheKey,
@@ -522,7 +420,7 @@ async function persistAccessToken(token: CachedAccessToken): Promise<void> {
 
 async function clearPersistedAccessToken(): Promise<void> {
     cachedAccessToken = null;
-    await storageRemove([
+    await tokenStorage('remove', [
         ACCESS_TOKEN_STORAGE_KEYS.token,
         ACCESS_TOKEN_STORAGE_KEYS.expiresAt,
         ACCESS_TOKEN_STORAGE_KEYS.cacheKey,
@@ -541,12 +439,8 @@ async function getValidCachedAccessToken(diagnostics: CloudBackupDiagnostics): P
     if (cachedAccessToken) {
         cachedAccessToken = null;
     }
-    const stored = await storageGet([
-        ACCESS_TOKEN_STORAGE_KEYS.token,
-        ACCESS_TOKEN_STORAGE_KEYS.expiresAt,
-        ACCESS_TOKEN_STORAGE_KEYS.cacheKey,
-        ACCESS_TOKEN_STORAGE_KEYS.authStrategy,
-    ]);
+    const storedValue = await tokenStorage<Record<string, unknown>>('get', Object.values(ACCESS_TOKEN_STORAGE_KEYS));
+    const stored = storedValue && typeof storedValue === 'object' ? storedValue : {};
     const token: CachedAccessToken | null = typeof stored[ACCESS_TOKEN_STORAGE_KEYS.token] === 'string'
         && typeof stored[ACCESS_TOKEN_STORAGE_KEYS.cacheKey] === 'string'
         && typeof stored[ACCESS_TOKEN_STORAGE_KEYS.expiresAt] === 'number'
@@ -585,11 +479,12 @@ async function requestWebAuthToken(interactive: boolean, diagnostics: CloudBacku
     if (!identity?.launchWebAuthFlow || !isValidGoogleOAuthClientId(clientId) || !redirectUrl) {
         throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive Web OAuth requires a Web application OAuth client ID and identity.getRedirectURL');
     }
-    const token = await launchWebAuthFlow(identity, {
+    const responseUrl = await callIdentity<string | undefined>('launchWebAuthFlow', {
         url: buildWebAuthUrl(clientId, redirectUrl, scope),
         interactive,
-        cacheKey: createAccessTokenCacheKey(diagnostics, 'webExtensionAccessToken'),
     });
+    if (!responseUrl) throw mapIdentityError('Google Drive authorization failed', interactive);
+    const token = parseAccessTokenFromRedirect(responseUrl, createAccessTokenCacheKey(diagnostics, 'webExtensionAccessToken'), interactive);
     await persistAccessToken(token);
     return {
         token: token.token,
@@ -609,27 +504,6 @@ async function requestBrowserManagedToken(interactive: boolean, diagnostics: Clo
         token,
         authStrategy: 'browserManagedGoogleIdentity',
     };
-}
-
-async function requestToken(interactive: boolean, options: GoogleDriveProviderOptions = {}): Promise<TokenResult> {
-    const diagnostics = assertAuthReady(options);
-    const cached = await getValidCachedAccessToken(diagnostics);
-    if (cached) return cached;
-    if (canUseBrowserManagedToken(diagnostics)) {
-        try {
-            return await requestBrowserManagedToken(false, diagnostics);
-        } catch (error) {
-            if (!interactive) throw error;
-            try {
-                return await requestBrowserManagedToken(true, diagnostics);
-            } catch {
-                // Voyager-style fallback: a failed browser identity attempt should not
-                // prevent WebAuth from trying the extension redirect URI with its Web OAuth client.
-            }
-        }
-    }
-    if (diagnostics.supportsLaunchWebAuthFlow) return requestWebAuthToken(interactive, diagnostics);
-    throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive backup is not configured in this build');
 }
 
 async function resolveOperationAccessToken(options: GoogleDriveProviderOptions = {}): Promise<TokenResult> {
@@ -701,6 +575,10 @@ async function driveFetch(path: string, init: RequestInit, token: string): Promi
         },
     });
     if (!response.ok) {
+        if (response.status === 404) throw new CloudBackupProviderError('NOT_FOUND', 'Google Drive file not found');
+        if (response.status === 409 || response.status === 412) {
+            throw new CloudBackupProviderError('CONFLICT', 'Google Drive file changed');
+        }
         let details = '';
         try {
             details = await response.text();
@@ -738,7 +616,7 @@ export function idFromGoogleDriveSnapshotFileName(name: string): string {
 }
 
 export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = {}): CloudBackupProvider {
-    const fileBySnapshotId = new Map<string, string>();
+    const fileBySnapshotId = new Map<string, { id: string; name: string; folderId: string; rotated: boolean }>();
 
     async function runDriveOperation<T>(operation: (token: string) => Promise<T>): Promise<T> {
         const auth = await resolveOperationAccessToken(options);
@@ -777,22 +655,15 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
         return json.id;
     }
 
-    async function ensureFolder(name: string, parentId: string | null, token: string): Promise<string> {
-        return await findFolder(name, parentId, token) ?? await createFolder(name, parentId, token);
-    }
-
-    async function ensureBackupFolder(token: string): Promise<string> {
-        const root = await ensureFolder('AI-MarkDone', null, token);
-        const backups = await ensureFolder('Backups', root, token);
-        return ensureFolder('bookmarks', backups, token);
-    }
-
-    async function findBackupFolder(token: string): Promise<string | null> {
-        const root = await findFolder('AI-MarkDone', null, token);
-        if (!root) return null;
-        const backups = await findFolder('Backups', root, token);
-        if (!backups) return null;
-        return findFolder('bookmarks', backups, token);
+    async function findBackupFolder(token: string, create = false): Promise<string | null> {
+        let parent: string | null = null;
+        for (const name of ['AI-MarkDone', 'Backups', 'bookmarks']) {
+            let folder = await findFolder(name, parent, token);
+            if (!folder && create) folder = await createFolder(name, parent, token);
+            if (!folder) return null;
+            parent = folder;
+        }
+        return parent;
     }
 
     async function downloadByFileId(fileId: string, token: string): Promise<CloudBackupSnapshot> {
@@ -846,7 +717,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
             return getValidCachedAccessTokenSync(diagnostics) ? 'readyInThisSession' : 'unknown';
         },
         async connect() {
-            const { token, authStrategy } = await requestToken(true, options);
+            const { token, authStrategy } = await resolveOperationAccessToken(options);
             return {
                 ...(await fetchDriveAccount(token)),
                 authStrategy,
@@ -858,7 +729,8 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
         async uploadSnapshot(snapshot) {
             return runDriveOperation(async (token) => {
                 const snapshotJson = JSON.stringify(snapshot, null, 2);
-                const folderId = await ensureBackupFolder(token);
+                const folderId = await findBackupFolder(token, true);
+                if (!folderId) throw new CloudBackupProviderError('PROVIDER_UNAVAILABLE', 'Google Drive did not return a backup folder');
                 const metadata = {
                     name: snapshotFileName(snapshot),
                     mimeType: 'application/json',
@@ -874,7 +746,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
                 if (!downloaded || downloaded.payloadHash !== snapshot.payloadHash || downloaded.snapshotId !== snapshot.snapshotId) {
                     await throwUploadIntegrityMismatch(created.id, token);
                 }
-                fileBySnapshotId.set(snapshot.snapshotId, created.id);
+                fileBySnapshotId.set(snapshot.snapshotId, { id: created.id, name: created.name, folderId, rotated: false });
                 return {
                     snapshotId: snapshot.snapshotId,
                     name: created.name,
@@ -893,7 +765,7 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
                 const seenPageTokens = new Set<string>();
                 let pageToken: string | null = null;
                 do {
-                    const query = new URLSearchParams({ q, fields: 'nextPageToken,files(id,name,size,createdTime)', orderBy: 'createdTime desc', pageSize: '50' });
+                    const query = new URLSearchParams({ q, fields: 'nextPageToken,files(id,name,size,createdTime,modifiedTime,appProperties)', orderBy: 'createdTime desc', pageSize: '50' });
                     if (pageToken) query.set('pageToken', pageToken);
                     const json = await (await driveFetch(`${DRIVE_API}/files?${query}`, { method: 'GET' }, token)).json();
                     files.push(...(Array.isArray(json.files) ? json.files : []));
@@ -907,42 +779,63 @@ export function createGoogleDriveProvider(options: GoogleDriveProviderOptions = 
                     const snapshotId = idFromGoogleDriveSnapshotFileName(String(file.name ?? ''));
                     if (snapshotIds.has(snapshotId)) throw new CloudBackupProviderError('CONFLICT', 'Google Drive contains duplicate backup IDs; remove one copy before restoring');
                     snapshotIds.add(snapshotId);
+                    const rotated = file.appProperties?.aimdKind === LEGACY_ROTATED_KIND;
                     return {
                         snapshotId,
                         name: String(file.name ?? ''),
-                        createdAt: String(file.createdTime ?? ''),
+                        rotated,
+                        createdAt: String((rotated ? file.modifiedTime : null) ?? file.createdTime ?? ''),
                         size: Number(file.size ?? 0),
                         fileId: file.id,
                     };
                 });
-                for (const item of resolved) fileBySnapshotId.set(item.snapshotId, item.fileId);
-                return resolved.map(({ fileId: _fileId, ...summary }) => summary);
+                for (const item of resolved) fileBySnapshotId.set(item.snapshotId, { id: item.fileId, name: item.name, folderId, rotated: item.rotated });
+                if (resolved.some(item => item.rotated)) {
+                    resolved.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+                }
+                return resolved.map(({ fileId: _fileId, rotated: _rotated, ...summary }) => summary);
             });
         },
         async downloadSnapshot(snapshotId) {
             return runDriveOperation(async (token) => {
-                let fileId = fileBySnapshotId.get(snapshotId);
+                let fileId = fileBySnapshotId.get(snapshotId)?.id;
                 if (!fileId) {
                     await this.listSnapshots();
-                    fileId = fileBySnapshotId.get(snapshotId);
+                    fileId = fileBySnapshotId.get(snapshotId)?.id;
                 }
                 if (!fileId) throw new CloudBackupProviderError('NOT_FOUND', 'Google Drive backup snapshot was not found');
                 return downloadByFileId(fileId, token);
             });
         },
         async deleteSnapshot(snapshotId) {
+            const selected = fileBySnapshotId.get(snapshotId);
             return runDriveOperation(async (token) => {
-                let fileId = fileBySnapshotId.get(snapshotId);
-                if (!fileId) {
-                    await this.listSnapshots();
-                    fileId = fileBySnapshotId.get(snapshotId);
+                // A rotated file keeps its Drive ID even though it now represents another snapshot.
+                const listed = (await this.listSnapshots()).find(item => item.snapshotId === snapshotId);
+                const current = fileBySnapshotId.get(snapshotId);
+                if (!listed || !current?.id) throw new CloudBackupProviderError('NOT_FOUND', 'Google Drive backup snapshot was not found');
+                if (selected && (current.id !== selected.id || current.name !== selected.name || current.folderId !== selected.folderId || current.rotated !== selected.rotated)) {
+                    throw new CloudBackupProviderError('CONFLICT', 'Selected backup changed. Choose it again.');
                 }
-                if (!fileId) return;
-                await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, {
+                const url = `${DRIVE_API}/files/${encodeURIComponent(current.id)}`;
+                const metadata = await driveFetch(url + '?fields=id,name,parents,trashed,appProperties', { method: 'GET' }, token);
+                const file = await metadata.json();
+                const rotated = file?.appProperties?.aimdKind === LEGACY_ROTATED_KIND;
+                if (file?.id !== current.id || file.name !== current.name || file.trashed !== false
+                    || file.parents?.length !== 1 || file.parents[0] !== current.folderId || rotated !== current.rotated
+                    || (rotated && (file.appProperties.snapshotId !== snapshotId || file.appProperties.fileName !== file.name))) {
+                    throw new CloudBackupProviderError('CONFLICT', 'Selected backup changed. Choose it again.');
+                }
+                const etag = metadata.headers.get('ETag');
+                const result = await driveFetch(url + '?fields=id,trashed', {
                     method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
                     body: JSON.stringify({ trashed: true }),
                 }, token);
+                const trashed = await result.json();
+                if (trashed?.id !== current.id || trashed.trashed !== true) {
+                    throw new CloudBackupProviderError('CONFLICT', 'Google Drive did not confirm the selected file was trashed');
+                }
                 fileBySnapshotId.delete(snapshotId);
             });
         },

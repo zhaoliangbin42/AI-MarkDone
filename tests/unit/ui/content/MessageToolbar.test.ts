@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MessageToolbar } from '@/ui/content/MessageToolbar';
+import { createAppearanceSnapshot } from '@/style/appearance';
 import { vi } from 'vitest';
 
 function rect(input: { left: number; top: number; width: number; height: number }): DOMRect {
@@ -69,8 +70,20 @@ describe('MessageToolbar', () => {
             expect(first.getElement().shadowRoot?.querySelector('style[data-aimd-style-id="aimd-toolbar-tokens"]')).toBeNull();
             expect(second.getElement().shadowRoot?.querySelector('style[data-aimd-style-id="aimd-toolbar-tokens"]')).toBeNull();
 
+            const firstRoot = first.getElement().shadowRoot!;
+            const secondRoot = second.getElement().shadowRoot!;
+            const initialCount = firstRoot.adoptedStyleSheets.length;
+            const light = createAppearanceSnapshot('light');
+            first.setAppearance(light);
+            expect(firstRoot.adoptedStyleSheets).toHaveLength(initialCount);
+            expect(firstRoot.adoptedStyleSheets).not.toContain(firstTokens);
+            expect(secondRoot.adoptedStyleSheets).toContain(secondTokens);
+            second.setAppearance(light);
+            expect(firstRoot.adoptedStyleSheets[0]).toBe(secondRoot.adoptedStyleSheets[0]);
             first.dispose();
             second.dispose();
+            expect(firstRoot.adoptedStyleSheets).toHaveLength(0);
+            expect(secondRoot.adoptedStyleSheets).toHaveLength(0);
         } finally {
             (globalThis as any).CSSStyleSheet = originalSheet;
             if (originalDescriptor) {

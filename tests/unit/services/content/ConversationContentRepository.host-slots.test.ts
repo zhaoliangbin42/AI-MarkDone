@@ -94,6 +94,43 @@ describe('ConversationContentRepository persistent host slots', () => {
         ]);
     }
 
+    it('keeps a regenerated assistant-only slot in place after its prompt identity hydrates', () => {
+        const repository = new ConversationContentRepository({ resolveDocument: () => documentRef('late-owner') });
+        const first = observation(1);
+        repository.ingestHostTurn({ ...first, turn: { ...first.turn, identity: { ...first.turn.identity, userMessageId: null } } });
+        repository.admitHostBatch([observation(2)], ['assistant-slot-2'], [], 'after');
+        repository.admitHostBatch([], [first.hostSlotId], [{ hostSlotId: first.hostSlotId, ...first.turn.identity }]);
+        const proof = replacement(repository);
+        const result = repository.admitHostBatch([regenerated()], [first.hostSlotId], [], 'after', [proof], {
+            documentKey: proof.documentKey, hostSlotId: first.hostSlotId, userMessageId: 'user-1',
+        });
+        expect(result.rejectionReason).toBeNull();
+        expect(ids(repository)).toEqual(['assistant-new', 'assistant-2']);
+    });
+
+    it('releases only the matching uncompiled generation and protects its prompt across a remount', () => {
+        const repository = new ConversationContentRepository({ resolveDocument: () => documentRef('remount') });
+        seedPending(repository);
+        const proof = pendingReplacement(repository);
+        const signal = { documentKey: proof.documentKey, hostSlotId: proof.hostSlotId, userMessageId: 'user-3',
+            pendingAssistantMessageId: proof.previousAssistantMessageId };
+        const observe = (evidence: typeof signal) => repository.admitHostBatch([], [proof.hostSlotId], [], 'before', [], evidence);
+        const before = repository.read().snapshot;
+        for (const key of Object.keys(signal)) {
+            observe({ ...signal, [key]: 'other' });
+            expect(repository.readHostSlotIdentity(proof.previousAssistantMessageId)).not.toBeNull();
+        }
+        observe(signal);
+        expect(repository.readHostSlotIdentity(proof.previousAssistantMessageId)).toBeNull();
+        expect(repository.read().snapshot).toBe(before);
+        const wrong = repository.admitHostBatch([observation(4, proof.hostSlotId)]);
+        expect(wrong.rejectionReason).toBe('identity-conflict');
+        expect(repository.admitHostBatch([observation(3)]).rejectionReason).toBeNull();
+        expect(ids(repository)).toEqual(['assistant-1', 'assistant-2', 'assistant-3']);
+        observe({ ...signal, pendingAssistantMessageId: 'assistant-3' });
+        expect(repository.readHostSlotIdentity('assistant-3')).not.toBeNull();
+    });
+
     it('replaces an uncompiled identity proof atomically without losing obtained history', () => {
         const repository = new ConversationContentRepository({ resolveDocument: () => documentRef('pending-replacement') });
         seedPending(repository);

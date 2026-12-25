@@ -39,7 +39,8 @@ ${getInputFieldCss()}
 }
 
 .send-popover__head strong {
-  font-size: var(--aimd-panel-title-size-compact);
+  font-size: var(--aimd-text-lg);
+  overflow-wrap: anywhere;
   line-height: var(--aimd-panel-title-line-height);
   font-weight: var(--aimd-panel-title-weight);
 }
@@ -55,8 +56,8 @@ ${getInputFieldCss()}
   flex: 1 1 auto;
   min-height: 0;
   padding: var(--aimd-space-3) calc(var(--aimd-space-3) + var(--aimd-space-1) / 2);
-  font-size: var(--aimd-text-sm);
-  line-height: 1.45;
+  font-size: var(--aimd-text-base);
+  line-height: var(--aimd-leading-normal);
   outline: none;
   overflow: auto;
   resize: none;
@@ -85,9 +86,9 @@ ${getInputFieldCss()}
 
 .send-popover__foot .status-line {
   flex: 1 1 100%;
-  min-height: 18px;
-  font-size: var(--aimd-text-xs);
-  line-height: 1.4;
+  font-size: var(--aimd-text-sm);
+  line-height: var(--aimd-leading-normal);
+  overflow-wrap: anywhere;
   color: var(--aimd-text-secondary);
 }
 

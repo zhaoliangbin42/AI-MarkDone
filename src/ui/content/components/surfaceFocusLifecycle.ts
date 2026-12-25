@@ -1,6 +1,12 @@
 import { getSurfaceOpenDuration } from './motionLifecycle';
 import { TRANSIENT_ROOT_ATTR } from './transientUi';
 
+export function getDeepActiveElement(doc: Document = document): HTMLElement | null {
+    let active = doc.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return active instanceof HTMLElement ? active : null;
+}
+
 function findFocusable(root: ParentNode | null | undefined): HTMLElement | null {
     if (!root) return null;
     const selector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -23,9 +29,7 @@ export class SurfaceFocusLifecycle {
     private focusTimer: number | null = null;
 
     capture(opener?: HTMLElement | null): void {
-        this.opener = opener?.isConnected
-            ? opener
-            : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+        this.opener = opener?.isConnected ? opener : getDeepActiveElement();
     }
 
     scheduleInitialFocus(params: {
@@ -33,7 +37,7 @@ export class SurfaceFocusLifecycle {
         selectors?: string[];
         delayMs?: number;
     }): void {
-        this.clearPendingFocus();
+        this.cancelPendingFocus();
         const surface = params.surface ?? null;
         if (!surface) return;
 
@@ -41,18 +45,17 @@ export class SurfaceFocusLifecycle {
         this.focusTimer = window.setTimeout(() => {
             this.focusTimer = null;
             if (!surface.isConnected) return;
-            let active = surface.ownerDocument.activeElement;
-            while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-            // A newer transient action owns focus; a delayed opening must not reclaim it.
-            if (active instanceof HTMLElement && active.closest(`[${TRANSIENT_ROOT_ATTR}]`)
-                && !surface.contains(active)) return;
+            const active = getDeepActiveElement(surface.ownerDocument);
+            // A user can already be working in this surface or in a newer popup.
+            if (active && active !== surface && (surface.contains(active)
+                || active.closest(`[${TRANSIENT_ROOT_ATTR}]`))) return;
             const target = findPreferredFocusable(surface, params.selectors ?? []) ?? findFocusable(surface);
             target?.focus?.({ preventScroll: true } as FocusOptions);
         }, delayMs);
     }
 
     restore(fallbackRoot?: ParentNode | null): void {
-        this.clearPendingFocus();
+        this.cancelPendingFocus();
 
         const opener = this.opener;
         this.opener = null;
@@ -61,16 +64,17 @@ export class SurfaceFocusLifecycle {
             return;
         }
 
-        const fallback = findFocusable(fallbackRoot ?? document);
+        // Restrict fallback targets to an explicitly supplied extension surface.
+        const fallback = fallbackRoot instanceof Document ? null : findFocusable(fallbackRoot);
         fallback?.focus?.({ preventScroll: true } as FocusOptions);
     }
 
     clear(): void {
-        this.clearPendingFocus();
+        this.cancelPendingFocus();
         this.opener = null;
     }
 
-    private clearPendingFocus(): void {
+    cancelPendingFocus(): void {
         if (this.focusTimer !== null) {
             window.clearTimeout(this.focusTimer);
             this.focusTimer = null;

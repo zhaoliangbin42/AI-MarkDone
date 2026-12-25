@@ -24,6 +24,7 @@ vi.mock('@/drivers/shared/clients/bookmarksClient', () => {
 });
 
 import { BookmarkSaveDialog } from '@/ui/content/bookmarks/save/BookmarkSaveDialog';
+import { bookmarksClient } from '@/drivers/shared/clients/bookmarksClient';
 import { setLocale } from '@/ui/content/components/i18n';
 
 function readLocaleJson(locale: 'en' | 'zh_CN'): any {
@@ -75,6 +76,11 @@ describe('BookmarkSaveDialog', () => {
         const source = fs.readFileSync(path.join(process.cwd(), 'src/ui/content/bookmarks/save/BookmarkSaveDialog.ts'), 'utf8');
 
         expect(shadow.querySelector('[data-role="overlay-backdrop-root"] .panel-stage__overlay')).toBeTruthy();
+        const styles = [...shadow.querySelectorAll('style')].map(style => style.textContent).join('\n');
+        expect(styles.match(/\.aimd-material-card \{/g)).toHaveLength(1);
+        expect(styles.match(/\.flat-workflow \{/g)).toHaveLength(1);
+        expect(styles.match(/\.mock-modal-host \{/g)).toHaveLength(1);
+        expect(styles.match(/\.aimd-field-control::placeholder/g)).toHaveLength(1);
         expect(shadow.querySelector('[data-role="overlay-surface-root"] .panel-window.panel-window--dialog.panel-window--bookmark-save')).toBeTruthy();
         expect(shadow.querySelector('.panel-window--bookmark-save .panel-header__meta--reader h2')?.textContent).toBe('Save bookmark');
         expect(shadow.querySelector('.panel-window--bookmark-save .panel-footer')?.className).toContain('panel-footer--bookmark-save');
@@ -84,6 +90,8 @@ describe('BookmarkSaveDialog', () => {
 
         const title = shadow.querySelector<HTMLInputElement>('[data-role="bookmark-save-title"]')!;
         title.value = 'My title';
+        expect(title.labels?.[0]?.className).toBe('field-label');
+        expect(styles).toMatch(/\.field-label\s*\{[^}]*font-size: var\(--aimd-text-sm\)/);
         title.dispatchEvent(new Event('input', { bubbles: true }));
 
         // Select a folder row (Research).
@@ -141,7 +149,7 @@ describe('BookmarkSaveDialog', () => {
     it('rejects the current folder, a source subtree and excessive depth through the picker', async () => {
         await setLocale('en');
         const { bookmarksClient } = await import('@/drivers/shared/clients/bookmarksClient');
-        const paths = ['Work', 'Work/Research', 'Work/Research/Deep', 'Other', 'Other/A', 'Other/A/B'];
+        const paths = ['Work', 'Work/Research', 'Work/Research/Deep', 'Other', 'Other/Research', 'Other/A', 'Other/A/B'];
         vi.mocked(bookmarksClient.foldersList).mockResolvedValueOnce({ ok: true, data: {
             folderPaths: paths, folders: paths.map(path => ({ path, name: path.split('/').pop()!, depth: path.split('/').length })),
         } } as any);
@@ -152,8 +160,13 @@ describe('BookmarkSaveDialog', () => {
         const root = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
         const disabled = (path: string) => root.querySelector<HTMLButtonElement>(`.picker-main[data-path="${path}"]`)!.disabled;
         expect(disabled('Work')).toBe(true);
+        expect(root.querySelector('.library-folder-picker__summary')).toBeNull();
+        expect(root.querySelector('.picker-main[data-path="Work"]')?.getAttribute('aria-current')).toBe('location');
+        expect(root.querySelector('[data-action="bookmark-save-submit"]')?.textContent?.trim()).toBe('Move');
         expect(disabled('Work/Research')).toBe(true);
         root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-toggle-folder"][data-path="Other"]')?.click();
+        expect(root.querySelector('.picker-main[data-path="Work/Research"] .folder-context')?.textContent).toBe('Work');
+        expect(root.querySelector('.picker-main[data-path="Other/Research"] .folder-context')?.textContent).toBe('Other');
         root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-toggle-folder"][data-path="Other/A"]')?.click();
         expect(disabled('Other/A/B')).toBe(true);
         root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-select-folder"][data-path="/"]')!.click();
@@ -270,6 +283,85 @@ describe('BookmarkSaveDialog', () => {
         expect(panel.style.getPropertyValue('--_surface-motion-close-duration')).toBe('220ms');
         panel.dispatchEvent(new Event('animationend', { bubbles: true }));
         await expect(promise).resolves.toEqual({ ok: false, reason: 'cancel' });
+    });
+
+    it('handles actual inner and outer Escape in order, preserving composition and restoring the shadow trigger', async () => {
+        await setLocale('en');
+        const host = document.createElement('div');
+        document.body.append(host);
+        const toolbar = host.attachShadow({ mode: 'open' });
+        const opener = document.createElement('button');
+        toolbar.append(opener);
+        opener.addEventListener('click', () => { void new BookmarkSaveDialog().open({ theme: 'light', userPrompt: 'Save me' }); });
+        const activate = (button: HTMLButtonElement) => {
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            button.focus();
+            button.click();
+        };
+        const escape = (target: HTMLElement, options: KeyboardEventInit = {}) =>
+            target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true, ...options }));
+        activate(opener);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const root = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
+        const panel = root.querySelector<HTMLElement>('.panel-window')!;
+        const trigger = panel.querySelector<HTMLButtonElement>('[data-action="bookmark-save-new-root-folder"]')!;
+        activate(trigger);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const modal = root.querySelector<HTMLElement>('.mock-modal')!;
+        const input = modal.querySelector<HTMLInputElement>('[data-role="root_folder_input"]')!;
+        expect.soft(root.activeElement === input).toBe(true);
+        expect.soft(escape(input, { isComposing: true })).toBe(true);
+        expect.soft(modal.dataset.motionState).not.toBe('closing');
+        escape(input);
+        expect(modal.dataset.motionState).toBe('closing');
+        modal.dispatchEvent(new Event('animationend', { bubbles: true }));
+        expect.soft(root.activeElement === trigger).toBe(true);
+        expect(panel.dataset.motionState).not.toBe('closing');
+        const title = panel.querySelector<HTMLInputElement>('[data-role="bookmark-save-title"]')!;
+        title.focus();
+        expect(escape(title, { keyCode: 229 })).toBe(true);
+        expect(panel.dataset.motionState).not.toBe('closing');
+        escape(title);
+        expect(panel.dataset.motionState).toBe('closing');
+        panel.dispatchEvent(new Event('animationend', { bubbles: true }));
+        expect(toolbar.activeElement === opener).toBe(true);
+    });
+
+    it('keeps the folder draft editable after an in-flight save, Escape and a rejected write', async () => {
+        await setLocale('en');
+        const dialog = new BookmarkSaveDialog();
+        void dialog.open({ theme: 'light', userPrompt: 'Hello world' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const root = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
+        const trigger = root.querySelector<HTMLButtonElement>('[data-action="bookmark-save-new-root-folder"]')!;
+        trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        trigger.click();
+        const input = root.querySelector<HTMLInputElement>('[data-role="root_folder_input"]')!;
+        const create = vi.mocked(bookmarksClient.foldersCreate);
+        create.mockClear();
+        input.value = '实验';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, composed: true }));
+        expect(create).not.toHaveBeenCalled();
+        let rejectWrite!: () => void;
+        create.mockImplementationOnce(() => new Promise(resolve => {
+            rejectWrite = () => resolve({ ok: false, errorCode: 'CONFLICT', message: 'Conflict',
+                failure: { kind: 'protocol', code: 'CONFLICT', message: 'Conflict' } });
+        }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        expect(root.querySelector<HTMLElement>('.mock-modal')?.dataset.motionState).not.toBe('closing');
+        expect(create).toHaveBeenCalledOnce();
+        rejectWrite();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(input.disabled).toBe(false);
+        expect(input.value).toBe('实验');
+        expect(root.activeElement === input).toBe(true);
+        expect(root.querySelector('.mock-modal [role="alert"]')?.textContent).toBeTruthy();
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        root.querySelector('.mock-modal')!.dispatchEvent(new Event('animationend', { bubbles: true }));
+        root.querySelector<HTMLButtonElement>('[data-action="close-panel"]')!.click();
+        root.querySelector('.panel-window')!.dispatchEvent(new Event('animationend', { bubbles: true }));
     });
 
     it('keeps bookmark save inputs and nested new-folder modal interactions local to the dialog', async () => {
@@ -527,6 +619,26 @@ describe('BookmarkSaveDialog', () => {
                 ?.dispatchEvent(new Event('animationend', { bubbles: true }));
             await expect(promise).resolves.toEqual({ ok: false, reason: 'cancel' });
         }
+    });
+
+    it('leaves the inline folder editor intact while the IME handles Escape', async () => {
+        await setLocale('en');
+        const dialog = new BookmarkSaveDialog();
+        void dialog.open({ theme: 'light', userPrompt: 'Test' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const shadow = document.getElementById('aimd-bookmark-save-dialog-host')!.shadowRoot!;
+        const trigger = shadow.querySelector<HTMLButtonElement>('[data-action="bookmark-save-inline-folder"][data-path="Work"]')!;
+        trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        trigger.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const input = shadow.querySelector<HTMLInputElement>('[data-role="bookmark-save-inline-draft"]')!;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, composed: true }));
+        expect(input.isConnected).toBe(true);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        expect(shadow.querySelector('[data-role="bookmark-save-inline-draft"]')).toBeNull();
+        expect(shadow.querySelector<HTMLElement>('.panel-window')!.dataset.motionState).not.toBe('closing');
+        shadow.querySelector<HTMLButtonElement>('[data-action="close-panel"]')!.click();
+        shadow.querySelector('.panel-window')!.dispatchEvent(new Event('animationend', { bubbles: true }));
     });
 
     it('keeps focus on the inline subfolder input after a failed submit rerender', async () => {

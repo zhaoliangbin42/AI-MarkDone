@@ -23,13 +23,14 @@ Canonical identity + existing bookmark contract -> bookmark availability
 Mounted formula DOM + parser Adapter -> Formula Copy / PNG / SVG / MathML
 ```
 
-- `ConversationContentRepository` is the only accumulated ChatGPT content owner. It stores tab-local bodies keyed by stable `assistantMessageId` and a private ordered skeleton keyed by outer `data-turn-id-container`. A complete observed slot sequence may only retain or contiguously extend the skeleton; subwindows cannot shrink it and conflicts cannot reorder it. Bodies bind to their containing `hostSlotId`; empty slots are not public V1 turns and do not change `contentToken`. UUIDs and mutable `conversation-turn-N` values are never sorted as ordinals. Equal bodies are no-ops, changed bodies update in place, and unmount never deletes accepted slots or content.
+- `ConversationContentRepository` is the only accumulated ChatGPT content owner. It stores tab-local bodies keyed by stable `assistantMessageId` and a private skeleton of stable host slots. Its pure `conversationOrder.ts` helper separates observed precedence from tentative placement and GET order. Only the host driver reads local generation markers. Consumers cannot reorder the snapshot. Bodies bind to their containing `hostSlotId`; empty slots are not public V1 turns and do not change `contentToken`. UUIDs and mutable `conversation-turn-N` values are never sorted as ordinals. Equal bodies are no-ops, changed bodies update in place, and unmount never deletes accepted slots or content.
 - `ChatGPTConversationSurface` is the accumulated pool↔PageIndex join for Directory, Stepper, navigation and multi-message consumers. Toolbar placement and current-message actions may consume its PageIndex-derived mounted facts, but Repository `obtained` is not an admission gate. No consumer may create a second observer or accumulated pool.
 - Current-message word count, whole-message copy, Reader/export fallback, local selection and annotation read only the owning mounted DOM on explicit action. `readerContentSource` remains the sole multi-message Reader projection. Formula actions resolve directly from formula DOM and parser Adapter. Bookmark submission still requires canonical conversation identity and a proven pool position.
 - Ordinary consumer actions read the current published cache through that projection. `refresh()` is a local DOM flush compatibility seam; it cannot issue a request or discover unloaded history. The Runtime may perform the single 5.3-compatible bridge-memory `readBaseline()` for the current epoch; it observes only a website-owned GET and publishes `get`, never an extension conversation request. `pageshow`, `resume`, and visible restoration may request one coalesced current-DOM rescan. There is no Settings Retry or polling loop.
 - The former `ChatGPTConversationDiscoveryCoordinator`, `ChatGPTConversationIndex`, and standalone `ChatGPTConversationMaterialization` modules are retired and deleted. Runtime owns lifecycle ordering, Repository owns obtained content/order, PageIndex owns host facts, and Conversation Surface owns the sole Content↔DOM join. A compatibility `ConversationMaterializationPortV1` may only be projected from that same Frame; no consumer may recreate one of the deleted layers.
 - `RenderedContentCompilerV2` is used only behind `ChatGPTConversationHostMonitor`. It performs one clone-normalize-convert pass per eligible root and retains basic size/time budgets; it must not pre-scan formula/code trees or run a second whole-body semantic comparison.
-- ChatGPT discovery must not read Cookie/Storage/Token/Authorization data, construct conversation requests, use React internals, or poll content. The document-start bridge may inspect only bounded successful same-origin JSON GET clones matching the active conversation and may not inspect POST/SSE. The legacy `?message=` route remains an explicit manual refresh control; current hosts need not expose its former navigation skeleton. Page entry must not run a whole-history slot sweep. User-facing `locate()` may use bounded single-target seek. Neither path creates a second observer, source, or permanent auto-scroll.
+- `src/runtimes/content/ChatGPTConversationHostMonitor.ts` composes the driver-owned PageIndex facts with the compiler and Repository. DOM drivers remain independent of both service implementations. The dependency test parses multiline imports, re-exports, and literal lazy import paths using the TypeScript syntax tree.
+- ChatGPT discovery must not read Cookie/Storage/Token/Authorization data, construct conversation requests, use React internals, or poll content. The document-start bridge may inspect only bounded successful same-origin JSON GET clones matching the active conversation and may not inspect POST/SSE. The directory may use the legacy empty `?message=` route from its manual refresh control or once on eligible conversation entry. This is a page navigation action outside discovery, and current hosts need not expose its former navigation skeleton. Page entry must not run a whole-history slot sweep. User-facing `locate()` may use bounded single-target seek. Neither path creates a second observer, source, or permanent auto-scroll.
 
 Consumer-path performance rules:
 
@@ -58,6 +59,7 @@ Consumer-path performance rules:
   - `src/style/*`
 - 禁止直接依赖 background-only storage implementation
 - manifest 启动入口 `entry.ts` / `formulaOnlyRuntime.ts` 只能依赖重型 surface 的 port、controller 与 lazy factory；不得静态导入 `ReaderPanel`、`BookmarksPanel`、Save/Bookmark dialogs 或 Copy PNG 实现
+- classic `content.js` 只加载固定扩展地址的 `content-runtime.js`。共享构建图允许内容启动、功能入口和 detached Reader 复用依赖。启动的静态闭包必须保持重型界面模块在外，构建按实际模块归属验证。
 - `contentFeatures.ts` 是唯一重型 content feature module facade；它的公开方法必须按功能分别动态导入实现，不得重新变成一次触发即加载全部 surface 的静态聚合入口
 - lazy loader 只能通过 `browser.runtime.getURL()` + `config/extension/assets.ts` 中的固定 entry 名称加载扩展自身模块；不得拼接宿主 URL、读取页面提供的模块地址或执行任意脚本文本
 
@@ -71,6 +73,7 @@ Consumer-path performance rules:
   - `src/contracts/*`
   - `src/core/*`
 - 禁止依赖 `src/ui/*`
+- Background 使用 `src/drivers/background/browserOperations.ts` 执行浏览器 action 和 tab 调用，包括校验 tab 的 RPC 回执。分发和各功能的失败语义留在 runtime；浏览器调用方式留在 driver。
 
 ### Image export boundaries
 

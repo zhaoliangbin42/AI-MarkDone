@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/core/settings/types';
 import { getEffectiveBinding, withShortcutBinding } from '@/core/shortcuts';
+import { InputEnhancementPopover } from '@/ui/content/components/InputEnhancementPopover';
+import { ChatGPTComposerEditingController } from '@/ui/content/controllers/ChatGPTComposerEditingController';
 
 let storageListener: ((changes: any, areaName: string) => void) | null = null;
 const sendExtRequest = vi.fn(async (request: any) => ({
@@ -21,6 +23,9 @@ vi.mock('@/drivers/shared/browser', () => ({
                 addListener: (listener: (changes: any, areaName: string) => void) => {
                     storageListener = listener;
                 },
+                removeListener: (listener: typeof storageListener) => {
+                    if (storageListener === listener) storageListener = null;
+                },
             },
         },
     },
@@ -34,6 +39,118 @@ describe('SettingsClient', () => {
     beforeEach(() => {
         storageListener = null;
         sendExtRequest.mockClear();
+    });
+
+    it('publishes the background-normalized Reader snapshot before resolving a write', async () => {
+        const saved = structuredClone(DEFAULT_SETTINGS);
+        saved.reader.bodyFontSizePx = 22;
+        saved.reader.readingStyle = 'nord';
+        sendExtRequest.mockImplementationOnce(async request => ({
+            kind: 'response', response: { v: 1, id: request.id, type: request.type, ok: true, data: { category: 'reader', settings: saved } },
+        }));
+        const { SettingsClient } = await import('@/drivers/content/settings/settingsClient');
+        const client = new SettingsClient();
+        const listener = vi.fn();
+        client.subscribe(listener);
+        const result = await client.setCategoryResult('reader', { bodyFontSizePx: 200 });
+        expect(result.ok).toBe(true);
+        expect(listener).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining({ reader: saved.reader }) }));
+        expect(sendExtRequest).toHaveBeenCalledOnce();
+        client.dispose();
+    });
+
+    it('waits for a canonical read after a concurrent storage event or a legacy Reader acknowledgement', async () => {
+        const { SettingsClient } = await import('@/drivers/content/settings/settingsClient');
+        const client = new SettingsClient();
+        const current = structuredClone(DEFAULT_SETTINGS);
+        current.reader.readingStyle = 'nord';
+        let confirm!: () => void;
+        const reply = (request: any, data: any) => ({
+            kind: 'response', response: { v: 1, id: request.id, type: request.type, ok: true, data },
+        });
+        sendExtRequest.mockImplementationOnce(async request => reply(request, { settings: DEFAULT_SETTINGS }));
+        await client.init();
+        try {
+            for (const legacy of [false, true]) {
+                sendExtRequest.mockImplementationOnce(async request => reply(request, {
+                    category: 'reader', ...(!legacy ? { settings: DEFAULT_SETTINGS } : {}),
+                })).mockImplementationOnce(request => new Promise(resolve => {
+                    confirm = () => resolve(reply(request, { settings: current }));
+                }));
+                const finished = vi.fn();
+                const pending = client.setCategoryResult('reader', { showOutlineInReader: true }).then(finished);
+                if (!legacy) storageListener?.({ app_settings: { newValue: current } }, 'sync');
+                await vi.waitFor(() => expect(sendExtRequest.mock.calls.at(-1)?.[0].type).toBe('settings:getAll'));
+                expect(finished).not.toHaveBeenCalled();
+                confirm();
+                await pending;
+                expect(client.getCached()?.reader.readingStyle).toBe('nord');
+            }
+        } finally { client.dispose(); }
+    });
+
+    it('applies a confirmed Enter policy to the open composer before storage or a second read arrives', async () => {
+        const initial = structuredClone(DEFAULT_SETTINGS);
+        initial.chatgptBehavior.inputEnhancement.enterKeyNewline = false;
+        const updated = structuredClone(initial);
+        updated.chatgptBehavior.inputEnhancement.enterKeyNewline = true;
+        const originalRequest = sendExtRequest.getMockImplementation()!;
+        sendExtRequest.mockImplementation(() => new Promise(() => {})).mockImplementationOnce(async request => ({
+            kind: 'response',
+            response: { v: 1, id: request.id, type: request.type, ok: true, data: { settings: initial } },
+        })).mockImplementationOnce(async request => ({
+            kind: 'response',
+            response: {
+                v: 1, id: request.id, type: request.type, ok: true,
+                data: { category: 'chatgptBehavior', settings: updated },
+            },
+        }));
+        const { SettingsClient } = await import('@/drivers/content/settings/settingsClient');
+        const client = new SettingsClient();
+        const composer = document.createElement('textarea');
+        const trigger = document.createElement('button');
+        document.body.append(composer, trigger);
+        const editing = new ChatGPTComposerEditingController({ getComposerInputElement: () => composer } as any);
+        let save: Promise<boolean> | undefined;
+        const popup = new InputEnhancementPopover(patch => {
+            save = client.setCategory('chatgptBehavior', { inputEnhancement: patch });
+            return save;
+        });
+        client.subscribe(({ settings }) => {
+            editing.setInputEnhancementSettings(settings.chatgptBehavior.inputEnhancement);
+            popup.updateSettings(settings.chatgptBehavior.inputEnhancement);
+        });
+        trigger.addEventListener('click', () => popup.toggle(trigger));
+        editing.init();
+        const enter = (modifiers: KeyboardEventInit = {}) => composer.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...modifiers }),
+        );
+        try {
+            await client.init();
+            composer.value = 'Draft';
+            composer.focus();
+            composer.setSelectionRange(5, 5);
+            expect(enter()).toBe(true);
+
+            trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            trigger.click();
+            const toggle = popup.host.shadowRoot!.querySelector<HTMLInputElement>('[data-role="chatgptInputEnhancementEnterLabel"]')!;
+            toggle.click();
+            expect(save).toBeDefined();
+            await expect(save).resolves.toBe(true);
+            expect(enter({ shiftKey: true })).toBe(true);
+            expect(enter({ isComposing: true })).toBe(true);
+            expect(enter()).toBe(false);
+            expect(composer.value).toBe('Draft\n');
+            expect(sendExtRequest).toHaveBeenCalledTimes(2);
+        } finally {
+            popup.dispose();
+            editing.dispose();
+            client.dispose();
+            composer.remove();
+            trigger.remove();
+            sendExtRequest.mockImplementation(originalRequest);
+        }
     });
 
     it('hydrates v6 shortcut preferences and applies live sync changes without resetting overrides', async () => {

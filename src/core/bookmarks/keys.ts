@@ -61,17 +61,6 @@ export function buildPageBookmarkIdentityKey(url: string): string {
     return `page:${urlWithoutProtocol}`;
 }
 
-export function buildBookmarkIdentityKeyFromParts(parts: {
-    url?: string;
-    urlWithoutProtocol?: string;
-    position?: number;
-    kind?: 'message' | 'page';
-}): string {
-    const normalized = parts.urlWithoutProtocol || normalizeUrlWithoutProtocol(parts.url || '');
-    if (parts.kind === 'page') return `page:${normalized}`;
-    return `message:${normalized}:${parts.position ?? 0}`;
-}
-
 export function buildBookmarkStorageKeyForBookmark(bookmark: Bookmark): string {
     const original = storedKeys.get(bookmark);
     if (original) return original;

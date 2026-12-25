@@ -1,9 +1,10 @@
+import { previewCreditHtml } from '../components/previewCredit';
 import { promptIcon } from '../../../assets/workspaceIcons';
 import type { PromptRecord } from '../../../core/prompts/promptLibrary';
 import { checkIcon, chevronDownIcon, plusIcon, trashIcon, xIcon } from '../../../assets/icons';
 import { installInputEventBoundary } from '../components/inputEventBoundary';
 import { t } from '../components/i18n';
-import { renderComposerSuggestionList } from '../components/ComposerSuggestionList';
+import { renderComposerSuggestionList, revealComposerSuggestion } from '../components/ComposerSuggestionList';
 import type { PromptDataState, PromptEditorDraft, PromptWorkflowMode } from './PromptWorkflow';
 
 export type PromptSurfaceView = {
@@ -16,6 +17,7 @@ export type PromptSurfaceView = {
     statusMessage: string;
     dataState?: PromptDataState;
     manualAutocomplete?: boolean;
+    canComposeAnnotations?: boolean;
     canInsert?: boolean;
     busy?: boolean;
 };
@@ -114,19 +116,7 @@ export class PromptSurfaceRenderer {
             if (active) selected = row;
         });
         const list = this.root.querySelector<HTMLElement>('.prompt-list');
-        if (!ensureVisible || !selected || !list || list.clientHeight <= 0) return;
-        const bounds = list.getBoundingClientRect();
-        const rowBounds = (selected as HTMLElement).getBoundingClientRect();
-        // Scroll this list explicitly: scrollIntoView can also move ChatGPT or
-        // the Reader beneath an anchored candidate surface.
-        const visibleTop = bounds.top + list.clientTop;
-        const visibleBottom = visibleTop + list.clientHeight;
-        const oversized = rowBounds.bottom - rowBounds.top > list.clientHeight;
-        const adjustment = oversized || rowBounds.top < visibleTop ? rowBounds.top - visibleTop
-            : rowBounds.bottom > visibleBottom ? rowBounds.bottom - visibleBottom : 0;
-        // A row taller than the viewport cannot fit both edges. Anchor its top
-        // once, leaving the rest available to normal internal scrolling.
-        if (Math.abs(adjustment) > 0.5) list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, list.scrollTop + adjustment));
+        if (ensureVisible && selected && list) revealComposerSuggestion(list, selected);
     }
 
     destroy(): void {
@@ -174,16 +164,22 @@ export class PromptSurfaceRenderer {
             list.append(empty);
         }
         const hint = document.createElement('p');
-        hint.className = 'prompt-autocomplete-hint aimd-material-chrome';
+        hint.className = 'prompt-autocomplete-hint';
         hint.dataset.role = 'prompt-autocomplete-hint';
-        const hintKey = view.manualAutocomplete ? 'promptManualAutocompleteHint' : 'promptAutocompleteKeyboardHint';
+        const hintKey = view.manualAutocomplete ? 'promptManualAutocompleteHint'
+            : view.canComposeAnnotations ? 'promptAutocompleteKeyboardHint' : 'promptBasicAutocompleteHint';
         const localizedHint = t(hintKey);
         hint.textContent = localizedHint === hintKey
             ? view.manualAutocomplete
                 ? 'Type a title or trigger to filter; ↑ ↓ select, Enter/Tab insert, Esc close.'
-                : String.raw`Type \ + a trigger; ↑ ↓ select, Enter/Tab insert, → insert Prompt + current annotations when available, Esc close.`
+                : view.canComposeAnnotations ? '↑ ↓ select, Enter/Tab insert, → insert with annotations, Esc close.'
+                    : '↑ ↓ select, Enter/Tab insert, Esc close.'
             : localizedHint;
-        this.root.appendChild(hint);
+        const footer = document.createElement('div');
+        footer.className = 'prompt-autocomplete-footer aimd-material-chrome';
+        footer.append(hint);
+        footer.insertAdjacentHTML('beforeend', previewCreditHtml);
+        this.root.appendChild(footer);
     }
 
     private renderManager(view: PromptSurfaceView): void {

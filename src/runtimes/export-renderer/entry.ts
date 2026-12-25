@@ -1,8 +1,10 @@
 import {
     EXPORT_RENDER_HOST_CONNECT_TYPE,
     EXPORT_RENDER_HOST_PROTOCOL_VERSION,
+    EXPORT_RENDER_HOST_READY_TYPE,
     getRenderHostEventTransferables,
     isRenderHostCommand,
+    type RenderHostArtifactMetadata,
     type RenderHostEvent,
     type RenderHostJob,
 } from '../../services/export/exportRenderHostProtocol';
@@ -11,6 +13,9 @@ import type {
     ImageExportErrorCode,
     ImageExportProgressEvent,
 } from '../../services/export/imageExportContracts';
+
+declare const __AIMD_IMAGE_EXPORT_HARNESS__: boolean;
+const acceptsBenchmarkJobs = typeof __AIMD_IMAGE_EXPORT_HARNESS__ !== 'undefined' && __AIMD_IMAGE_EXPORT_HARNESS__;
 
 type ActiveRenderJob = {
     jobId: string;
@@ -36,19 +41,19 @@ function progress(port: MessagePort, jobId: string, event: ImageExportProgressEv
 
 function failureCode(error: unknown): ImageExportErrorCode {
     if (error instanceof Error && error.name === 'AbortError') return 'CANCELLED';
-    if (error instanceof ImageExportPlanningError) return error.code;
-    if (error instanceof Error && (error as Error & { code?: unknown }).code === 'ENCODE_FAILED') {
-        return 'ENCODE_FAILED';
+    if (acceptsBenchmarkJobs) {
+        if (error instanceof ImageExportPlanningError) return error.code;
+        if (error instanceof Error && 'code' in error && error.code === 'ENCODE_FAILED') return 'ENCODE_FAILED';
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.startsWith('PNG_ENCODER_') || message.includes('PNG encoder')) return 'ENCODE_FAILED';
     }
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.startsWith('PNG_ENCODER_') || message.includes('PNG encoder')) return 'ENCODE_FAILED';
     return 'RENDER_FAILED';
 }
 
 async function runJob(port: MessagePort, jobId: string, job: RenderHostJob, signal: AbortSignal): Promise<void> {
     const commonSink = {
-        onProgress: (event: any) => progress(port, jobId, event),
-        onArtifactStart: (metadata: any) => post(port, {
+        onProgress: (event: ImageExportProgressEvent) => progress(port, jobId, event),
+        onArtifactStart: (metadata: RenderHostArtifactMetadata) => post(port, {
             v: EXPORT_RENDER_HOST_PROTOCOL_VERSION,
             type: 'artifact-start',
             jobId,
@@ -69,18 +74,19 @@ async function runJob(port: MessagePort, jobId: string, job: RenderHostJob, sign
     };
 
     progress(port, jobId, { phase: 'preparing' });
-    if (job.kind === 'message-png') {
+    if (job.kind === 'formula-asset') {
+        const { renderFormulaAssetCapability } = await import('./formulaAssetCapability');
+        await renderFormulaAssetCapability(job, commonSink, signal);
+    } else if (acceptsBenchmarkJobs) {
         const { renderMessagePngCapability } = await import('./messagePngCapability');
         await renderMessagePngCapability(job, commonSink, { signal });
-        return;
     }
-    const { renderFormulaAssetCapability } = await import('./formulaAssetCapability');
-    await renderFormulaAssetCapability(job, commonSink, signal);
 }
 
 function connect(port: MessagePort): void {
     port.addEventListener('message', (event: MessageEvent<unknown>) => {
-        if (!isRenderHostCommand(event.data)) {
+        const command = isRenderHostCommand(event.data) ? event.data : null;
+        if (!command || (!acceptsBenchmarkJobs && command.type === 'start' && command.job.kind === 'message-png')) {
             const envelope = event.data as { v?: unknown; type?: unknown; jobId?: unknown } | null;
             if (envelope?.v === EXPORT_RENDER_HOST_PROTOCOL_VERSION
                 && envelope.type === 'start'
@@ -96,7 +102,6 @@ function connect(port: MessagePort): void {
             }
             return;
         }
-        const command = event.data;
         if (command.type === 'cancel') {
             if (active?.jobId === command.jobId) active.controller.abort();
             return;
@@ -143,5 +148,7 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
         return;
     }
     connected = true;
-    connect(event.ports[0]);
+    const port = event.ports[0];
+    connect(port);
+    port.postMessage({ v: EXPORT_RENDER_HOST_PROTOCOL_VERSION, type: EXPORT_RENDER_HOST_READY_TYPE });
 });

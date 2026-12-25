@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatGPTAdapter } from '@/drivers/content/adapters/sites/chatgpt';
 import {
     collectChatGPTDomHostSlots,
     collectChatGPTDomRoundRefs,
+    invalidateChatGPTDomRoundSnapshot,
     resolveChatGPTDomRoundHostSlotId,
 } from '@/drivers/content/chatgpt/domConversationDiscovery';
 
@@ -34,6 +35,65 @@ describe('ChatGPT persistent host-slot seam', () => {
 
     afterEach(() => {
         adapter.dispose();
+    });
+
+    it('enumerates sibling order once per synchronous discovery while preserving adjacency after changes', () => {
+        const container = document.querySelector<HTMLElement>('#host-slots')!;
+        container.innerHTML = Array.from({ length: 20 }, (_, index) => (
+            hydratedSlot(index + 1, 'user') + hydratedSlot(index + 1, 'assistant')
+        )).join('');
+        const siblings = container.children;
+        const from = vi.spyOn(Array, 'from');
+
+        const initial = collectChatGPTDomRoundRefs(adapter);
+
+        expect(initial.map(round => round.identity.userMessageId)).toEqual(
+            Array.from({ length: 20 }, (_, index) => `user-${index + 1}`),
+        );
+        expect(from.mock.calls.filter(([input]) => input === siblings).length).toBeLessThanOrEqual(1);
+
+        const assistant = container.querySelector<HTMLElement>('[data-turn-id-container="assistant-slot-1"]')!;
+        assistant.before(document.createElement('aside'));
+        invalidateChatGPTDomRoundSnapshot(adapter);
+        from.mockClear();
+
+        const changed = collectChatGPTDomRoundRefs(adapter);
+
+        expect(changed.find(round => round.identity.assistantMessageId === 'assistant-1')?.identity.userMessageId).toBeNull();
+        expect(changed.find(round => round.identity.assistantMessageId === 'assistant-2')?.identity.userMessageId).toBe('user-2');
+        expect(from.mock.calls.filter(([input]) => input === siblings).length).toBeLessThanOrEqual(1);
+    });
+
+    it('reads generation ownership once per discovery batch and refreshes it after retained-page changes', () => {
+        document.body.innerHTML = `
+            <div id="current" data-app-shell-active-page="true"><main>
+                ${Array.from({ length: 20 }, (_, index) => hydratedSlot(index + 1, 'user') + hydratedSlot(index + 1, 'assistant')).join('')}
+            </main><button data-testid="stop-button">Stop</button></div>
+            <div id="retained" data-app-shell-active-page="false"><main>
+                ${hydratedSlot(100, 'user')}${hydratedSlot(100, 'assistant')}
+            </main><button data-testid="stop-button">Stop</button></div>`;
+        collectChatGPTDomRoundRefs(adapter);
+        invalidateChatGPTDomRoundSnapshot(adapter);
+        const queries = vi.spyOn(document, 'querySelectorAll');
+
+        const currentRounds = collectChatGPTDomRoundRefs(adapter);
+
+        expect(currentRounds.filter(round => round.isStreaming).map(round => round.identity.assistantMessageId)).toEqual(['assistant-20']);
+        expect(queries.mock.calls.filter(([selector]) => selector === '[data-app-shell-active-page]').length).toBeLessThanOrEqual(3);
+
+        document.getElementById('current')!.setAttribute('data-app-shell-active-page', 'false');
+        document.getElementById('retained')!.setAttribute('data-app-shell-active-page', 'true');
+        invalidateChatGPTDomRoundSnapshot(adapter);
+        const retainedRounds = collectChatGPTDomRoundRefs(adapter);
+        expect(retainedRounds.map(round => [round.identity.assistantMessageId, round.isStreaming])).toEqual([['assistant-100', true]]);
+
+        document.querySelector('#retained [data-testid="stop-button"]')!.remove();
+        invalidateChatGPTDomRoundSnapshot(adapter);
+        expect(collectChatGPTDomRoundRefs(adapter).every(round => !round.isStreaming)).toBe(true);
+
+        document.getElementById('current')!.setAttribute('data-app-shell-active-page', 'true');
+        invalidateChatGPTDomRoundSnapshot(adapter);
+        expect(collectChatGPTDomRoundRefs(adapter)).toEqual([]);
     });
 
     it('collects only deduplicated outer slots and excludes nested markers and sentinels', () => {

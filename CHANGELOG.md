@@ -7,17 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Open conversation search with customizable Cmd/Ctrl+Shift+F.
-- Browse headings beside the current ChatGPT reply, with an optional compact outline and independent 50–200% scales for both navigation rails.
-- Search obtained messages from the page tools drawer, preview results and jump to the matching message.
-- Adjust the text size of page directory previews independently of other interfaces.
+## [6.5.5] - 2026-12-25
+
+### Changed
+- Insert or delete annotations one at a time or in batches from the message box. Search to narrow the selection. Click the trash icon again to confirm deletion.
+- Include message numbers in export filenames so batches from the same conversation are easier to tell apart. Thanks to Xiaohongshu user @Jesse.
+- Refresh Reader, Library and Settings with clearer layouts and controls that fit smaller windows.
+- Group related settings and show choices such as theme and directory mode side by side.
+- Place the reply outline beside the reply or at the left edge of the page. Open it on click, collapse it to an icon or show just the top one or two heading levels. Thanks to Xiaohongshu users @岁月不言 and @花花有点坏.
 
 ### Fixed
-- Explain when an old ChatGPT tab must be refreshed after the extension updates or reloads, instead of silently failing to open Reader.
-- Resync settings after page wake, ignore stale settings responses, and recover selected read requests once when the background is temporarily unavailable.
-- Preserve Reader and image-relay connections across back/forward cache pauses; prevent concurrent or late session updates from losing or reviving closed Reader sessions.
-- Prevent first-open detached Reader requests from racing tab registration. Keep reading available when bookmark loading fails, and identify settings, session, and display failures separately.
+- Keep new replies in order in the Directory, Reader and exports as conversation history loads.
+- Keep formula previews steady while typing and clear of the cursor. Scroll through large equations or fit them in the preview.
+- Opening or switching conversations no longer reloads the page. Use Refresh message directory to load more history. Thanks to Xiaohongshu user @夜间光合作用.
+- Keep your place in Reader when resizing text or switching to full screen. Improve navigation and search in long conversations.
+- Fix issues with bookmark selection, backup merges and unfinished edits in annotations and PDF drafts.
+- Improve keyboard navigation and prevent accidental actions while typing with an input method.
+
+## [6.5.0] - 2026-12-09
+
+### Added
+- The Directory now groups older turns by date by default and keeps the latest 20 directly accessible. Open a group to scan timestamps and two-line summaries, preview a message or jump to the original. Existing Expanded preferences are preserved. Thanks to Xiaohongshu user @花花有点坏.
+- Ask ChatGPT to load the full message history for the directory when opening a conversation. The page may reload once. This can be turned off in Reading & messages.
+- Edit PDF drafts as Markdown with LaTeX and images, and preview PDF themes, paper size and margins before printing. Thanks to QQ user @                      .
+
+### Changed
+- Add grouped Markdown and formula controls and resizable panes to the PDF draft editor.
+- Place Refresh message directory above Previous and Next, with its own visibility switch in Buttons → Directory.
+- Simplify bookmark folder selection, align the Library window controls, and group bookmark import and export under More.
+- Show a subtle AI-MarkDone credit on expanded previews and completion lists when space permits.
+- Reduce page startup work and repeated processing of unchanged conversation content.
+- Keep reply outlines, Reader navigation and highlight panels responsive with fewer repeated layout and rendering updates.
+- Keep long-conversation searches responsive while preserving complete results and exact passage navigation.
+- Update Reader pagination without redrawing the current message when new replies are appended.
+- Show safe SVG diagrams at full vector quality in both Reader views. Complex cards appear as static images when capture succeeds and retain a description when it fails. Thanks to Xiaohongshu user @Jesse.
+- Reduce duplicate work while typing Prompt triggers and preparing selected messages for export.
+- Refresh an open formula preview sooner during edits and share in-flight highlight reads between the page and Reader.
+- Explain when a formula preview cannot connect to its renderer and offer a retry for the current formula.
+- Update the in-extension help to match current shortcuts, Settings, and export options.
+- Speed up sorting and searching large Libraries, and reduce page stalls when ChatGPT displays or updates many message toolbars.
+
+### Fixed
+- Restore ChatGPT message discovery when the extension is turned back on without refreshing the page.
+- Keep the current detached Reader content when the source tab returns an incomplete or outdated refresh response.
+- Open annotation and highlight sources through Firefox's native tab API.
+- Keep Directory and highlight jumps on the intended reply when ChatGPT remounts it during scrolling.
+- Jump directly to the exact highlighted passage in ChatGPT, including replies with multiple content blocks.
+- Apply changes to Enter-to-newline in the current ChatGPT composer as soon as the save is confirmed.
+- Keep bookmark titles and destinations available for retry when saving fails.
+- Disable folder destinations that would exceed the Library nesting limit and support arrow-key navigation in both folder pickers.
+- Apply the same link and code settings when copying or saving message PNGs.
+- Preserve other input enhancement preferences when changing a single setting.
+- Share annotation refreshes when the page and Reader are open on the same conversation.
+- Fit very long message PNGs to the canvas limits using the rendered segment sizes.
+- Restore message tools when ChatGPT moves their toolbar or replaces a reply while keeping its action row.
+- Recognize verified reply action rows at the conversation-turn level without borrowing another reply's controls.
+- Keep message tools available when optional character counting fails, and preserve focused controls when interface language changes.
+- Honor closing Reader, Bookmarks, or Save Messages during feature loading.
+- Keep directory previews open when unrelated settings change.
+- Recover formula preview when the renderer fails to connect, and let a later interaction retry the same formula.
+- Recognize a verified landing after a long conversation jump when ChatGPT delays the final alignment check.
+- Recover the Library when its background connection is briefly unavailable on open and reuse saved empty folder indexes.
+- Keep the selected Directory reply in view when ChatGPT repositions its virtual conversation during a jump.
+- Restore selection actions across nested reply content and prevent copying stale text after ChatGPT updates the reply. Thanks to Xiaohongshu user @章鱼哥今天也忙着宠爱自己.
+- Keep an early Reader text selection from being cleared by opening focus.
+- Keep the Reader heading outline legible when collapsed and match its expanded panel to the selected reading theme.
+- Render chemistry equations and keep formulas readable when the browser blocks embedded print fonts. Cancel PDF exports while the print document is preparing.
+- Typeset LaTeX bracket delimiters in direct PDF export and the PDF editor, including matrices and formulas inside tables. Thanks to Jingrui for the report.
+- Recover clearly delimited TeX that ChatGPT displays as plain text, and preserve formulas in lists, quotes and tables across Reader and exports.
+
+## [6.4.0] - 2026-11-10
+
+### Added
+- View current-conversation highlights in a Sticky panel with color filters, source navigation, recoloring and deletion. Float or dock the panel on the right and adjust its size; narrow windows temporarily return it to floating mode.
+- Browse the current ChatGPT reply's heading outline beside the conversation. Reader and page outlines share hierarchy guides and responsive styling.
+- Search obtained questions and replies in the current conversation, see separate results for matching occurrences, and locate passages when their positions can be verified. The search shortcut can be customized.
+- Adjust directory preview text size independently. Thanks to Chrome user @Alex Wang.
+- Use the message toolbar, character count and available timestamp in directory previews, with the same button settings as the original message.
+- Configure Sticky visibility and pinned placement in Buttons settings.
+
+### Changed
+- Make text-selection toolbars more compact and use a highlighter icon for the Sticky entry.
+- Refine navigation, selection and highlight controls, with consistent expanded surfaces and less redundant guidance.
+
+### Fixed
+- Keep Reader navigation steady when operation feedback appears or disappears.
+- Keep preview copy menus open across pointer transitions and wrap preview tools within narrow layouts.
+- Keep reply outlines below page menus and improve expansion with long headings on narrow screens.
+- Explain when an old ChatGPT tab needs a refresh after the extension updates instead of silently failing to open Reader.
+- Improve settings recovery after page wake and prevent Reader sessions from being lost or reopened after closing.
+- Improve first-open detached Reader handling and keep reading available when bookmark loading fails.
 
 ## [6.3.0] - 2026-10-30
 

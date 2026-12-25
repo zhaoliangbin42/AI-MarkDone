@@ -1,4 +1,4 @@
-import type { AppSettings } from '../../../core/settings/types';
+import type { ReaderSettingsPatch } from '../../../core/settings/types';
 import type { ReaderItem } from '../../../services/reader/types';
 import type { ReaderCommentExportSettings } from '../../../services/reader/commentExport';
 import type { ReaderCommentRecord } from '../../../services/reader/commentSession';
@@ -45,7 +45,7 @@ export type ReaderPanelReplaceItemsOptions = {
 };
 
 export type ReaderPanelSettingsController = {
-    onChange: (patch: Partial<AppSettings['reader']>) => Promise<void> | void;
+    onChange: (patch: ReaderSettingsPatch) => Promise<void> | void;
 };
 
 export type ReaderCommentPromptProvider = () => Promise<ReaderCommentExportSettings['prompts']> | ReaderCommentExportSettings['prompts'];

@@ -6,6 +6,7 @@ import type {
 } from './types';
 import { normalizeUrlWithoutProtocol } from './keys';
 import { PathUtils } from './path';
+import { compareBookmarkText } from './collation';
 
 export const BOOKMARKS_EXPORT_VERSION = '3.0' as const;
 export const DEFAULT_FOLDER_PATH = 'Import';
@@ -185,6 +186,6 @@ export function collectImportFolderPaths(bookmarks: Bookmark[]): string[] {
         const depthA = a.split('/').length;
         const depthB = b.split('/').length;
         if (depthA !== depthB) return depthA - depthB;
-        return a.localeCompare(b, undefined, { sensitivity: 'base' });
+        return compareBookmarkText(a, b);
     });
 }

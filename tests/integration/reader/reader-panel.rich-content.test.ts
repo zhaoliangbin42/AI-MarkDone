@@ -42,6 +42,30 @@ describe('Reader rich content lifecycle', () => {
         expect(release).toHaveBeenCalledTimes(1);
     });
 
+    it('retries a failed SVG as PNG and preserves the downgrade through a layout render', async () => {
+        const panel = new ReaderPanel();
+        const svg = `blob:${location.origin}/reader-svg`;
+        const png = `blob:${location.origin}/reader-png`;
+        const release = vi.fn();
+        await panel.show([{ id: 'rich', userPrompt: '', content: 'Before.\n\n![Diagram](aimd-rich:block-1)', richBlocks: [richSvgBlock()] }], 0, 'light', {
+            resolveRichContent: async () => ({ assets: [{ blockId: 'block-1', url: svg, mimeType: 'image/svg+xml', pngFallbackUrl: png }], release }),
+        });
+        const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+        const image = () => shadow.querySelector<HTMLImageElement>('.reader-markdown img');
+        await vi.waitFor(() => expect(image()?.getAttribute('src')).toBe(svg));
+        const paragraph = shadow.querySelector('.reader-markdown p');
+        image()!.dispatchEvent(new Event('error'));
+        expect(image()?.getAttribute('src')).toBe(png);
+        expect(shadow.querySelector('.reader-markdown p')).toBe(paragraph);
+        shadow.querySelector<HTMLButtonElement>('[data-action="reader-fullscreen"]')!.click();
+        expect(image()?.getAttribute('src')).toBe(png);
+        image()!.dispatchEvent(new Event('error'));
+        expect(image()).toBeNull();
+        expect(shadow.querySelector('.reader-markdown')?.textContent).toContain('[Diagram]');
+        panel.hide();
+        expect(release).toHaveBeenCalledTimes(1);
+    });
+
     it('renders text immediately then hydrates only the rich slot and releases it on item change', async () => {
         const panel = new ReaderPanel();
         let complete!: (value: unknown) => void;

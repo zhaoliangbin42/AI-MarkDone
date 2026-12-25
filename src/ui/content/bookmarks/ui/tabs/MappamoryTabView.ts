@@ -14,11 +14,6 @@ type MappamoryFeature = {
     description: string;
 };
 
-function tr(key: string, fallback: string): string {
-    const value = t(key);
-    return value === key ? fallback : value;
-}
-
 function createExternalLink(params: {
     href: string;
     label: string;
@@ -87,30 +82,27 @@ export class MappamoryTabView {
 
         const eyebrow = document.createElement('div');
         eyebrow.className = 'info-eyebrow';
-        eyebrow.textContent = tr('mappamoryHeroEyebrow', 'Mappamory · iPhone app');
+        eyebrow.textContent = t('mappamoryHeroEyebrow');
 
         const title = document.createElement('h3');
         title.className = 'info-hero__title';
-        title.textContent = tr('mappamoryHeroTitle', 'People, places, and the records that connect them');
+        title.textContent = t('mappamoryHeroTitle');
 
         const description = document.createElement('p');
         description.className = 'info-hero__body';
-        description.textContent = tr(
-            'mappamoryHeroDesc',
-            'Mappamory is a map-based contacts app for iPhone. Save the places connected to people you care about, then return through the map or a person’s profile.',
-        );
+        description.textContent = t('mappamoryHeroDesc');
 
         const actionsRow = document.createElement('div');
         actionsRow.className = 'mappamory-actions';
         actionsRow.append(
             createExternalLink({
                 href: MAPPAMORY_APP_STORE_URL,
-                label: tr('mappamoryAppStoreButton', 'View on App Store'),
+                label: t('mappamoryAppStoreButton'),
                 variant: 'primary',
             }),
             createExternalLink({
                 href: MAPPAMORY_WEBSITE_URL,
-                label: tr('mappamoryWebsiteButton', 'Visit Mappamory website'),
+                label: t('mappamoryWebsiteButton'),
                 variant: 'secondary',
             }),
         );
@@ -122,7 +114,7 @@ export class MappamoryTabView {
         const posterImage = document.createElement('img');
         posterImage.className = 'mappamory-poster__image';
         posterImage.src = actions.getAssetUrl('icons/mappamory-promo-poster.png');
-        posterImage.alt = tr('mappamoryPosterAlt', 'Mappamory app poster with a friend map and iPhone preview');
+        posterImage.alt = t('mappamoryPosterAlt');
         posterImage.loading = 'eager';
         posterImage.decoding = 'async';
         poster.appendChild(posterImage);
@@ -135,41 +127,29 @@ export class MappamoryTabView {
 
         const storyEyebrow = document.createElement('div');
         storyEyebrow.className = 'mappamory-section-head__eyebrow';
-        storyEyebrow.textContent = tr('mappamoryStoryEyebrow', 'A map-based contacts app');
+        storyEyebrow.textContent = t('mappamoryStoryEyebrow');
 
         const storyTitle = document.createElement('h4');
         storyTitle.className = 'mappamory-section-head__title';
-        storyTitle.textContent = tr('mappamoryStoryTitle', 'Remember people through the places you share');
+        storyTitle.textContent = t('mappamoryStoryTitle');
 
         const storyDescription = document.createElement('p');
         storyDescription.className = 'mappamory-section-head__description';
-        storyDescription.textContent = tr(
-            'mappamoryStoryDesc',
-            'Ordinary contacts tell you how to reach someone. Mappamory also helps you remember where your connection happened and what you want to keep from it.',
-        );
+        storyDescription.textContent = t('mappamoryStoryDesc');
         storyHeader.append(storyEyebrow, storyTitle, storyDescription);
 
         const features: MappamoryFeature[] = [
             {
-                title: tr('mappamoryFeatureMapTitle', 'See your contacts on a map'),
-                description: tr(
-                    'mappamoryFeatureMapDesc',
-                    'Browse people and places together, then move from an avatar or map cluster into the records behind it.',
-                ),
+                title: t('mappamoryFeatureMapTitle'),
+                description: t('mappamoryFeatureMapDesc'),
             },
             {
-                title: tr('mappamoryFeaturePeopleTitle', 'Return through people or places'),
-                description: tr(
-                    'mappamoryFeaturePeopleDesc',
-                    'Each record connects one or more people with a place, date, notes, tags, and optional photos—so the same memory can be found from either side.',
-                ),
+                title: t('mappamoryFeaturePeopleTitle'),
+                description: t('mappamoryFeaturePeopleDesc'),
             },
             {
-                title: tr('mappamoryFeatureLocalTitle', 'Keep your data local by default'),
-                description: tr(
-                    'mappamoryFeatureLocalDesc',
-                    'No account is required. Your data stays on your iPhone by default, with local export, backup, preview, and restore when you need them.',
-                ),
+                title: t('mappamoryFeatureLocalTitle'),
+                description: t('mappamoryFeatureLocalDesc'),
             },
         ];
 
@@ -186,32 +166,26 @@ export class MappamoryTabView {
 
         const proofEyebrow = document.createElement('div');
         proofEyebrow.className = 'mappamory-section-head__eyebrow';
-        proofEyebrow.textContent = tr('mappamoryProofEyebrow', 'Inside the app');
+        proofEyebrow.textContent = t('mappamoryProofEyebrow');
 
         const proofTitle = document.createElement('h4');
         proofTitle.className = 'mappamory-proof__title';
-        proofTitle.textContent = tr('mappamoryProofTitle', 'See every record easily on the map');
+        proofTitle.textContent = t('mappamoryProofTitle');
 
         const proofDescription = document.createElement('p');
         proofDescription.className = 'mappamory-proof__description';
-        proofDescription.textContent = tr(
-            'mappamoryProofDesc',
-            'Open a place on the map to see the people and records connected to it. Photos, dates, and notes stay with the record instead of being scattered across different apps.',
-        );
+        proofDescription.textContent = t('mappamoryProofDesc');
 
         const privacy = document.createElement('div');
         privacy.className = 'mappamory-privacy';
 
         const privacyTitle = document.createElement('strong');
         privacyTitle.className = 'mappamory-privacy__title';
-        privacyTitle.textContent = tr('mappamoryPrivacyTitle', 'Save places. Never track people.');
+        privacyTitle.textContent = t('mappamoryPrivacyTitle');
 
         const privacyDescription = document.createElement('p');
         privacyDescription.className = 'mappamory-privacy__description';
-        privacyDescription.textContent = tr(
-            'mappamoryPrivacyDesc',
-            'Mappamory saves the places you choose for your own records. It is not a live-location service and does not track other people.',
-        );
+        privacyDescription.textContent = t('mappamoryPrivacyDesc');
         privacy.append(privacyTitle, privacyDescription);
         proofContent.append(proofEyebrow, proofTitle, proofDescription, privacy);
 
@@ -221,7 +195,7 @@ export class MappamoryTabView {
         const proofImage = document.createElement('img');
         proofImage.className = 'mappamory-proof__image';
         proofImage.src = actions.getAssetUrl('icons/mappamory-record-map-context.png');
-        proofImage.alt = tr('mappamoryProofAlt', 'Mappamory map and record detail screen');
+        proofImage.alt = t('mappamoryProofAlt');
         proofImage.loading = 'lazy';
         proofImage.decoding = 'async';
         proofMedia.appendChild(proofImage);

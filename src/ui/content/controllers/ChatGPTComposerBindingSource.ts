@@ -12,10 +12,11 @@ export class ChatGPTComposerBindingSource {
     constructor(private readonly readInput: () => ChatGPTComposerInput | null) {}
 
     subscribe(listener: Listener): () => void {
+        const first = !this.listeners.size;
         this.listeners.add(listener);
         this.ensureObserver();
-        this.currentInput = this.readInput();
-        listener(this.currentInput);
+        if (first || (this.currentInput && !this.currentInput.isConnected)) this.refreshNow();
+        else listener(this.currentInput);
         return () => {
             this.listeners.delete(listener);
             if (this.listeners.size === 0) this.dispose();
@@ -23,6 +24,10 @@ export class ChatGPTComposerBindingSource {
     }
 
     refreshNow(): ChatGPTComposerInput | null {
+        if (this.rafId !== null) {
+            window.cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
         const input = this.readInput();
         this.currentInput = input;
         this.listeners.forEach((listener) => listener(input));
@@ -42,8 +47,7 @@ export class ChatGPTComposerBindingSource {
     private ensureObserver(): void {
         if (this.observer || typeof MutationObserver !== 'function') return;
         this.observer = new MutationObserver((records) => {
-            if (!this.mutationMayAffectComposer(records)) return;
-            if (this.rafId !== null) return;
+            if (this.rafId !== null || !this.mutationMayAffectComposer(records)) return;
             this.rafId = window.requestAnimationFrame(() => {
                 this.rafId = null;
                 this.refreshNow();
@@ -72,11 +76,8 @@ export class ChatGPTComposerBindingSource {
             if (target === input || input.contains(target) || target === scope || Boolean(scope?.contains(target))) {
                 return true;
             }
-            for (const node of [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)]) {
-                if (node === input || input.contains(node) || (node instanceof Node && node.contains(input))) {
-                    return true;
-                }
-            }
+            for (const node of record.addedNodes) if (node.contains(input)) return true;
+            for (const node of record.removedNodes) if (node.contains(input)) return true;
         }
         return false;
     }

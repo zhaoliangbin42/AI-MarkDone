@@ -1,11 +1,13 @@
+import { libraryScrollOwner } from './libraryScroll';
 import type { Bookmark, FolderTreeNode } from '../../../../core/bookmarks/types';
-import { buildBookmarkDedupeKey } from '../../../../core/bookmarks/keys';
+import { getBookmarkIdentityKey as keyOf } from '../bookmarksPanelControllerHelpers';
 import type { BookmarksPanelController, BookmarksPanelSnapshot } from '../BookmarksPanelController';
 import { createIcon } from '../../components/Icon';
 import { t } from '../../components/i18n';
 import { markTransientRoot } from '../../components/transientUi';
 import { bookmarkIcon, bookMarkedIcon, copyIcon, editIcon, folderIcon, folderPlusIcon, moreHorizontalIcon, moveIcon, trashIcon, chevronLeftIcon, chevronRightIcon, chevronDownIcon } from '../../../../assets/workspaceIcons';
 import { libraryDate } from './libraryDate';
+import { renderBookmarkMatch } from './librarySearch';
 
 type Actions = {
     selectFolder(path: string | null): void;
@@ -28,7 +30,6 @@ type Actions = {
 const PAGE_SIZE = 20;
 const FOLDER_ROW_HEIGHT = 40;
 const FOLDER_OVERSCAN = 6;
-const keyOf = (bookmark: Bookmark) => buildBookmarkDedupeKey(bookmark);
 
 function button(label: string, action: () => void, svg?: string): HTMLButtonElement {
     const result = document.createElement('button');
@@ -81,8 +82,8 @@ export class LibraryBookmarkPresentation {
 
     getElement(): HTMLElement { return this.root; }
     getNavigationElement(): HTMLElement { return this.navigation; }
-    getScrollTop(): number { return this.root.scrollTop; }
-    restoreScroll(top: number): void { this.root.scrollTop = top; }
+    getScrollTop(): number { return libraryScrollOwner(this.root).scrollTop; }
+    restoreScroll(top: number): void { libraryScrollOwner(this.root).scrollTop = top; }
     destroy(): void { this.dismissTransientUi(); this.navigation.remove(); this.snapshot = null; }
     dismissTransientUi(): void {
         this.navigation.querySelectorAll('details[open]').forEach((element) => element.removeAttribute('open'));
@@ -102,7 +103,7 @@ export class LibraryBookmarkPresentation {
     update(snapshot: BookmarksPanelSnapshot): void {
         this.snapshot = snapshot;
         const scope = JSON.stringify([snapshot.vm.query, snapshot.vm.kind, snapshot.vm.selectedFolderPath]);
-        if (scope !== this.scope) { this.page = 1; this.scope = scope; }
+        if (scope !== this.scope) { this.page = 1; this.scope = scope; libraryScrollOwner(this.root).scrollTop = 0; }
         const signature = JSON.stringify([snapshot.vm.folderTree.map((node) => this.folderState(node)), snapshot.vm.selectedFolderPath, [...snapshot.selectedKeys], this.managing]);
         if (signature !== this.folderSignature) {
             this.folderSignature = signature;
@@ -119,6 +120,11 @@ export class LibraryBookmarkPresentation {
         const records = snapshot.vm.bookmarks;
         const totalPages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
         this.page = Math.min(this.page, totalPages);
+        // Checkbox changes emit a new snapshot synchronously. Restore by identity, never by row index.
+        const root = this.list.getRootNode();
+        const focused = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const checkedId = focused instanceof HTMLInputElement && this.list.contains(focused)
+            ? focused.closest<HTMLElement>('[data-bookmark-id]')?.dataset.bookmarkId : undefined;
         this.list.replaceChildren();
         if (!records.length && snapshot.dataState?.kind !== 'error') {
             const empty = document.createElement('p');
@@ -127,14 +133,24 @@ export class LibraryBookmarkPresentation {
             this.list.append(empty);
         }
         for (const bookmark of records.slice((this.page - 1) * PAGE_SIZE, this.page * PAGE_SIZE)) this.list.append(this.recordRow(bookmark));
+        if (checkedId) {
+            const row = Array.from(this.list.children).find(item => (item as HTMLElement).dataset.bookmarkId === checkedId);
+            row?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus({ preventScroll: true });
+        }
         this.footer.replaceChildren();
         const count = document.createElement('span');
         count.textContent = t('libraryRecordCount', String(records.length));
         this.footer.append(count);
         if (totalPages > 1) {
             const controls = document.createElement('span');
-            const previous = button(t('libraryPreviousPage'), () => { this.page--; this.update(snapshot); }, chevronLeftIcon);
-            const next = button(t('libraryNextPage'), () => { this.page++; this.update(snapshot); }, chevronRightIcon);
+            const changePage = (delta: number) => {
+                this.page += delta;
+                this.update(snapshot);
+                libraryScrollOwner(this.root).scrollTop = 0;
+                this.list.querySelector<HTMLButtonElement>('.library-bookmark-open')?.focus({ preventScroll: true });
+            };
+            const previous = button(t('libraryPreviousPage'), () => changePage(-1), chevronLeftIcon);
+            const next = button(t('libraryNextPage'), () => changePage(1), chevronRightIcon);
             previous.disabled = this.page === 1;
             next.disabled = this.page === totalPages;
             controls.append(previous, document.createTextNode(`${this.page} / ${totalPages}`), next);
@@ -157,6 +173,11 @@ export class LibraryBookmarkPresentation {
         if (scrollOnly && windowKey === this.renderedFolderWindow) return;
         this.renderedFolderWindow = windowKey;
         const rows = this.folderRows.slice(first, first + count);
+        const root = this.folders.getRootNode();
+        const focused = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+        const focusedPath = focused && this.folders.contains(focused)
+            ? focused.closest<HTMLElement>('.library-folder-row')?.dataset.folderPath : undefined;
+        let restoreFocus: HTMLElement | undefined;
         const inner = document.createElement('div');
         if (virtual) {
             inner.style.paddingTop = `${first * FOLDER_ROW_HEIGHT}px`;
@@ -166,14 +187,18 @@ export class LibraryBookmarkPresentation {
             const path = node.folder.path;
             const row = document.createElement('div');
             row.className = 'library-folder-row';
+            row.dataset.folderPath = path;
+            const wasFocused = focusedPath === path;
             row.dataset.active = String(snapshot.vm.selectedFolderPath === path);
             row.style.paddingInlineStart = `calc(var(--aimd-space-3) * ${depth})`;
             const expand = button(t('libraryExpandFolder'), () => this.actions.toggleFolderExpanded(path), node.isExpanded ? chevronDownIcon : chevronRightIcon);
             expand.disabled = node.children.length === 0;
             expand.setAttribute('aria-expanded', String(node.isExpanded));
             row.append(expand);
+            if (wasFocused && focused?.matches('[aria-expanded]')) restoreFocus = expand;
             if (this.managing) {
                 const check = document.createElement('input'); check.type = 'checkbox';
+                if (wasFocused && focused?.matches('input')) restoreFocus = check;
                 const state = this.controller.getFolderCheckboxState(path);
                 check.checked = state.checked; check.indeterminate = state.indeterminate;
                 check.setAttribute('aria-label', t('librarySelectFolder', path));
@@ -187,7 +212,7 @@ export class LibraryBookmarkPresentation {
             const folderActions: Array<[string, () => Promise<void> | void]> = [
                 [t('createSubfolder'), () => this.actions.createSubfolder(path)],
             ];
-            if (active) {
+            if (active && !this.managing) {
                 const rename = button(t('renameFolder'), () => void this.actions.renameFolder(path), editIcon);
                 rename.dataset.action = 'rename-folder';
                 rename.classList.add('library-folder-rename-button');
@@ -199,22 +224,34 @@ export class LibraryBookmarkPresentation {
                 [t('moveFolder'), () => this.actions.moveFolder(path)],
                 [t('deleteFolder'), () => this.actions.deleteFolder(path)],
             );
-            row.append(this.menu(folderActions));
+            row.append(this.createMoreMenu(folderActions));
             inner.append(row);
         }
         this.folders.replaceChildren(inner);
+        restoreFocus?.focus({ preventScroll: true });
     }
 
-    private menu(items: Array<[string, () => Promise<void> | void]>): HTMLElement {
+    createMoreMenu(items: Array<[string, () => Promise<void> | void, string?]>): HTMLDetailsElement {
         const menu = markTransientRoot(document.createElement('details')); menu.className = 'library-more';
         const trigger = document.createElement('summary'); trigger.setAttribute('aria-label', t('libraryMore'));
         trigger.append(createIcon(moreHorizontalIcon));
         const content = document.createElement('div'); content.className = 'library-menu-items';
-        for (const [label, action] of items) content.append(button(label, () => { menu.open = false; void action(); }));
+        for (const [label, action, id] of items) {
+            const item = button(label, () => {
+                menu.open = false;
+                trigger.focus({ preventScroll: true });
+                void action();
+            });
+            if (id) item.dataset.action = id;
+            content.append(item);
+        }
         menu.append(trigger, content);
         menu.addEventListener('toggle', () => {
             if (!menu.open) return;
-            for (const root of [this.root, this.navigation]) root.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((other) => { if (other !== menu) other.open = false; });
+            const scope = menu.closest('.panel-window') ?? menu.parentElement;
+            scope?.querySelectorAll<HTMLDetailsElement>('details.library-more[open]').forEach(other => {
+                if (other !== menu) other.open = false;
+            });
             const rect = trigger.getBoundingClientRect();
             // The translated panel establishes the fixed-position containing block.
             const bounds = trigger.closest('.aimd-panel')?.getBoundingClientRect() ?? {left:0,top:0,width:window.innerWidth,height:window.innerHeight};
@@ -224,6 +261,13 @@ export class LibraryBookmarkPresentation {
             content.style.top = `${Math.max(8, Math.min(rect.bottom - bounds.top, bounds.height - height - 8))}px`;
         });
         menu.addEventListener('click', (event) => event.stopPropagation());
+        menu.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || event.isComposing || !menu.open) return;
+            event.preventDefault();
+            event.stopPropagation();
+            menu.open = false;
+            trigger.focus({ preventScroll: true });
+        });
         return menu;
     }
 
@@ -239,8 +283,10 @@ export class LibraryBookmarkPresentation {
         const open = button(bookmark.title, () => void this.actions.openBookmark(bookmark));
         open.className = 'library-record-copy library-bookmark-open';
         open.dataset.action = 'library-open-bookmark-reader';
-        const title = document.createElement('strong'); title.textContent = bookmark.title;
-        const excerpt = document.createElement('span'); excerpt.textContent = (bookmark.aiResponse || bookmark.userMessage || bookmark.url).slice(0,240);
+        const title = document.createElement('strong');
+        const excerpt = document.createElement('span');
+        renderBookmarkMatch(title, excerpt, bookmark, this.snapshot!.vm.query);
+        if (excerpt.classList.contains('library-match')) open.setAttribute('aria-label', bookmark.title + ' ' + excerpt.textContent);
         open.replaceChildren(title, excerpt);
         const savedAt = libraryDate(bookmark.timestamp);
         if (savedAt) open.append(savedAt);

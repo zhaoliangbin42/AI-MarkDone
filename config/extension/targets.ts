@@ -1,5 +1,3 @@
-export type ExtensionTarget = 'chrome' | 'firefox';
-
 export const extensionTargets = {
     chrome: {
         target: 'chrome',
@@ -27,4 +25,10 @@ export const extensionTargets = {
             },
         },
     },
-} as const satisfies Record<ExtensionTarget, object>;
+} as const;
+
+export type ExtensionTarget = keyof typeof extensionTargets;
+
+export function isExtensionTarget(value: string): value is ExtensionTarget {
+    return Object.prototype.hasOwnProperty.call(extensionTargets, value);
+}

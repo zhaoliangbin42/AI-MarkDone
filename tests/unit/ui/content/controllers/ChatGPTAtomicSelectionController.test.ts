@@ -278,6 +278,55 @@ describe('ChatGPTAtomicSelectionController', () => {
         controller.dispose();
     });
 
+    it('copies current host text after an in-place edit leaves Range endpoints unchanged', () => {
+        const message = mountMessage('<p>Before <strong><span>clean Markdown</span></strong> after.</p>');
+        const selected = message.querySelector('strong span')!;
+        const range = document.createRange();
+        range.selectNodeContents(message.querySelector('p')!);
+        selectRange(range);
+        const controller = createCanonicalSelectionController(message);
+        controller.setMarkdownCopyShortcut('mod-c');
+        controller.init();
+        try {
+            dispatchKeyboardCopy();
+            expect(dispatchCopy().readText()).toBe('Before **clean Markdown** after.');
+
+            (selected.firstChild as Text).replaceData(0, 5, 'fresh');
+            expect(window.getSelection()?.toString()).toBe('Before fresh Markdown after.');
+            dispatchKeyboardCopy();
+
+            expect(dispatchCopy().readText()).toBe('Before **fresh Markdown** after.');
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    it('refreshes cached Markdown when only the repository snapshot changes', () => {
+        const message = mountMessage('<p>Before <strong>clean Markdown</strong> after.</p>');
+        const range = document.createRange();
+        range.selectNodeContents(message.querySelector('p')!);
+        selectRange(range);
+        const controller = createCanonicalSelectionController(message, { markdown: 'Before *clean Markdown* after.' });
+        controller.setMarkdownCopyShortcut('mod-c');
+        controller.init();
+        try {
+            dispatchKeyboardCopy();
+            expect(dispatchCopy().readText()).toBe('Before *clean Markdown* after.');
+
+            const materialization = controller['materialization']!;
+            vi.spyOn(materialization, 'read').mockReturnValue({
+                ...materialization.read(),
+                contentToken: 'replacement-content',
+                materializationToken: 'replacement-materialization',
+            });
+            dispatchKeyboardCopy();
+
+            expect(dispatchCopy().readText()).toBe('Before **clean Markdown** after.');
+        } finally {
+            controller.dispose();
+        }
+    });
+
     it('copies an ordinary selection from sealed host-rendered canonical Markdown', async () => {
         const message = mountMessage('<p>Before <strong><span>new canonical content</span></strong> after.</p>');
         const selectedText = message.querySelector('strong span')!.firstChild as Text;

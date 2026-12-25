@@ -1,3 +1,4 @@
+import { applyInputEnhancementPatch } from '../../../core/settings/inputEnhancement';
 import { version as buildVersion } from '../../../../package.json';
 import { showToast } from '../../../utils/toast';
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../core/settings/types';
@@ -34,6 +35,7 @@ import {
     type BookmarksPanelTabId,
 } from './workflows/BookmarksPanelTabWorkflow';
 import { BookmarksCloudBackupWorkflow } from './workflows/BookmarksCloudBackupWorkflow';
+import { exportLibrary } from './workflows/exportLibrary';
 import type { SettingsCategory } from '../../../contracts/protocol';
 import type { RuntimeClientFailure } from '../../../drivers/shared/clients/clientResult';
 
@@ -49,6 +51,8 @@ type BookmarksPanelTabView = {
     focusPrimaryInput?(): void;
     dismissTransientUi?(): void;
     consumeEscape?(): boolean;
+    afterEdit?(leave: () => void): void;
+    hasOpenEditor?(): boolean;
     destroy?(): void;
     dispose?(): void;
 };
@@ -78,20 +82,6 @@ function tr(key: string, fallback: string, substitutions?: string[]): string {
     const translated = substitutions ? t(key, substitutions) : t(key);
     if (!translated || translated === key) return fallback;
     return translated;
-}
-
-function downloadJson(filename: string, data: unknown): void {
-    try {
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = filename;
-        anchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 500);
-    } catch {
-        // ignore
-    }
 }
 
 function mergeSettings(input: unknown): AppSettings {
@@ -156,7 +146,7 @@ export class BookmarksPanel {
         }
 
         if (!panel.contains(target)) {
-            this.hide();
+            this.requestHide();
             return;
         }
 
@@ -196,7 +186,7 @@ export class BookmarksPanel {
 
     async toggle(): Promise<void> {
         if (this.visible) {
-            this.hide();
+            this.requestHide();
             return;
         }
         await this.show();
@@ -209,7 +199,6 @@ export class BookmarksPanel {
         }
         if (this.visible) return;
 
-        this.focusLifecycle.capture();
         if (this.overlaySession && this.closing) {
             if (this.overlaySession.cancelSurfaceClose()) {
                 this.visible = true;
@@ -220,6 +209,7 @@ export class BookmarksPanel {
             }
             this.finishHide();
         }
+        this.focusLifecycle.capture();
         this.visible = true;
         this.closing = false;
         this.motionNeedsOpen = true;
@@ -231,6 +221,7 @@ export class BookmarksPanel {
             theme: appearance.theme,
             themeOverrides: appearance.overrides,
             surfaceCss: getBookmarksPanelCss(),
+            modalStyles: 'in-panel',
             lockScroll: true,
             surfaceStyleId: 'aimd-bookmarks-panel-structure',
             overlayStyleId: 'aimd-bookmarks-panel-overlay-extra',
@@ -243,9 +234,14 @@ export class BookmarksPanel {
         });
         this.unsubscribeLocale = subscribeLocaleChange(() => {
             if (!this.visible) return;
+            const languageButton = '[data-action="toggle-settings-menu"][data-menu="language"]';
+            const restoreLanguageFocus = this.overlaySession?.shadow.activeElement?.matches(languageButton);
             this.captureScrollTops();
-            this.bookmarksView?.destroy?.();
-            this.bookmarksView = null;
+            // Locale updates may arrive from another tab while the user is typing.
+            if (!this.bookmarksView?.hasOpenEditor?.()) {
+                this.bookmarksView?.destroy?.();
+                this.bookmarksView = null;
+            }
             this.settingsView?.destroy?.();
             this.settingsView = null;
             this.featuresView?.dispose?.();
@@ -263,6 +259,9 @@ export class BookmarksPanel {
             this.feedbackView?.destroy?.();
             this.feedbackView = null;
             this.render();
+            if (restoreLanguageFocus) {
+                this.overlaySession?.shadow.querySelector<HTMLButtonElement>(languageButton)?.focus();
+            }
         });
 
         this.unsubscribeSnapshot = this.controller.subscribe((snapshot) => {
@@ -296,6 +295,11 @@ export class BookmarksPanel {
         void this.maybeShowChangelogNotice();
     }
 
+    private requestHide(): void {
+        if (this.bookmarksView?.afterEdit) this.bookmarksView.afterEdit(() => this.hide());
+        else this.hide();
+    }
+
     hide(): void {
         if (!this.visible || this.closing) return;
 
@@ -319,6 +323,7 @@ export class BookmarksPanel {
     private finishHide(): void {
         this.visible = false;
         this.fullscreen = false;
+        this.activeShell?.dispose();
         this.activeShell = null;
         this.unsubscribeSnapshot?.();
         this.unsubscribeSnapshot = null;
@@ -345,9 +350,9 @@ export class BookmarksPanel {
         this.sponsorView = null;
         this.feedbackView?.destroy?.();
         this.feedbackView = null;
-        this.focusLifecycle.restore(document);
         this.overlaySession?.unmount();
         this.overlaySession = null;
+        this.focusLifecycle.restore(document);
         this.closing = false;
         this.motionNeedsOpen = false;
         this.changelogNoticeCheckedForSession = false;
@@ -394,7 +399,8 @@ export class BookmarksPanel {
         apply: (current: AppSettings) => AppSettings,
     ): Promise<boolean> {
         if (this.settingsDataState.kind !== 'ready') return false;
-        const result = await settingsClientRpc.setCategory(category, value);
+        const saveBehavior = category === 'chatgptBehavior' && this.options.saveChatGPTBehavior;
+        const result = await (saveBehavior ? saveBehavior(value) : settingsClientRpc.setCategory(category, value));
         if (!result.ok) {
             this.settingsDataState = { kind: 'error', failure: this.resolveClientFailure(result) };
             this.syncSettingsViewState();
@@ -447,6 +453,8 @@ export class BookmarksPanel {
                 reader: {
                     ...current.reader,
                     ...patch,
+                    selectionToolbar: { ...current.reader.selectionToolbar, ...patch.selectionToolbar },
+                    commentExport: { ...current.reader.commentExport, ...patch.commentExport },
                 },
             })),
             setContentSettings: async (patch) => await this.persistSettingsCategory('content', patch, (current) => ({
@@ -484,6 +492,7 @@ export class BookmarksPanel {
                 chatgptBehavior: {
                     ...current.chatgptBehavior,
                     ...patch,
+                    inputEnhancement: applyInputEnhancementPatch(current.chatgptBehavior.inputEnhancement, patch.inputEnhancement ?? {}),
                 },
             })),
             setAppearanceSettings: async (patch) => await this.persistSettingsCategory('appearance', patch, (current) => ({
@@ -497,9 +506,9 @@ export class BookmarksPanel {
                 ...current,
                 language: value,
             })),
-            exportAllBookmarks: async () => {
-                await this.exportAll();
-            },
+            exportAllBookmarks: () => exportLibrary(this.controller, async (title, message) => {
+                await this.modalHost?.alert({ kind: 'error', title, message, confirmText: t('btnOk') });
+            }),
             cloudBackup: hasGoogleDriveBackupCapability()
                 ? this.cloudBackupWorkflow.createSettingsActions()
                 : undefined,
@@ -518,6 +527,9 @@ export class BookmarksPanel {
         const featuresPanel = this.featuresView?.getElement() ?? document.createElement('section');
         const changelogPanel = this.changelogView?.getElement() ?? document.createElement('section');
         changelogPanel.classList.add('changelog-panel');
+        if (this.tabWorkflow.getActiveTab() === 'changelog' && this.changelogView instanceof ChangelogTabView) {
+            void this.changelogView.loadHistory();
+        }
         const aboutPanel = this.aboutView?.getElement() ?? document.createElement('section');
         aboutPanel.classList.add('about-panel');
         const mappamoryPanel = this.mappamoryView?.getElement() ?? document.createElement('section');
@@ -556,6 +568,7 @@ export class BookmarksPanel {
             },
             tabs: shellModel.tabs.map((tab) => ({ ...tab, navigation: tab.id === 'bookmarks' ? this.bookmarksView?.getNavigationElement?.() : tab.id === 'settings' ? this.settingsView?.getNavigationElement?.() : undefined })),
         });
+        this.activeShell?.dispose();
         this.activeShell = shell;
         const panel = shell.panel;
 
@@ -570,7 +583,7 @@ export class BookmarksPanel {
             });
             this.motionNeedsOpen = false;
         }
-        shell.closeBtn.addEventListener('click', () => this.hide());
+        shell.closeBtn.addEventListener('click', () => this.requestHide());
         shell.tabs.getElement().addEventListener('aimd:tabs-before-change', (event) => {
             const previousId = (event as CustomEvent<{ previousId: string }>).detail.previousId;
             if (this.tabWorkflow.getActiveTab() === previousId) this.captureScrollTops();
@@ -584,10 +597,6 @@ export class BookmarksPanel {
         this.syncTabViews();
         this.restoreScrollTop();
 
-        for (const checkbox of panel.querySelectorAll<HTMLInputElement>('.tree-check[data-indeterminate="1"]')) {
-            checkbox.indeterminate = true;
-        }
-
         panel.addEventListener('click', (event) => void this.handleClick(event));
         panel.addEventListener('input', (event) => void this.handleInput(event));
         panel.addEventListener('change', (event) => void this.handleChange(event));
@@ -596,7 +605,8 @@ export class BookmarksPanel {
         this.overlaySession.syncKeyboardScope({
             root: this.overlaySession.host,
             onEscape: () => {
-                if (this.bookmarksView?.consumeEscape?.()) return;
+                if (!panel.querySelector('.bookmarks-sidebar details[open]') && shell.closeNavigation()) return;
+                if (this.tabWorkflow.getActiveTab() === 'bookmarks' && this.bookmarksView?.consumeEscape?.()) return;
                 if (this.settingsView?.consumeEscape?.()) return;
                 if (this.changelogView?.consumeEscape?.()) return;
                 if (this.aboutView?.consumeEscape?.()) return;
@@ -604,7 +614,7 @@ export class BookmarksPanel {
                 if (this.faqView?.consumeEscape?.()) return;
                 if (this.sponsorView?.consumeEscape?.()) return;
                 if (this.feedbackView?.consumeEscape?.()) return;
-                this.hide();
+                this.requestHide();
             },
             stopPropagationAll: true,
             ignoreEscapeWhileComposing: true,
@@ -631,7 +641,7 @@ export class BookmarksPanel {
             virtualized: this.bookmarksView?.getElement().querySelector('.tree-panel')?.getAttribute('data-virtualized') === '1',
             visibleBookmarks: nextSnapshot.vm.bookmarks.length,
             selectedKeys: nextSnapshot.selectedKeys.size,
-            query: nextSnapshot.vm.query,
+            queryLength: nextSnapshot.vm.query.length,
         });
         return true;
     }
@@ -812,6 +822,7 @@ export class BookmarksPanel {
     private switchToTab(nextTab: BookmarksPanelTabId): void {
         if (this.activeShell?.tabs.getActive() !== nextTab) this.captureScrollTops();
         if (!this.tabWorkflow.select(nextTab)) return;
+        if (nextTab === 'changelog' && this.changelogView instanceof ChangelogTabView) void this.changelogView.loadHistory();
         this.bookmarksView?.dismissTransientUi?.();
         this.settingsView?.dismissTransientUi?.();
         this.changelogView?.dismissTransientUi?.();
@@ -860,12 +871,10 @@ export class BookmarksPanel {
         logBookmarksPerf('panel:action', {
             action,
             tab: this.tabWorkflow.getActiveTab(),
-            bookmarkId: actionEl.dataset.bookmarkId ?? null,
-            path: actionEl.dataset.path ?? null,
         });
         switch (action) {
             case 'close-panel':
-                this.hide();
+                this.requestHide();
                 return;
             default:
                 return;
@@ -932,13 +941,6 @@ export class BookmarksPanel {
             piece.style.setProperty('--piece-rotate', `${index * 22}deg`);
             layer.appendChild(piece);
             window.setTimeout(() => piece.remove(), 920);
-        }
-    }
-
-    private async exportAll(): Promise<void> {
-        const result = await this.controller.exportAll(true);
-        if (result.ok) {
-            downloadJson('ai-markdone-library.json', result.data.payload);
         }
     }
 

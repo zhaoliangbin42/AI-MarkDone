@@ -1,0 +1,25 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { ChatGPTDirectoryRail } from '@/ui/content/chatgptDirectory/ChatGPTDirectoryRail';
+import { MessageToolbar } from '@/ui/content/MessageToolbar';
+let rail: ChatGPTDirectoryRail | undefined;
+afterEach(()=>{rail?.dispose();rail=undefined;document.body.replaceChildren();vi.useRealTimers();});
+it('keeps the real preview open while entering its portaled copy menu and closes that menu first on Escape',async()=>{
+ vi.useFakeTimers();const copy=vi.fn(async()=>undefined),disposed=vi.fn();
+ rail=new ChatGPTDirectoryRail('light',()=>undefined);
+ rail.setPreviewToolbarFactory(()=>new MessageToolbar('light', [{id:'copy_markdown',label:'Copy',icon:'<svg/>',onClick:async()=>undefined,hoverActions:[{id:'copy_prompt_reply',label:'Question and reply',icon:'<svg/>',progress:false,onClick:copy}]}],{variant:'bare',onDispose:disposed}));
+ rail.setRounds([{id:'r',position:1,userPrompt:'Question',assistantContent:'Answer',preview:'Answer',messageId:'a',assistantMessageId:'a',userMessageId:'u'}]);
+ rail.getElement().shadowRoot!.querySelector('.rail__item')!.dispatchEvent(new MouseEvent('pointerover',{bubbles:true}));
+ const preview=document.querySelector<HTMLElement>('#aimd-chatgpt-directory-preview')!;
+ const trigger=preview.querySelector('.aimd-message-toolbar-host')!.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="copy_markdown"]')!;
+ trigger.focus();vi.advanceTimersByTime(500);
+ const portal=document.querySelector('.aimd-toolbar-hover-action-host')!;
+ expect(portal).not.toBeNull();
+ preview.dispatchEvent(new MouseEvent('pointerleave'));
+ const option=portal.shadowRoot!.querySelector<HTMLButtonElement>('button')!;
+ option.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true,composed:true}));
+ vi.advanceTimersByTime(500);expect(preview.dataset.open).toBe('1');expect(disposed).not.toHaveBeenCalled();
+ option.click();await Promise.resolve();await Promise.resolve();expect(copy).toHaveBeenCalledOnce();
+ trigger.focus();trigger.dispatchEvent(new MouseEvent('mouseenter'));vi.advanceTimersByTime(500);
+ trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true}));expect(preview.dataset.open).toBe('1');
+ trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true}));expect(preview.dataset.open).toBe('0');expect(disposed).toHaveBeenCalledOnce();
+});

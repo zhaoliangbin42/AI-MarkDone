@@ -51,6 +51,25 @@ describe('ReaderPanel navigation', () => {
         } finally { panel.hide(); }
     });
 
+    it('anchors the expanded grid to the whole footer when compact controls span rows', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show(Array.from({ length: 40 }, (_, i) => ({ id: String(i), userPrompt: 'Question', content: 'Answer' })), 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const pager = shadow.querySelector<HTMLElement>('.reader-footer__center')!;
+            const footer = shadow.querySelector<HTMLElement>('.reader-footer')!;
+            const header = shadow.querySelector<HTMLElement>('.panel-header')!;
+            vi.spyOn(pager, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 224, 300, 40));
+            vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 160, 320, 100));
+            vi.spyOn(header, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 52));
+            pager.dispatchEvent(new Event('pointerenter'));
+            const pages = pager.querySelector<HTMLElement>('.reader-pages')!;
+            expect(pages.hidden).toBe(false);
+            expect(pages.style.getPropertyValue('--_reader-pages-max-height')).toBe('108px');
+            expect(pages.querySelector('.reader-pages__grid')).toBeTruthy();
+        } finally { panel.hide(); }
+    });
+
     it('closes the expanded pager on Escape without closing Reader, then releases pending hover cleanup', async () => {
         const panel = new ReaderPanel();
         try {
@@ -274,9 +293,14 @@ describe('ReaderPanel navigation', () => {
             expect(dots).toBeTruthy();
             expect(dotsRule).toContain('.reader-dots {');
             expect(dotsRule).toContain('flex-wrap: nowrap;');
+            expect(dotsRule).toContain('justify-content: safe center;');
+            expect(styleText).toMatch(/\.aimd-outline-item\s*\{[^}]*height:\s*var\(--aimd-space-5\)/);
+            expect(styleText).toContain('.reader-dots > :nth-child(5)');
+            expect(styleText).toContain('.reader-dot:not(.reader-dot--bookmarked) { background: var(--_reader-muted);');
             expect(dotsRule).toContain('overflow-y: hidden;');
             expect(dotsRule).toContain('overflow-x: auto;');
             expect(dotsRule).toContain('white-space: nowrap;');
+            expect(styleText).toMatch(/\.reader-dots \.reader-dot::before\s*\{[^}]*inset: calc\(var\(--_reader-dot-gap\) \/ -2\)/);
             expect(scrollIntoView).toHaveBeenCalled();
         } finally {
             panel.hide();
@@ -437,6 +461,33 @@ describe('ReaderPanel navigation', () => {
         }
     });
 
+    it('updates pagination while the current page is still rendering', async () => {
+        const panel = new ReaderPanel();
+        let resolveContent!: (markdown: string) => void;
+        const content = vi.fn(() => new Promise<string>((resolve) => { resolveContent = resolve; }));
+        const opening = panel.show([{ id: 'a', userPrompt: 'Q1', content }], 0, 'light');
+        try {
+            await vi.waitFor(() => expect(content).toHaveBeenCalledOnce());
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const body = shadow.querySelector('.reader-body');
+
+            panel.appendItems([
+                { id: 'b', userPrompt: 'Q2', content: 'Second answer' },
+                { id: 'c', userPrompt: 'Q3', content: 'Third answer' },
+            ]);
+
+            expect(shadow.querySelector('.reader-body')).toBe(body);
+            expect(shadow.querySelector('.reader-header-page')?.textContent).toBe('1/3');
+            resolveContent('First answer');
+            await opening;
+            expect(content).toHaveBeenCalledOnce();
+            expect(shadow.querySelector('.reader-markdown p')?.textContent).toBe('First answer');
+            expect(shadow.querySelector('.reader-header-page')?.textContent).toBe('1/3');
+        } finally {
+            panel.hide();
+        }
+    });
+
     it('replaces a visible conversation branch while preserving the current stable user identity', async () => {
         const { writeText } = setClipboardMock();
         const panel = new ReaderPanel();
@@ -506,7 +557,8 @@ describe('ReaderPanel navigation', () => {
 
             expect(rail).toBeTruthy();
             expect(rail?.getAttribute('aria-label')).toBeTruthy();
-            expect(buttons.map((button) => button.querySelector('.reader-outline-rail__index')?.textContent)).toEqual(['H1', 'H2', 'H3']);
+            expect(buttons.map((button) => button.style.getPropertyValue('--depth'))).toEqual(['0', '1', '2']);
+            expect(buttons.every(button => !button.querySelector('.reader-outline-rail__index'))).toBe(true);
             expect(buttons.map((button) => button.querySelector('.reader-outline-rail__label')?.textContent)).toEqual(['Overview', 'Details', 'Next steps']);
             expect(buttons.map((button) => button.dataset.level)).toEqual(['1', '2', '3']);
         } finally {
@@ -636,5 +688,126 @@ describe('ReaderPanel navigation', () => {
         } finally {
             panel.hide();
         }
+    });
+
+    it('reuses rendered heading references and does not rewrite an unchanged outline on scroll', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Q', content: '# First\n\n## Second\n\n### Third' }], 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            const markdown = shadow.querySelector<HTMLElement>('.reader-markdown')!;
+            const headings = [...markdown.querySelectorAll<HTMLElement>('h1,h2,h3')];
+            vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+            headings.forEach((heading, index) => vi.spyOn(heading, 'getBoundingClientRect').mockReturnValue({ top: index * 200 } as DOMRect));
+            body.dispatchEvent(new Event('scroll'));
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            const query = vi.spyOn(markdown, 'querySelector');
+            const changes: MutationRecord[] = [];
+            const observer = new MutationObserver(records => changes.push(...records));
+            observer.observe(shadow.querySelector('.reader-outline-rail')!, { subtree: true, attributes: true, childList: true });
+            try {
+                body.dispatchEvent(new Event('scroll'));
+                await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+                expect(query.mock.calls.filter(([selector]) => selector.startsWith('[data-aimd-unit-id='))).toHaveLength(0);
+                changes.push(...observer.takeRecords());
+                expect(changes).toHaveLength(0);
+            } finally {
+                observer.disconnect();
+            }
+        } finally { panel.hide(); }
+    });
+
+    it('changes only the two active outline rows while using fresh heading geometry', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Q', content: '# First\n\n## Second\n\n### Third' }], 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            const headings = [...shadow.querySelectorAll<HTMLElement>('.reader-markdown h1,.reader-markdown h2,.reader-markdown h3')];
+            const buttons = [...shadow.querySelectorAll<HTMLButtonElement>('.reader-outline-rail__item')];
+            vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+            const positions = [0, 200, 400];
+            headings.forEach((heading, index) => vi.spyOn(heading, 'getBoundingClientRect').mockImplementation(() => ({ top: positions[index] } as DOMRect)));
+            body.dispatchEvent(new Event('scroll'));
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            buttons[1]!.focus();
+            const changes: MutationRecord[] = [];
+            const observer = new MutationObserver(records => changes.push(...records));
+            observer.observe(shadow.querySelector('.reader-outline-rail')!, { subtree: true, attributes: true, childList: true });
+            try {
+                positions[1] = 12;
+                body.dispatchEvent(new Event('scroll'));
+                await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+                changes.push(...observer.takeRecords());
+                expect(changes).toHaveLength(2);
+                expect(changes.map(change => change.target)).toEqual([buttons[0], buttons[1]]);
+                expect(buttons.map(button => button.dataset.active)).toEqual(['0', '1', '0']);
+                expect(shadow.activeElement).toBe(buttons[1]);
+            } finally {
+                observer.disconnect();
+            }
+        } finally { panel.hide(); }
+    });
+
+    it('tracks a deep heading without measuring the entire preceding outline', async () => {
+        const panel = new ReaderPanel();
+        try {
+            const content = Array.from({ length: 128 }, (_, index) => '## Part ' + index).join('\n\n');
+            await panel.show([{ id: 'long', userPrompt: 'Q', content }], 0, 'light');
+            const shadow = document.getElementById('aimd-reader-panel-host')!.shadowRoot!;
+            const body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            const headings = [...shadow.querySelectorAll<HTMLElement>('.reader-markdown h2')];
+            expect(headings.length).toBe(128);
+            let reads = 0;
+            headings.forEach((heading, index) => vi.spyOn(heading, 'getBoundingClientRect').mockImplementation(() => {
+                reads++;
+                return { top: (index - 117) * 100 } as DOMRect;
+            }));
+            body.dispatchEvent(new Event('scroll'));
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            expect(shadow.querySelectorAll('.reader-outline-rail__item')[117]?.getAttribute('data-active')).toBe('1');
+            expect(reads).toBeLessThanOrEqual(8);
+        } finally { panel.hide(); }
+    });
+
+    it('rebinds headings after Reader rerenders and after a same-root heading replacement', async () => {
+        const panel = new ReaderPanel();
+        try {
+            await panel.show([{ id: 'a', userPrompt: 'Q', content: '# First\n\n## Second' }], 0, 'light');
+            const shadow = document.querySelector('#aimd-reader-panel-host')!.shadowRoot!;
+            const oldHeading = shadow.querySelector<HTMLElement>('.reader-markdown h2')!;
+            const oldMeasure = vi.spyOn(oldHeading, 'getBoundingClientRect');
+            panel.setContentMaxWidthPx(900);
+            let body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            const heading = shadow.querySelector<HTMLElement>('.reader-markdown h2')!;
+            expect(heading).toBe(oldHeading);
+            oldMeasure.mockClear();
+            const replacement = heading.cloneNode(true) as HTMLElement;
+            heading.replaceWith(replacement);
+            vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+            const replacementMeasure = vi.spyOn(replacement, 'getBoundingClientRect').mockReturnValue({ top: 120 } as DOMRect);
+            const scrollTo = vi.fn();
+            Object.defineProperty(body, 'scrollTo', { configurable: true, value: scrollTo });
+            const button = shadow.querySelectorAll<HTMLButtonElement>('.reader-outline-rail__item')[1]!;
+            button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+            button.click();
+            expect(replacementMeasure).toHaveBeenCalledOnce();
+            expect(oldMeasure).not.toHaveBeenCalled();
+            expect(scrollTo).toHaveBeenCalledWith({ top: 104, behavior: 'smooth' });
+
+            panel.setShowOutlineInReader(false);
+            expect(shadow.querySelector('.reader-outline-rail')).toBeNull();
+            panel.setShowOutlineInReader(true);
+            body = shadow.querySelector<HTMLElement>('.reader-body')!;
+            expect(shadow.querySelectorAll('.reader-outline-rail__item')).toHaveLength(2);
+            const reenabledHeading = shadow.querySelector<HTMLElement>('.reader-markdown h2')!;
+            expect(reenabledHeading).not.toBe(replacement);
+            vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+            vi.spyOn(reenabledHeading, 'getBoundingClientRect').mockReturnValue({ top: 12 } as DOMRect);
+            body.dispatchEvent(new Event('scroll'));
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            expect(shadow.querySelectorAll<HTMLElement>('.reader-outline-rail__item')[1]?.dataset.active).toBe('1');
+        } finally { panel.hide(); }
     });
 });

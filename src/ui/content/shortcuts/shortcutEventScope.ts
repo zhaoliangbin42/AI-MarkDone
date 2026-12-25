@@ -7,8 +7,19 @@ export function getShortcutPlatform(): 'mac' | 'other' {
 }
 
 function isEditable(element: Element): boolean {
-    return element.matches('input, textarea, select, [role="textbox"], [role="combobox"], [contenteditable]:not([contenteditable="false"])')
+    return element.matches('input, textarea, select, [role="textbox"], [role="combobox"], [role="searchbox"], [contenteditable]:not([contenteditable="false"])')
         || (element instanceof HTMLElement && element.isContentEditable);
+}
+
+const HOST_KEYBOARD_CONTROLS = [
+    'dialog[open]', '[aria-modal="true"]', '[role="dialog"]', '[role="alertdialog"]',
+    '[role="menu"]', '[role="menubar"]', '[role="listbox"]', '[role="tree"]', '[role="grid"]',
+    '[role="tablist"]', '[role="radiogroup"]', '[role="slider"]', '[role="spinbutton"]', '[role="combobox"][aria-expanded="true"]',
+].join(',');
+
+/** The official editor can be moved into a dialog or take ownership of its completion menu. */
+export function hostOwnsComposerKeys(input: HTMLElement): boolean {
+    return input.closest(HOST_KEYBOARD_CONTROLS) !== null;
 }
 
 export function isShortcutEventEligible(event: KeyboardEvent, options: {
@@ -34,6 +45,7 @@ export function isShortcutEventEligible(event: KeyboardEvent, options: {
     for (const node of path) {
         if (!(node instanceof Element)) continue;
         if (node.hasAttribute('data-aimd-shortcut-recording') || node.hasAttribute(TRANSIENT_ROOT_ATTR)) return false;
+        if (!owner && node.matches(HOST_KEYBOARD_CONTROLS)) return false;
         if (!options.allowEditable && isEditable(node)) return false;
         if (!owner && (node.hasAttribute('data-aimd-role') || node.id.startsWith('aimd-') || node.classList.contains('aimd-message-toolbar-host'))) return false;
     }

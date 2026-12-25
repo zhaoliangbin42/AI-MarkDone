@@ -28,6 +28,7 @@ export class SettingsTransferPanel {
     private disposed = false;
     constructor(private readonly actions: SettingsTransferActions, options: { showHeading?: boolean } = {}) {
         this.root.dataset.role = 'settings-transfer';
+        this.root.dataset.searchText = ['settingsTransferTitle', 'settingsTransferHint', 'settingsExport', 'settingsImport', 'settingsRestore'].map(key => t(key)).join(' ');
         this.root.dataset.aimdRole = 'settings-transfer';
         this.scope.apply(createAppearanceSnapshot('light'));
         ensureStyle(this.shadow, CSS, { id: 'aimd-settings-transfer' });
@@ -207,7 +208,7 @@ export class SettingsTransferPanel {
         }
         const categories = [...new Set(preview.changes.map(change => change.path.split('.')[0]))];
         const selected = new Set(categories);
-        const labels: Record<string, string> = { shortcuts: 'keyboardTab', platforms: 'settingsCategoryAdvanced', behavior: 'settingsButtonsGroupMessage', reader: 'settingsCategoryReading', content: 'settingsContentCleanupTitle', formula: 'settingsButtonsGroupFormula', export: 'settingsCategoryExport', chatgptDirectory: 'settingsButtonsGroupDirectory', chatgptBehavior: 'settingsCategoryControls', appearance: 'settingsCategoryAppearance', bookmarks: 'settingsDefaultBookmarkSort', language: 'settingsLanguageLabel' };
+        const labels: Record<string, string> = { shortcuts: 'keyboardTab', platforms: 'settingsCategoryAdvanced', behavior: 'settingsButtonsGroupMessage', reader: 'settingsCategoryReading', content: 'settingsContentCleanupTitle', formula: 'settingsButtonsGroupFormula', export: 'settingsCategoryExport', chatgptDirectory: 'settingsTransferDirectory', chatgptBehavior: 'settingsCategoryControls', appearance: 'settingsCategoryAppearance', bookmarks: 'settingsDefaultBookmarkSort', language: 'settingsLanguageLabel' };
         for (const category of categories) {
             const block = document.createElement('section');
             block.className = 'settings-transfer__category aimd-material-card';
@@ -248,6 +249,14 @@ export class SettingsTransferPanel {
         if (path === 'shortcuts.overrides' && value && typeof value === 'object' && !Array.isArray(value)) {
             return Object.entries(value).filter(([id]) => isShortcutCommandId(id)).map(([id, chord]) => `${t(SHORTCUT_COMMAND_LABELS[id as keyof typeof SHORTCUT_COMMAND_LABELS])}: ${chord ? formatShortcutChord(chord as ShortcutChord, getShortcutPlatform(navigator.platform)) : t('keyboardUnset')}`).join('; ') || t('settingsValueDefault');
         }
+        if (path === 'chatgptDirectory.promptLabelMode') return t(value === 'headTail' ? 'chatgptDirectoryTitleBothEnds' : 'chatgptDirectoryTitleStart');
+        if (path === 'reader.commentExport.sortMode') return t(value === 'position' ? 'readerSortPosition' : 'readerSortTime');
+        if (path === 'reader.commentExport.promptPosition') return t(value === 'bottom' ? 'readerPromptLast' : 'readerPromptFirst');
+        if (path === 'chatgptDirectory.outlineLevels') {
+            return t(value === 'one' ? 'outlineLevelsOne' : value === 'two' ? 'outlineLevelsTwo' : 'outlineLevelsAll');
+        }
+        if (path === 'chatgptDirectory.outlinePosition') return t(value === 'reply' ? 'outlinePositionReply' : 'outlinePositionPage');
+        if (path === 'chatgptDirectory.outlineTrigger') return t(value === 'click' ? 'outlineTriggerClick' : 'outlineTriggerHover');
         if (typeof value === 'boolean')
             return t(value ? 'settingsValueOn' : 'settingsValueOff');
         if (Array.isArray(value))
@@ -256,7 +265,7 @@ export class SettingsTransferPanel {
             return t('settingsValueDefault');
         if (typeof value === 'number')
             return path.endsWith('Ratio') ? `${Math.round(value * 100)}%` : String(value);
-        const labels: Record<string, string> = { en: 'languageEnglish', zh_CN: 'languageZhCN', auto: path === 'language' ? 'languageAuto' : 'settingsThemeAuto', light: 'settingsThemeLight', dark: 'settingsThemeDark', fullscreen: 'readerOpenModeFullscreen', panel: 'readerOpenModePanel', preview: 'chatgptDirectoryModePreview', expanded: 'chatgptDirectoryModeExpanded', 'time-desc': 'sortTimeDesc', 'time-asc': 'sortTimeAsc', 'alpha-asc': 'sortAlphaAsc', 'alpha-desc': 'sortAlphaDesc', none: 'chatgptAtomicMarkdownCopyNone', 'mod-c': 'chatgptAtomicMarkdownCopyModC', 'mod-shift-c': 'chatgptAtomicMarkdownCopyModShiftC', 'markdown-dollar': 'formulaSourceFormatMarkdownDollar', 'latex-brackets': 'formulaSourceFormatLatexBrackets', raw: 'formulaSourceFormatRaw', equation: 'formulaSourceFormatEquation', 'equation-star': 'formulaSourceFormatEquationStar' };
+        const labels: Record<string, string> = { en: 'languageEnglish', zh_CN: 'languageZhCN', auto: path === 'language' ? 'languageAuto' : 'settingsThemeAuto', light: 'settingsThemeLight', dark: 'settingsThemeDark', fullscreen: 'readerOpenModeFullscreen', panel: 'readerOpenModePanel', expanded: 'chatgptDirectoryModeExpanded', grouped: 'chatgptDirectoryModeGrouped', 'time-desc': 'sortTimeDesc', 'time-asc': 'sortTimeAsc', 'alpha-asc': 'sortAlphaAsc', 'alpha-desc': 'sortAlphaDesc', none: 'chatgptAtomicMarkdownCopyNone', 'mod-c': 'chatgptAtomicMarkdownCopyModC', 'mod-shift-c': 'chatgptAtomicMarkdownCopyModShiftC', 'markdown-dollar': 'formulaSourceFormatMarkdownDollar', 'latex-brackets': 'formulaSourceFormatLatexBrackets', raw: 'formulaSourceFormatRaw', equation: 'formulaSourceFormatEquation', 'equation-star': 'formulaSourceFormatEquationStar' };
         return typeof value === 'string' && labels[value] ? t(labels[value]) : String(value);
     }
     private async apply(text: string, fingerprint: string, categories: string[]): Promise<void> {
@@ -289,7 +298,7 @@ const CSS = `
     color: var(--aimd-text-primary);
 }
 *, *::before, *::after { box-sizing: border-box; }
-h3 { font-size: var(--aimd-text-base); margin: 0 0 var(--aimd-space-2); }
+h3 { font-size: var(--aimd-text-lg); font-weight: var(--aimd-font-semibold); line-height: var(--aimd-leading-normal); margin: 0 0 var(--aimd-space-2); }
 p {
     font-size: var(--aimd-text-sm);
     color: var(--aimd-text-secondary);
@@ -305,6 +314,9 @@ button {
     font: inherit;
     font-size: var(--aimd-text-sm);
     padding: var(--aimd-space-2) var(--aimd-space-3);
+    min-width: 0;
+    line-height: var(--aimd-leading-normal);
+    overflow-wrap: anywhere;
     cursor: pointer;
 }
 .settings-transfer__details:not(:empty) {
@@ -322,7 +334,7 @@ label {
     font-weight: var(--aimd-font-medium);
 }
 ul {
-    font-size: var(--aimd-text-xs);
+    font-size: var(--aimd-text-sm);
     line-height: var(--aimd-leading-normal);
     padding-inline-start: var(--aimd-space-5);
     overflow-wrap: anywhere;
@@ -364,12 +376,16 @@ const PREFERENCE_LABELS: Record<string, string> = {
     "export.pngPixelRatio": "settingsPreferenceExportPngPixelRatio",
     "chatgptDirectory.enabled": "settingsPreferenceChatgptDirectoryEnabled",
     "chatgptDirectory.mode": "settingsPreferenceChatgptDirectoryMode",
-    "chatgptDirectory.promptLabelMode": "settingsPreferenceChatgptDirectoryPromptLabelMode",
+    "chatgptDirectory.promptLabelMode": "chatgptDirectoryPromptLabelModeLabel",
     "chatgptDirectory.hideOfficialNavigation": "settingsPreferenceChatgptDirectoryHideOfficialNavigation",
     "chatgptDirectory.rightInsetPx": "settingsPreferenceChatgptDirectoryRightInsetPx",
     "chatgptDirectory.previewAssistant": "chatgptDirectoryPreviewAssistantLabel",
     "chatgptDirectory.railScale": "directoryScaleLabel",
     "chatgptDirectory.outlineScale": "replyOutlineScaleLabel",
+    "chatgptDirectory.outlinePosition": "outlinePositionLabel",
+    "chatgptDirectory.outlineCollapsed": "outlineCollapsedLabel",
+    "chatgptDirectory.outlineLevels": "outlineLevelsLabel",
+    "chatgptDirectory.outlineTrigger": "outlineTriggerLabel",
     "chatgptDirectory.outlineEnabled": "replyOutlineLabel",
     "chatgptDirectory.previewFontSizePx": "settingsPreferenceChatgptDirectoryPreviewFontSizePx",
     "chatgptDirectory.previewMaxChars": "settingsPreferenceChatgptDirectoryPreviewMaxChars",

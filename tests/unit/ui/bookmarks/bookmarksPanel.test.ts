@@ -515,15 +515,15 @@ describe('BookmarksPanel', () => {
         expect(refreshedFeedbackActiveTab?.dataset.active).toBe('1');
         expect(shadow.querySelector('.aimd-panel-title')?.textContent).toBe('Feedback');
         expect(refreshedFeedbackActiveTab?.querySelector('.aimd-feedback')).toBeTruthy();
-        expect(refreshedFeedbackActiveTab?.querySelector('.info-hero__title')?.textContent).toBe('Help shape AI-MarkDone');
+        expect(refreshedFeedbackActiveTab?.querySelector('.feedback-shell > .support-contact-card:first-of-type')).toBeTruthy();
         expect(refreshedFeedbackActiveTab?.querySelector('.community-card')).toBeTruthy();
-        expect(feedbackCommunityCards).toHaveLength(2);
+        expect(feedbackCommunityCards).toHaveLength(1);
         expect(feedbackCommunityImages[0]?.src).toContain('icons/qq-group-invite.png');
         expect(feedbackCommunityImages[0]?.alt).toContain('962705835');
-        expect(feedbackCommunityImages[1]?.src).toContain('icons/xiaohongshu-group-invite.png');
+        expect(feedbackCommunityImages).toHaveLength(1);
         expect(refreshedFeedbackActiveTab?.textContent).toContain('Group 962705835');
-        expect(refreshedFeedbackActiveTab?.textContent).toContain('August 14, 2026');
-        expect(refreshedFeedbackActiveTab?.textContent).toContain('follow my Xiaohongshu account');
+        expect(refreshedFeedbackActiveTab?.textContent).not.toContain('August 14, 2026');
+        expect(refreshedFeedbackActiveTab?.textContent).toContain('public profile');
         expect(refreshedFeedbackActiveTab?.textContent).not.toContain('Email remains available for private feedback');
         expect(refreshedFeedbackActiveTab?.querySelector('.support-contact-card')).toBeTruthy();
         expect(refreshedFeedbackActiveTab?.querySelector('.about-website-card')).toBeTruthy();
@@ -617,8 +617,10 @@ describe('BookmarksPanel', () => {
         const modal = shadow.querySelector<HTMLElement>('.mock-modal');
 
         expect(modal?.querySelector('.mock-modal__title-copy strong')?.textContent).toBe(`What's new in AI-MarkDone ${releaseVersion}`);
-        expect(modal?.textContent).toContain('Refresh the Reader interface');
-        expect(modal?.textContent).toContain('Preview both the question and AI reply');
+        expect(modal?.querySelector('.changelog-notice-modal__content')?.textContent?.trim()).toBeTruthy();
+        expect(modal?.classList.contains('mock-modal--changelog')).toBe(true);
+        expect(modal?.querySelectorAll('.changelog-notice-modal__content .info-copy').length).toBeGreaterThan(1);
+        expect(modal?.querySelector('style')?.textContent).toContain('var(--aimd-text-item)');
 
         const okButton = Array.from(modal?.querySelectorAll<HTMLButtonElement>('.mock-modal__button') ?? []).find((button) => button.textContent === 'OK');
         okButton?.click();
@@ -963,11 +965,11 @@ describe('BookmarksPanel', () => {
 
         shadow.querySelector<HTMLButtonElement>('[data-action="set-bookmarks-tab"][data-tab="feedback"]')!.click();
         const zhFeedbackPanel = shadow.querySelector<HTMLElement>('.feedback-panel');
-        expect(zhFeedbackPanel?.querySelector('.info-hero__title')?.textContent).toBe('一起把 AI-MarkDone 做得更好');
-        expect(zhFeedbackPanel?.querySelectorAll('.community-group-card')).toHaveLength(2);
+        expect(zhFeedbackPanel?.querySelector('.feedback-shell > .support-contact-card:first-of-type')).toBeTruthy();
+        expect(zhFeedbackPanel?.querySelectorAll('.community-group-card')).toHaveLength(1);
         expect(zhFeedbackPanel?.textContent).toContain('群号 962705835');
-        expect(zhFeedbackPanel?.textContent).toContain('2026 年 8 月 14 日');
-        expect(zhFeedbackPanel?.textContent).toContain('关注我的小红书账号');
+        expect(zhFeedbackPanel?.textContent).not.toContain('2026 年 8 月 14 日');
+        expect(zhFeedbackPanel?.textContent).toContain('公开资料');
         expect(zhFeedbackPanel?.textContent).not.toContain('下方邮箱');
 
         panel.hide();
@@ -1027,7 +1029,8 @@ describe('BookmarksPanel', () => {
         document.addEventListener('keydown', documentKeydown);
         document.addEventListener('change', documentChange);
 
-        const panel = new BookmarksPanel(controller, { show: vi.fn(), hide: vi.fn() } as any);
+        const saveChatGPTBehavior = vi.fn(async () => ({ ok: true as const, data: { category: 'chatgptBehavior' } }));
+        const panel = new BookmarksPanel(controller, { show: vi.fn(), hide: vi.fn() } as any, { saveChatGPTBehavior });
 
         try {
             await panel.show();
@@ -1076,6 +1079,11 @@ describe('BookmarksPanel', () => {
 
             expect(documentChange).not.toHaveBeenCalled();
             expect(settingsClientRpc.setCategory).toHaveBeenCalledWith('chatgptDirectory', { enabled: true });
+            const enterToggle = shadow.querySelector<HTMLInputElement>('[data-role="settings-input-enterKeyNewline"]')!;
+            enterToggle.checked = true;
+            enterToggle.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+            await flushUi();
+            expect(saveChatGPTBehavior).toHaveBeenCalledExactlyOnceWith({ inputEnhancement: { enterKeyNewline: true } });
         } finally {
             panel.hide();
             document.removeEventListener('click', documentClick);
@@ -1157,10 +1165,20 @@ describe('BookmarksPanel', () => {
         expect(document.body.querySelector('.aimd-tooltip__body')?.textContent).toBe('Export Library');
         expect(shadow.querySelector('.aimd-tooltip__body')).toBeNull();
 
+        shadow.querySelector<HTMLButtonElement>('[data-action="set-bookmarks-tab"][data-tab="settings"]')!.click();
+        await flushUi();
+        shadow.querySelector<HTMLButtonElement>('.settings-category-navigation [data-category="data"]')!.click();
+        const exportSettings = shadow.querySelector<HTMLButtonElement>('[data-role="settings-export-all-bookmarks"]')!;
+        controller.exportAll.mockResolvedValueOnce({ ok: false, message: 'Incomplete Library' });
+        exportSettings.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+        exportSettings.click();
+        await vi.waitFor(() => expect(shadow.querySelector('.mock-modal__message')?.textContent).toContain('Incomplete Library'));
+        expect(controller.exportAll).toHaveBeenCalledWith(true);
+
         panel.hide();
     });
 
-    it('applies the shared field classes to the bookmarks search and count inputs', async () => {
+    it('keeps shared placeholder and focus styles when switching between workspace searches', async () => {
         await setLocale('en');
         const snapshot = {
             vm: {
@@ -1214,6 +1232,11 @@ describe('BookmarksPanel', () => {
         shadow.querySelector<HTMLButtonElement>('[data-action="set-bookmarks-tab"][data-tab="settings"]')!.click();
 
         expect(shadow.querySelector<HTMLButtonElement>('.settings-select-trigger')).toBeTruthy();
+        for (const selector of ['[data-role="settings-search"]', '.library-marks input[type="search"]', '[data-role="feature-search"]']) {
+            const input = shadow.querySelector<HTMLInputElement>(selector)!;
+            expect(input.classList.contains('aimd-field-control'), selector).toBe(true);
+            expect(input.closest('.aimd-field-shell'), selector).toBeTruthy();
+        }
 
         panel.hide();
     });
@@ -1270,7 +1293,7 @@ describe('BookmarksPanel', () => {
 
         expect(shadow.querySelector('.platform-dropdown')).toBeNull();
         expect(search?.parentElement).toBe(toolbar);
-        expect(shadow.querySelector('.library-toolbar-menu')).toBeNull();
+        expect(rightActions.querySelector('.library-toolbar-menu summary')).toBeTruthy();
         expect(rightActions.parentElement?.className).toBe('library-heading');
         expect(rightActions.querySelector('[data-role="bookmark-kind-filter"]')).toBeTruthy();
         expect(rightActions.querySelector('[data-action="toggle-sort-time"]')).toBeTruthy();
@@ -1386,19 +1409,19 @@ describe('BookmarksPanel', () => {
         shadow.querySelector<HTMLButtonElement>('[data-action="workspace-fullscreen"]')!.click();
         expect(shadow.querySelector<HTMLElement>('.panel-window')?.dataset.fullscreen).toBe('1');
         shadow.querySelector<HTMLElement>('[data-action="set-bookmarks-tab"][data-tab="settings"]')!.click();
-        shadow.querySelector<HTMLButtonElement>('[data-role="settings-theme-mode"]')!.click();
+        shadow.querySelector<HTMLButtonElement>('[data-action="toggle-settings-menu"][data-menu="language"]')!.click();
         expect(shadow.querySelector('.settings-select-menu[data-open="1"]')).toBeTruthy();
 
-        shadow.querySelector<HTMLButtonElement>('[data-role="settings-theme-mode"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        shadow.querySelector<HTMLButtonElement>('[data-action="toggle-settings-menu"][data-menu="language"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
 
         expect(shadow.querySelector('.settings-select-menu[data-open="1"]')).toBeNull();
         expect(panel.isVisible()).toBe(true);
         expect(host.isConnected).toBe(true);
 
-        shadow.querySelector<HTMLButtonElement>('[data-role="settings-theme-mode"]')!.click();
+        shadow.querySelector<HTMLButtonElement>('[data-action="toggle-settings-menu"][data-menu="language"]')!.click();
         expect(shadow.querySelector('.settings-select-menu[data-open="1"]')).toBeTruthy();
 
-        shadow.querySelector<HTMLButtonElement>('[data-role="settings-theme-mode"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+        shadow.querySelector<HTMLButtonElement>('[data-action="toggle-settings-menu"][data-menu="language"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
 
         expect(shadow.querySelector('.settings-select-menu[data-open="1"]')).toBeNull();
         expect(panel.isVisible()).toBe(true);
@@ -1529,6 +1552,7 @@ describe('BookmarksPanel', () => {
         });
         expect(shadow.querySelector<HTMLInputElement>('[data-role="bookmark-query"]')?.getAttribute('placeholder')).toBe('搜索书签');
 
+        expect(shadow.activeElement === shadow.querySelector('[data-action="toggle-settings-menu"][data-menu="language"]')).toBe(true);
         panel.hide();
     });
 

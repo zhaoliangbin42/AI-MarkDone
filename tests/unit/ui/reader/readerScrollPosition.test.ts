@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+    captureReaderReflow,
     getReaderScrollPositionKey,
     readReaderScrollProgress,
     restoreReaderScrollProgress,
@@ -11,6 +12,39 @@ function container(scrollTop: number, scrollHeight: number, clientHeight: number
 }
 
 describe('reader scroll position', () => {
+    it('preserves the fraction read inside a tall paragraph, even when the panel moves', () => {
+        const body = document.createElement('div');
+        Object.defineProperties(body, { clientHeight: { value: 400 }, scrollHeight: { value: 2400 } });
+        body.scrollTop = 800;
+        const root = document.createElement('div'), paragraph = document.createElement('p');
+        body.append(root); root.append(paragraph);
+        vi.spyOn(body, 'getBoundingClientRect').mockReturnValueOnce({ top: 100 } as DOMRect).mockReturnValue({ top: 0 } as DOMRect);
+        vi.spyOn(paragraph, 'getBoundingClientRect').mockReturnValue({ top: -50, height: 600, bottom: 550 } as DOMRect);
+        const restore = captureReaderReflow(body, root);
+        vi.mocked(paragraph.getBoundingClientRect).mockReturnValue({ top: 600, height: 1200, bottom: 1800 } as DOMRect);
+        restore();
+        expect(body.scrollTop).toBe(1700);
+    });
+
+    it('keeps the bottom pinned and never scrolls a replacement block', () => {
+        const body = document.createElement('div'), root = document.createElement('div');
+        const paragraph = document.createElement('p');
+        body.append(root); root.append(paragraph);
+        let height = 800;
+        Object.defineProperties(body, { clientHeight: { value: 400 }, scrollHeight: { get: () => height } });
+        body.scrollTop = 400;
+        const pin = captureReaderReflow(body, root);
+        height = 1200;
+        pin();
+        expect(body.scrollTop).toBe(800);
+        body.scrollTop = 200;
+        vi.spyOn(paragraph, 'getBoundingClientRect').mockReturnValue({ top: 20, height: 40, bottom: 60 } as DOMRect);
+        const restore = captureReaderReflow(body, root);
+        paragraph.replaceWith(document.createElement('p'));
+        height = 1800;
+        restore();
+        expect(body.scrollTop).toBe(200);
+    });
     it('uses stable item identity and isolates Reader profiles', () => {
         const item = {
             id: 'fallback-id',

@@ -3,6 +3,12 @@ import { DEFAULT_SETTINGS } from '../../../../src/core/settings/types';
 import { loadAndNormalize } from '../../../../src/services/settings/settingsService';
 
 describe('settings migrations', () => {
+    it.each([true, false])('drops the former automatic directory setting (%s)', autoLoadDirectoryOnOpen => {
+        expect(loadAndNormalize(null).chatgptBehavior).not.toHaveProperty('autoLoadDirectoryOnOpen');
+        expect(loadAndNormalize({ version: 6, chatgptBehavior: { autoLoadDirectoryOnOpen } })
+            .chatgptBehavior).not.toHaveProperty('autoLoadDirectoryOnOpen');
+    });
+
     it('defaults ChatGPT atomic Markdown copy to the shifted primary shortcut', () => {
         expect(loadAndNormalize(null).chatgptBehavior.atomicMarkdownCopyShortcut).toBe('mod-shift-c');
     });
@@ -249,13 +255,17 @@ describe('settings migrations', () => {
 
         expect(next.chatgptDirectory).toEqual({
             enabled: false,
-            mode: 'preview',
+            mode: 'grouped',
             promptLabelMode: 'head',
             hideOfficialNavigation: false,
             rightInsetPx: 40,
             railScale: 100,
             outlineEnabled: true,
             outlineScale: 100,
+            outlinePosition: 'page',
+            outlineTrigger: 'hover',
+            outlineCollapsed: false,
+            outlineLevels: 'all',
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
@@ -278,10 +288,24 @@ describe('settings migrations', () => {
             railScale: 100,
             outlineEnabled: true,
             outlineScale: 100,
+            outlinePosition: 'page',
+            outlineTrigger: 'hover',
+            outlineCollapsed: false,
+            outlineLevels: 'all',
             previewFontSizePx: 13,
             previewMaxChars: 600,
             previewAssistant: true,
         });
+    });
+
+    it.each(['expanded', 'grouped'] as const)('retains the %s directory mode', mode => {
+        expect(loadAndNormalize({ version: 6, chatgptDirectory: { mode } }).chatgptDirectory.mode).toBe(mode);
+    });
+
+    it('defaults the directory to Grouped and upgrades the former Accordion selection', () => {
+        expect(loadAndNormalize({}).chatgptDirectory.mode).toBe('grouped');
+        expect(loadAndNormalize({ version: 6, chatgptDirectory: { enabled: false, mode: 'preview' } }).chatgptDirectory)
+            .toMatchObject({ enabled: false, mode: 'grouped' });
     });
 
     it('normalizes ChatGPT directory preview length to the configured slider steps', () => {
@@ -338,6 +362,7 @@ describe('settings migrations', () => {
                 formulaPreview: false,
             },
             showMessageStepper: true,
+            showAnnotationPanelControl: true,
             showPageBookmarkControl: true,
             showDetachedReaderControl: true,
             showPromptControl: true,
@@ -366,6 +391,7 @@ describe('settings migrations', () => {
                 formulaPreview: false,
             },
             showMessageStepper: false,
+            showAnnotationPanelControl: true,
             showPageBookmarkControl: false,
             showDetachedReaderControl: false,
             showPromptControl: false,

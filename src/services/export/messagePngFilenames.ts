@@ -1,4 +1,4 @@
-import { sanitizeExportFilename } from './saveMessagesDocument';
+import { messageExportBasename, type ExportNumberSources } from './messageExportFilename';
 
 export type MessagePngFilenamePlan = {
     artifactFilenames: string[];
@@ -8,20 +8,18 @@ export type MessagePngFilenamePlan = {
 
 export function planMessagePngFilenames(
     title: string,
-    selectedMessageCount: number,
+    sections: ExportNumberSources,
     partCount: number,
 ): MessagePngFilenamePlan {
-    const baseName = sanitizeExportFilename(title);
+    const baseName = messageExportBasename(title, sections);
     let artifactFilenames: string[];
 
     if (partCount > 1) {
         artifactFilenames = Array.from({ length: partCount }, (_, index) => (
             `${baseName}-part-${String(index + 1).padStart(3, '0')}-of-${partCount}.png`
         ));
-    } else if (selectedMessageCount === 1) {
-        artifactFilenames = [`${baseName}-message-001.png`];
     } else {
-        artifactFilenames = [`${baseName}-messages.png`];
+        artifactFilenames = [`${baseName}.png`];
     }
 
     return {

@@ -15,6 +15,10 @@ const DEFAULT_INPUT_BOUNDARY_EVENT_TYPES = [
     'click',
 ] as const;
 
+export function isCompositionKey(event: KeyboardEvent): boolean {
+    return event.isComposing || event.keyCode === 229;
+}
+
 export function installInputEventBoundary(
     root: HTMLElement,
     eventTypes: readonly string[] = DEFAULT_INPUT_BOUNDARY_EVENT_TYPES,

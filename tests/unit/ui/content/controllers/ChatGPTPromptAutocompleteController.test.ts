@@ -169,6 +169,7 @@ describe('ChatGPTPromptAutocompleteController', () => {
             await tick();
             const host = document.getElementById('aimd-chatgpt-prompt-popover-host')!;
             expect(host.shadowRoot!.querySelector('[data-role="prompt-suggestion"]')?.textContent).toContain('整理资料');
+            expect(host.shadowRoot!.textContent).toContain('[data-compact-candidates] .prompt-autocomplete-footer');
             expect(host.shadowRoot!.querySelector('[data-role="prompt-search"]')).toBeNull();
             expect(composer.value).toBe(text);
             composer.value = `${text.slice(0, caret)}整理${text.slice(caret)}`;
@@ -208,6 +209,10 @@ describe('ChatGPTPromptAutocompleteController', () => {
         const send = vi.fn(); document.addEventListener('keydown', send);
         try {
             shortcut.press(composer); await tick();
+            // ChatGPT can consume the manual shortcut before the page router.
+            // The open candidate surface must still own the subsequent Enter.
+            expect(send).toHaveBeenCalledOnce();
+            send.mockClear();
             composer.value = 'before no-matchafter'; composer.setSelectionRange(15, 15); composer.dispatchEvent(new Event('input', { bubbles: true })); await tick();
             const host = document.getElementById('aimd-chatgpt-prompt-popover-host')!;
             expect(host.shadowRoot!.querySelector('[role="status"]')).toBeTruthy();
@@ -355,6 +360,95 @@ describe('ChatGPTPromptAutocompleteController', () => {
         expect(client.listPrompts).not.toHaveBeenCalled();
         expect(document.getElementById('aimd-chatgpt-prompt-popover-host')).toBeNull();
         controller.dispose();
+    });
+
+    it('shares a cold library read across rapid composer input and renders the latest match', async () => {
+        const composer = createTextareaComposer('');
+        composer.focus();
+        let finish!: (prompts: PromptRecord[]) => void;
+        const pending = new Promise<PromptRecord[]>(resolve => { finish = resolve; });
+        const client = {
+            listPrompts: vi.fn(() => pending),
+            recordUse: vi.fn(), savePrompt: vi.fn(), deletePrompt: vi.fn(), restoreDefaults: vi.fn(),
+        };
+        const controller = new ChatGPTPromptAutocompleteController({
+            getComposerInputElement: () => composer, getComposerKind: () => 'textarea',
+        } as any, client);
+        controller.init();
+        try {
+            for (const text of ['\\r', '\\rew']) {
+                composer.value = text;
+                composer.setSelectionRange(text.length, text.length);
+                composer.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            }
+            finish([
+                createPrompt({ id: 'rewrite', title: 'Rewrite' }),
+                createPrompt({ id: 'review', title: 'Review', triggerText: 'review' }),
+            ]);
+            await tick();
+
+            const host = document.getElementById('aimd-chatgpt-prompt-popover-host');
+            expect(host?.shadowRoot?.textContent).toContain('Rewrite');
+            expect(host?.shadowRoot?.textContent).not.toContain('Review');
+            expect(client.listPrompts).toHaveBeenCalledTimes(1);
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    it.each([
+        { key: 'Enter', shiftKey: true }, { key: 'Enter', ctrlKey: true }, { key: 'Enter', metaKey: true },
+        { key: 'Tab', shiftKey: true }, { key: 'ArrowDown', shiftKey: true }, { key: 'ArrowUp', altKey: true },
+    ])('keeps modified candidate keys available to the editor: %j', async key => {
+        const input = createTextareaComposer('Draft');
+        input.focus();
+        const client = {
+            listPrompts: vi.fn(async () => [createPrompt({ content: 'Review' })]), recordUse: vi.fn(async () => undefined),
+            savePrompt: vi.fn(), deletePrompt: vi.fn(), restoreDefaults: vi.fn(),
+        };
+        const controller = new ChatGPTPromptAutocompleteController({
+            getComposerInputElement: () => input, getComposerKind: () => 'textarea',
+        } as any, client);
+        controller.init();
+        try {
+            expect(await controller.openSuggestions()).toBe(true);
+            const native = vi.fn();
+            input.addEventListener('keydown', native);
+            const event = new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true, composed: true });
+            input.dispatchEvent(event);
+            await tick();
+            expect(event.defaultPrevented).toBe(false);
+            expect(native).toHaveBeenCalledOnce();
+            expect(input.value).toBe('Draft');
+            expect(client.recordUse).not.toHaveBeenCalled();
+        } finally { controller.dispose(); }
+    });
+
+    it('lets a host dialog own Enter even when a prompt list was open before the dialog appeared', async () => {
+        const input = createTextareaComposer('Draft');
+        input.focus();
+        const client = {
+            listPrompts: vi.fn(async () => [createPrompt({})]), recordUse: vi.fn(async () => undefined),
+            savePrompt: vi.fn(), deletePrompt: vi.fn(), restoreDefaults: vi.fn(),
+        };
+        const controller = new ChatGPTPromptAutocompleteController({
+            getComposerInputElement: () => input, getComposerKind: () => 'textarea',
+        } as any, client);
+        controller.init();
+        try {
+            expect(await controller.openSuggestions()).toBe(true);
+            const dialog = document.createElement('dialog');
+            dialog.open = true;
+            document.body.append(dialog);
+            dialog.append(input);
+            input.focus();
+            const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true });
+            input.dispatchEvent(event);
+            await tick();
+            expect(event.defaultPrevented).toBe(false);
+            expect(input.value).toBe('Draft');
+            expect(client.recordUse).not.toHaveBeenCalled();
+        } finally { controller.dispose(); }
     });
 
     it('manually opens and accepts suggestions while automatic completion is disabled, preserving surrounding text', async () => {
@@ -694,8 +788,8 @@ describe('ChatGPTPromptAutocompleteController', () => {
         const shadow = host.shadowRoot!;
         expect(shadow.querySelector('[data-role="prompt-suggestion"]')?.textContent).toContain('Rewrite Clearly');
         const hint = shadow.querySelector<HTMLElement>('[data-role="prompt-autocomplete-hint"]');
-        expect(hint?.textContent).toContain('\\');
-        expect(hint?.textContent).toContain('→');
+        expect(hint?.textContent).toContain('Enter/Tab');
+        expect(hint?.textContent).not.toContain('→');
 
         const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
         composer.dispatchEvent(event);

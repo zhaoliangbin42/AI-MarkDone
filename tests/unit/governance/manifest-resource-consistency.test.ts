@@ -41,6 +41,8 @@ describe('manifest resource consistency', () => {
         expect(chromeResources).toEqual(firefoxResources);
         expect(chromeResources).toContain('content-features.js');
         expect(chromeResources).toContain('content-feature-chunks/*.js');
+        expect(chromeResources).toContain('content-runtime.js');
+        expect(chromeResources).not.toContain('background-features.js');
         expect(chromeResources).toContain('export-renderer.html');
         expect(chromeResources).toContain('rich-asset-relay.html');
         expect(chromeResources).not.toContain('rich-asset-relay.js');

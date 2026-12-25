@@ -31,36 +31,32 @@ export function normalizeUserThemeOverrides(overrides: UserThemeOverrides = {}):
     return normalized;
 }
 
-function getUserThemeOverrideCss(overrides: UserThemeOverrides): string {
-    const declarations: string[] = [];
-    const normalized = normalizeUserThemeOverrides(overrides);
-    const { accentColor, baseFontScale: fontScale } = normalized;
-
-    if (accentColor) {
-        const rgb = [1, 3, 5].map(offset => parseInt(accentColor.slice(offset, offset + 2), 16) / 255);
-        const linear = rgb.map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-        const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
-        declarations.push(`  --aimd-sys-color-on-accent: ${luminance > 0.179 ? 'var(--aimd-ref-color-neutral-black)' : 'var(--aimd-ref-color-neutral-white)'};`);
-        declarations.push(`  --aimd-sys-color-accent: ${accentColor};`);
-        declarations.push(`  --aimd-sys-color-accent-hover: color-mix(in srgb, ${accentColor} 82%, var(--aimd-sys-color-text-primary));`);
-        declarations.push(`  --aimd-sys-color-accent-soft: color-mix(in srgb, ${accentColor} 14%, transparent);`);
-        declarations.push(`  --aimd-sys-color-accent-flash: color-mix(in srgb, ${accentColor} 30%, transparent);`);
-        declarations.push(`  --aimd-sys-color-focus-ring: color-mix(in srgb, ${accentColor} 35%, transparent);`);
-        declarations.push(`  --aimd-sys-color-state-info-border: color-mix(in srgb, ${accentColor} 35%, transparent);`);
-    }
-
-    if (fontScale) {
-        declarations.push(`  --aimd-sys-type-label-small-size: calc(var(--aimd-ref-type-size-075) * ${fontScale});`);
-        declarations.push(`  --aimd-sys-type-label-medium-size: calc(var(--aimd-ref-type-size-100) * ${fontScale});`);
-        declarations.push(`  --aimd-sys-type-body-medium-size: calc(var(--aimd-ref-type-size-200) * ${fontScale});`);
-        declarations.push(`  --aimd-sys-type-title-medium-size: calc(var(--aimd-ref-type-size-300) * ${fontScale});`);
-    }
-
-    return declarations.length ? `${declarations.join('\n')}\n` : '';
+function getCustomAccentCss(accent: string | undefined, isDark: boolean): string {
+    if (!accent) return '';
+    const [r, g, b] = [1, 3, 5].map(offset => {
+        const c = parseInt(accent.slice(offset, offset + 2), 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    const lightFill = luminance > 0.179;
+    // Linear RGB mixing bounds the ink luminance even for literal white or black.
+    // Reader can display a dark document inside a light app, or the reverse.
+    const dayWeight = Math.floor(100 * Math.min(1, 0.104 / luminance));
+    const nightWeight = Math.floor(100 * Math.min(1, 0.43 / (1 - luminance)));
+    const day = `color-mix(in srgb-linear, var(--aimd-sys-color-accent) ${dayWeight}%, var(--aimd-ref-color-neutral-black))`;
+    const night = `color-mix(in srgb-linear, var(--aimd-sys-color-accent) ${nightWeight}%, var(--aimd-ref-color-neutral-white))`;
+    return `
+  --aimd-sys-color-accent: ${accent};
+  --aimd-sys-color-on-accent: ${lightFill ? 'var(--aimd-ref-color-neutral-black)' : 'var(--aimd-ref-color-neutral-white)'};
+  --aimd-sys-color-accent-hover: color-mix(in srgb, var(--aimd-sys-color-accent) 86%, ${lightFill ? 'var(--aimd-ref-color-neutral-white)' : 'var(--aimd-ref-color-neutral-black)'});
+  --aimd-sys-color-accent-ink: ${isDark ? night : day};
+  --aimd-sys-reader-day-accent: ${day};
+  --aimd-sys-reader-night-accent: ${night};`;
 }
 
 export function getSystemTokenCss(theme: Theme, overrides: UserThemeOverrides = {}): string {
     const isDark = theme === 'dark';
+    const normalized = normalizeUserThemeOverrides(overrides);
 
     return `
 :host {
@@ -111,17 +107,16 @@ export function getSystemTokenCss(theme: Theme, overrides: UserThemeOverrides = 
   --aimd-sys-color-highlight-red: var(--aimd-ref-color-highlight-red);
   --aimd-sys-highlight-blend-mode: ${isDark ? 'screen' : 'multiply'};
   --aimd-sys-shadow-workspace: var(--aimd-ref-shadow-workspace);
-  --aimd-sys-workspace-surface: var(--aimd-ref-workspace-surface);
-  --aimd-sys-workspace-sidebar: var(--aimd-ref-workspace-sidebar);
+  --aimd-sys-workspace-surface: color-mix(in srgb, var(--aimd-sys-color-accent) 2%, var(--aimd-ref-workspace-surface));
+  --aimd-sys-workspace-sidebar: color-mix(in srgb, var(--aimd-sys-color-accent) 5%, var(--aimd-ref-workspace-sidebar));
   --aimd-sys-workspace-card: var(--aimd-ref-workspace-card);
-  --aimd-sys-workspace-border: var(--aimd-ref-workspace-border);
+  --aimd-sys-workspace-border: color-mix(in srgb, var(--aimd-sys-color-accent) 5%, var(--aimd-ref-workspace-border));
   --aimd-sys-workspace-edge: var(--aimd-ref-workspace-edge);
   --aimd-sys-workspace-edge-shadow: inset 0 1px 0 var(--aimd-sys-workspace-edge);
   --aimd-sys-workspace-scrim: var(--aimd-ref-workspace-scrim);
   --aimd-sys-workspace-raised: var(--aimd-ref-workspace-raised);
   --aimd-sys-workspace-inset: var(--aimd-ref-workspace-inset);
   --aimd-sys-opacity-disabled: var(--aimd-ref-opacity-disabled);
-  --aimd-sys-shadow-picker-selection: var(--aimd-ref-shadow-picker-selection);
   --aimd-sys-color-surface: var(--aimd-ref-color-neutral-0);
   --aimd-sys-color-surface-subtle: var(--aimd-ref-color-neutral-50);
   --aimd-sys-color-surface-elevated: var(--aimd-ref-color-neutral-0);
@@ -136,49 +131,52 @@ export function getSystemTokenCss(theme: Theme, overrides: UserThemeOverrides = 
   --aimd-sys-color-accent: var(--aimd-ref-color-brand-600);
   --aimd-sys-color-accent-hover: var(--aimd-ref-color-brand-700);
   --aimd-sys-color-white: var(--aimd-ref-color-neutral-white);
-  --aimd-sys-color-on-accent: var(--aimd-ref-color-neutral-white);
-  --aimd-sys-color-accent-soft: var(--aimd-ref-color-brand-alpha-12);
-  --aimd-sys-color-accent-flash: var(--aimd-ref-color-brand-alpha-28);
-  --aimd-sys-color-focus-ring: var(--aimd-ref-color-brand-alpha-35);
-  --aimd-sys-color-state-info-border: var(--aimd-ref-color-brand-alpha-35);
+  --aimd-sys-color-on-accent: ${isDark ? 'var(--aimd-ref-color-neutral-black)' : 'var(--aimd-ref-color-neutral-white)'};
+  --aimd-sys-color-accent-ink: color-mix(in srgb, var(--aimd-sys-color-accent) 90%, var(--aimd-sys-color-text-primary));
+  --aimd-sys-color-accent-soft: color-mix(in srgb, var(--aimd-sys-color-accent-ink) ${isDark ? '16%' : '12%'}, transparent);
+  --aimd-sys-color-accent-flash: color-mix(in srgb, var(--aimd-sys-color-accent-ink) 30%, transparent);
+  --aimd-sys-color-focus-ring: var(--aimd-sys-color-accent-ink);
+  --aimd-sys-color-state-info-border: color-mix(in srgb, var(--aimd-sys-color-accent) 35%, transparent);
   --aimd-sys-color-state-success-border: var(--aimd-ref-color-green-alpha-35);
   --aimd-sys-color-state-error-border: var(--aimd-ref-color-red-alpha-35);
-  --aimd-sys-color-overlay: var(--aimd-ref-color-black-alpha-35);
   --aimd-sys-color-warning: var(--aimd-ref-color-warning);
   --aimd-sys-color-danger: var(--aimd-ref-color-danger);
   --aimd-sys-color-success: var(--aimd-ref-color-success);
-  --aimd-sys-color-link: var(--aimd-sys-color-accent);
-  --aimd-sys-color-link-hover: var(--aimd-sys-color-accent-hover);
+  --aimd-sys-color-link: var(--aimd-sys-color-accent-ink);
+  --aimd-sys-color-link-hover: var(--aimd-sys-color-text-primary);
   --aimd-sys-color-bookmark-marker-gradient: linear-gradient(90deg, var(--aimd-ref-color-bookmark-rainbow-rose) 0%, var(--aimd-ref-color-bookmark-rainbow-amber) 22%, var(--aimd-ref-color-bookmark-rainbow-emerald) 48%, var(--aimd-ref-color-bookmark-rainbow-sky) 72%, var(--aimd-ref-color-bookmark-rainbow-violet) 100%);
   --aimd-sys-color-bookmark-marker-glow: ${isDark ? 'color-mix(in srgb, var(--aimd-ref-color-bookmark-rainbow-sky) 34%, transparent)' : 'color-mix(in srgb, var(--aimd-ref-color-bookmark-rainbow-violet) 22%, transparent)'};
 
   --aimd-sys-shadow-xs: var(--aimd-ref-shadow-xs);
   --aimd-sys-shadow-sm: var(--aimd-ref-shadow-sm);
   --aimd-sys-shadow-lg: var(--aimd-ref-shadow-lg);
-  --aimd-sys-shadow-focus: var(--aimd-ref-shadow-focus);
+  --aimd-sys-shadow-focus: 0 0 0 2px var(--aimd-sys-color-accent-soft);
   --aimd-sys-shadow-panel: var(--aimd-ref-shadow-500);
   --aimd-sys-shadow-interactive-halo: 0 0 0 3px color-mix(in srgb, var(--aimd-sys-color-accent) 10%, transparent);
   --aimd-sys-shadow-bookmark-marker: 0 0 0 2px var(--aimd-sys-color-bookmark-marker-glow);
   --aimd-sys-shadow-bookmark-marker-strong: 0 0 0 3px var(--aimd-sys-color-bookmark-marker-glow);
 
-  --aimd-sys-type-label-small-size: var(--aimd-ref-type-size-075);
-  --aimd-sys-type-label-medium-size: var(--aimd-ref-type-size-100);
-  --aimd-sys-type-body-medium-size: var(--aimd-ref-type-size-200);
-  --aimd-sys-type-title-medium-size: var(--aimd-ref-type-size-300);
-  --aimd-sys-type-title-large-size: 18px;
-  --aimd-sys-type-family-sans: ui-sans-serif, -apple-system, "system-ui", "Segoe UI", Helvetica, "Apple Color Emoji", Arial, "sans-serif", "Segoe UI Emoji", "Segoe UI Symbol";
+  --aimd-sys-type-scale: ${normalized.baseFontScale ?? 1};
+  --aimd-sys-type-label-small-size: max(var(--aimd-ref-type-size-075), calc(var(--aimd-ref-type-size-075) * var(--aimd-sys-type-scale)));
+  --aimd-sys-type-label-medium-size: max(var(--aimd-ref-type-size-075), calc(var(--aimd-ref-type-size-100) * var(--aimd-sys-type-scale)));
+  --aimd-sys-type-body-small-size: max(var(--aimd-ref-type-size-075), calc(var(--aimd-ref-type-size-150) * var(--aimd-sys-type-scale)));
+  --aimd-sys-type-body-medium-size: calc(var(--aimd-ref-type-size-200) * var(--aimd-sys-type-scale));
+  --aimd-sys-type-title-medium-size: calc(var(--aimd-ref-type-size-300) * var(--aimd-sys-type-scale));
+  --aimd-sys-type-title-large-size: calc(var(--aimd-ref-type-size-400) * var(--aimd-sys-type-scale));
+  --aimd-sys-type-family-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --aimd-sys-type-family-serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
   --aimd-sys-type-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --aimd-sys-type-label-line-height: var(--aimd-ref-type-line-100);
   --aimd-sys-type-body-line-height: var(--aimd-ref-type-line-200);
   --aimd-sys-type-reading-line-height: var(--aimd-ref-type-line-300);
+  --aimd-sys-type-weight-regular: var(--aimd-ref-type-weight-400);
   --aimd-sys-type-weight-medium: var(--aimd-ref-type-weight-500);
   --aimd-sys-type-weight-semibold: var(--aimd-ref-type-weight-600);
 
   --aimd-sys-shape-corner-xs: 4px;
   --aimd-sys-shape-corner-sm: var(--aimd-ref-radius-150);
   --aimd-sys-shape-corner-md: var(--aimd-ref-radius-200);
-  --aimd-sys-shape-corner-xl: 14px;
+  --aimd-sys-shape-corner-xl: 12px;
   --aimd-sys-shape-corner-2xl: 18px;
   --aimd-sys-shape-corner-full: var(--aimd-ref-radius-full);
 
@@ -216,7 +214,7 @@ export function getSystemTokenCss(theme: Theme, overrides: UserThemeOverrides = 
   --aimd-sys-type-panel-title-size: var(--aimd-sys-type-title-large-size);
   --aimd-sys-type-panel-title-size-compact: var(--aimd-sys-type-title-medium-size);
   --aimd-sys-type-panel-title-weight: var(--aimd-sys-type-weight-semibold);
-  --aimd-sys-type-modal-title-size: var(--aimd-sys-type-title-large-size);
+  --aimd-sys-type-modal-title-size: var(--aimd-sys-type-title-medium-size);
   --aimd-sys-type-modal-title-weight: var(--aimd-sys-type-weight-semibold);
   --aimd-sys-type-panel-title-line-height: 1.1;
 
@@ -229,7 +227,7 @@ export function getSystemTokenCss(theme: Theme, overrides: UserThemeOverrides = 
   --aimd-sys-z-panel: var(--aimd-ref-z-panel);
   --aimd-sys-z-tooltip: var(--aimd-ref-z-tooltip);
 
-${getUserThemeOverrideCss(overrides)}
+${getCustomAccentCss(normalized.accentColor, isDark)}
 }
 `;
 }

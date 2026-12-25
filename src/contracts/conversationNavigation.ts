@@ -8,6 +8,7 @@
 
 export type ConversationNavigationSourceV1 =
     | 'directory'
+    | 'highlight'
     | 'bookmark'
     | 'reader'
     | 'stepper';
@@ -57,6 +58,8 @@ export type ConversationNavigationOptionsV1 = Readonly<{
     timeoutMs?: number;
     /** Absolute Date.now() deadline shared by source, hydration and alignment. */
     deadlineMs?: number;
+    /** Resolve the first visible-geometry fragment against the currently mounted reply. */
+    resolvePassage?: (message: HTMLElement) => Readonly<{ root: HTMLElement; rect: DOMRectReadOnly }> | null;
 }>;
 
 export interface ConversationNavigationPortV1 {

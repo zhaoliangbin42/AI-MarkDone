@@ -9,6 +9,61 @@ async function flushMotionFrames(): Promise<void> {
 }
 
 describe('ModalHost', () => {
+    it('names prompts and reports validation errors on the field that needs attention', async () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const result = new ModalHost(shadow).prompt({
+            kind: 'info', title: 'Folder name', message: 'Choose a name', confirmText: 'Save', cancelText: 'Cancel',
+            validate: value => ({ ok: !!value, message: 'Required' }),
+        });
+        try {
+            const dialog = shadow.querySelector<HTMLElement>('[role="dialog"]')!;
+            const input = dialog.querySelector('input')!;
+            const label = dialog.getAttribute('aria-labelledby');
+            expect(shadow.getElementById(label!)?.textContent).toBe('Folder name');
+            expect(input.getAttribute('aria-labelledby')).toBe(label);
+            expect(shadow.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe('Choose a name');
+            dialog.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!.click();
+            expect(input.getAttribute('aria-invalid')).toBe('true');
+            const error = dialog.querySelector('[role="alert"]')!;
+            expect(error.textContent).toBe('Required');
+            expect(input.getAttribute('aria-describedby')).toBe(error.id);
+            input.value = 'Research';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            expect(input.hasAttribute('aria-invalid')).toBe(false);
+            expect(error.textContent).toBe('');
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            await expect(result).resolves.toBe('Research');
+        } finally { host.remove(); }
+    });
+
+    it('keeps the newest modal focused through overlapping transitions and returns to the exact shadow opener', async () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const shadow = host.attachShadow({ mode: 'open' });
+        const trigger = document.createElement('button');
+        shadow.append(trigger);
+        trigger.focus();
+        const modal = new ModalHost(shadow);
+        const options = { kind: 'info' as const, title: 'Name', message: '', confirmText: 'OK', cancelText: 'Cancel' };
+        try {
+            void modal.confirm({ ...options, danger: true });
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const first = shadow.querySelector<HTMLElement>('.mock-modal')!;
+            expect(shadow.activeElement === first.querySelector('.mock-modal__button--secondary')).toBe(true);
+            modal.closeTop();
+            void modal.prompt(options);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const second = shadow.querySelectorAll<HTMLElement>('.mock-modal')[1]!;
+            first.dispatchEvent(new Event('animationend', { bubbles: true }));
+            expect(shadow.activeElement === second.querySelector('input')).toBe(true);
+            modal.closeTop();
+            second.dispatchEvent(new Event('animationend', { bubbles: true }));
+            expect(shadow.activeElement === trigger).toBe(true);
+        } finally { host.remove(); }
+    });
+
     it('uses shared modal title and control tokens in the chrome contract', () => {
         const css = getModalHostCss();
 
@@ -98,10 +153,16 @@ describe('ModalHost', () => {
         await Promise.resolve();
         const input = root.querySelector<HTMLInputElement>('input')!;
         const submit = root.querySelector<HTMLButtonElement>('[data-action="modal-confirm"]')!;
+        input.focus();
         submit.click(); submit.click();
         expect(save).toHaveBeenCalledTimes(1); expect(input.disabled).toBe(true);
+        const pending = root.querySelector<HTMLElement>('[role="dialog"]')!;
+        expect(document.activeElement === pending).toBe(true);
+        expect(pending.getAttribute('aria-busy')).toBe('true');
         finish('Already exists'); await Promise.resolve(); await Promise.resolve();
         expect(input.value).toBe('Notes'); expect(input.disabled).toBe(false);
+        expect(document.activeElement === input).toBe(true);
+        expect(pending.hasAttribute('aria-busy')).toBe(false);
         expect(root.querySelector('.mock-modal__error')?.textContent).toBe('Already exists');
         input.value = 'Revised'; submit.click(); finish(null);
         await expect(result).resolves.toBe('Revised');

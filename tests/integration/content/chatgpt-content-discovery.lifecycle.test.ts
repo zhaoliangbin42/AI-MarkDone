@@ -92,6 +92,63 @@ describe('ChatGPT DOM content discovery lifecycle', () => {
         vi.useRealTimers();
     });
 
+    it('restarts its single content source after the platform setting stops it', async () => {
+        const main = document.querySelector('main')!;
+        main.innerHTML = roundHtml(1, 'First answer');
+        const harness = createRuntime('platform-toggle');
+        const { runtime } = harness;
+        try {
+            runtime.init();
+            await settle();
+            expect(runtime.source.read().snapshot?.turns[0]?.assistantMarkdown).toBe('First answer');
+
+            runtime.suspend();
+            expect(runtime.source.read().kind).toBe('idle');
+            expect(runtime.surface.readFrame().obtainedTurns).toHaveLength(0);
+            main.querySelector('.markdown')!.textContent = 'Edited while off';
+            await settle();
+            expect(await runtime.source.refresh()).toMatchObject({ kind: 'idle' });
+            runtime.init();
+            await settle();
+
+            expect(runtime.source.read().snapshot?.turns[0]?.assistantMarkdown).toBe('Edited while off');
+            expect(runtime.surface.readFrame().snapshot).toBe(runtime.source.read().snapshot);
+        } finally {
+            harness.dispose();
+        }
+    });
+
+    it('keeps a host History wrapper callable after suspend and resume', async () => {
+        const harness = createRuntime('wrapped-before');
+        const { runtime } = harness;
+        const originalPushState = history.pushState;
+        try {
+            runtime.init();
+            const wrappedByExtension = history.pushState;
+            const wrappedByHost = vi.fn(function (this: History, ...args: Parameters<History['pushState']>) {
+                wrappedByExtension.apply(this, args);
+            });
+            history.pushState = wrappedByHost;
+
+            runtime.suspend();
+            history.pushState({}, '', '/c/wrapped-while-off');
+            expect(runtime.source.read().kind).toBe('idle');
+            runtime.init();
+            expect(runtime.source.read().document?.conversationId).toBe('wrapped-while-off');
+            history.pushState({}, '', '/c/wrapped-after');
+            expect(runtime.source.read().document?.conversationId).toBe('wrapped-after');
+            expect(wrappedByHost).toHaveBeenCalledTimes(2);
+
+            runtime.dispose();
+            expect(history.pushState).toBe(wrappedByHost);
+            history.pushState({}, '', '/c/wrapped-after-dispose');
+            expect(runtime.source.read().kind).toBe('idle');
+        } finally {
+            harness.dispose();
+            history.pushState = originalPushState;
+        }
+    });
+
     it.each(['fallback-turn-2', 'assistant-pending-3'])(
         'keeps native tail admission and regeneration coherent across consumers after pending ID %s', async (pendingId) => {
             const main = document.querySelector('main')!;

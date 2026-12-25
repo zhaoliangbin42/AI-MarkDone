@@ -7,6 +7,7 @@ import {
     type RichBlockV1,
 } from '../../../contracts/richContent';
 import { sanitizeLightweightSvg } from '../export/sanitizeLightweightSvg';
+import { isChatGPTMathOnlyBlock, readChatGPTMathSource } from './chatgptMathSource';
 
 export { sanitizeLightweightSvg } from '../export/sanitizeLightweightSvg';
 
@@ -22,6 +23,16 @@ const EXCLUDED_OWNER = EXCLUDED_OWNER_SELECTORS.join(',');
 const VISUAL_MUTATION_EXCLUDED_OWNER = EXCLUDED_OWNER_SELECTORS
     .filter(selector => selector !== '[aria-hidden="true"]').join(',');
 const CHART_SELECTOR = '[data-testid="chatgpt-chart-content-reference"]';
+const METRIC_ROW_SELECTOR = '[data-d-component="row"][data-d-direction="row"]';
+const BOX_SELECTOR = '[data-d-component="box"]';
+const RICH_BLOCK_CANDIDATE_SELECTOR = `${CHART_SELECTOR}, ${METRIC_ROW_SELECTOR}, ${BOX_SELECTOR}, svg, img, canvas, iframe, [data-testid$="-block-container"]`;
+// A detached image with a src can still start a resource load. Keep the
+// canonical Markdown address on the parser-owned marker identity instead.
+const markerSources = new WeakMap<HTMLImageElement, string>();
+
+export function readChatGPTRichMarkerSource(marker: HTMLImageElement): string | undefined {
+    return markerSources.get(marker);
+}
 
 function hash(value: string): string {
     let first = 2166136261;
@@ -69,7 +80,7 @@ function hasEditor(element: Element): boolean {
 }
 
 function isNumericMetricRow(element: Element): boolean {
-    if (!element.matches('[data-d-component="row"][data-d-direction="row"]') || element.children.length < 2) return false;
+    if (!element.matches(METRIC_ROW_SELECTOR) || element.children.length < 2) return false;
     return Array.from(element.children).every(box => {
         if (!box.matches('[data-d-component="box"][data-d-direction="col"]')) return false;
         const title = box.querySelector(':scope > [data-d-component="title"][data-d-tabular-nums="true"]');
@@ -80,12 +91,14 @@ function isNumericMetricRow(element: Element): boolean {
 
 function classifyKind(element: Element): RichBlockKindV1 | null {
     if (element.closest(EXCLUDED_OWNER)) return null;
+    const formula = element.closest('[data-math-source],[data-math],mjx-container');
+    if (formula && readChatGPTMathSource(formula)) return null;
     if (element.matches(CHART_SELECTOR)) return 'html';
     if (isNumericMetricRow(element)) return 'html';
     if (element.matches('[data-d-component="box"][data-d-has-border]')
         && element.getAttribute('data-d-has-border') !== 'false'
         && element.querySelector('[data-d-component="row"], [data-d-component="grid"], [data-d-component="grid-item"]')) return 'html';
-    if (element.matches('[data-d-component="box"]') && element.querySelector('[data-d-component="grid"]')
+    if (element.matches(BOX_SELECTOR) && element.querySelector('[data-d-component="grid"]')
         && Array.from(element.querySelectorAll('h1,h2,h3')).some(heading => /^[\d.,+−%\s]+$/.test(heading.textContent?.trim() ?? ''))) return 'html';
     const tag = element.localName.toLowerCase();
     if (tag === 'svg') return element.querySelector('foreignObject') ? 'html' : 'svg';
@@ -93,7 +106,7 @@ function classifyKind(element: Element): RichBlockKindV1 | null {
     if (tag === 'canvas') return 'canvas';
     if (tag === 'iframe') return 'embed';
     const testId = element.getAttribute('data-testid') ?? '';
-    if (testId.endsWith('-block-container') && !hasEditor(element)) return 'unknown';
+    if (testId.endsWith('-block-container') && !hasEditor(element) && !isChatGPTMathOnlyBlock(element)) return 'unknown';
     return null;
 }
 
@@ -165,8 +178,12 @@ function sourceOf(element: Element, kind: RichBlockKindV1): RichBlockSourceV1 {
 /** Captions are labels only: identity binds the whole visual structure and its local ordinal. */
 export function collectChatGPTRichBlockSurfaces(root: HTMLElement): readonly ChatGPTRichBlockSurface[] {
     const selected: ChatGPTRichBlockSurface[] = [];
-    for (const element of [root, ...Array.from(root.querySelectorAll('*'))]) {
-        if (selected.some(surface => surface.element.contains(element))) continue;
+    const candidates = Array.from(root.querySelectorAll(RICH_BLOCK_CANDIDATE_SELECTOR));
+    if (root.matches(RICH_BLOCK_CANDIDATE_SELECTOR)) candidates.unshift(root);
+    for (const element of candidates) {
+        // In document order each admitted subtree is contiguous, so only the
+        // latest admitted root can contain the next candidate.
+        if (selected[selected.length - 1]?.element.contains(element)) continue;
         const kind = classifyKind(element);
         if (!kind) continue;
         const label = labelOf(element, kind);
@@ -193,7 +210,7 @@ export function normalizeChatGPTRichBlocks(clone: HTMLElement): readonly RichBlo
         }
         admitted.push(block);
         const marker = clone.ownerDocument.createElement('img');
-        marker.setAttribute('src', createRichContentUrl(block.id));
+        markerSources.set(marker, createRichContentUrl(block.id));
         marker.setAttribute('alt', block.label);
         replacement.append(marker);
         if (element === clone) clone.replaceChildren(replacement);

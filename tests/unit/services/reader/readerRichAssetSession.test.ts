@@ -39,6 +39,24 @@ describe('Reader rich asset sessions', () => {
         expect(mocks.releasePrepared).toHaveBeenCalledTimes(1);
     });
 
+    it('relays the SVG as primary with a PNG capability for the same block', async () => {
+        const mocks = fixture();
+        const png = { ...mocks.asset, assetId: 'asset-png', mimeType: 'image/png' as const, blob: new Blob(['png'], { type: 'image/png' }) };
+        mocks.prepare.mockResolvedValue({ assets: [png, mocks.asset], failures: [], release: mocks.releasePrepared });
+        mocks.retain.mockImplementation(async (assets, options) => ({
+            leaseId: options.leaseId,
+            refs: assets.map(asset => ({ ...asset, byteLength: asset.blob.size, objectUrl: `blob:chrome-extension://mock/${asset.assetId}` })),
+            release: mocks.releaseRelay,
+        }));
+        const sessions = new ReaderRichAssetSessions(mocks);
+        const blocks = [richSvgBlock()];
+        const result = await sessions.prepare('session-1', { id: 'item', userPrompt: '', content: '', richBlocks: blocks }, 'https://chatgpt.com/c/1', 'lease-1');
+        expect(result.refs).toHaveLength(1);
+        expect(result.refs[0]).toMatchObject({ assetId: 'asset-svg', pngFallback: { assetId: 'asset-png' } });
+        expect(readReaderSessionAssetResult(result, blocks, 'chrome-extension://mock/', 'lease-1')).toEqual(result);
+        await sessions.release('session-1', 'lease-1');
+    });
+
     it('rejects duplicate, remote, foreign and excessive capabilities', () => {
         const ref = { assetId: 'asset', blockId: 'block-1', mimeType: 'image/png', byteLength: 10, widthPx: 10, heightPx: 10, objectUrl: 'blob:chrome-extension://mock/asset' };
         const response = { version: 1, leaseId: 'lease-1', refs: [ref] };
@@ -48,5 +66,20 @@ describe('Reader rich asset sessions', () => {
         expect(read({ ...response, refs: [{ ...ref, objectUrl: 'https://example.com/asset.png' }] })).toBeNull();
         expect(read({ ...response, refs: [{ ...ref, blockId: 'foreign' }] })).toBeNull();
         expect(read({ ...response, refs: [{ ...ref, byteLength: 9 * 1024 * 1024 }] })).toBeNull();
+        const svg = { ...ref, assetId: 'asset-svg', mimeType: 'image/svg+xml', objectUrl: 'blob:chrome-extension://mock/vector' };
+        expect(read({ ...response, refs: [{ ...svg, pngFallback: { ...ref, blockId: 'foreign' } }] })).toBeNull();
+        expect(read({ ...response, refs: [{ ...svg, pngFallback: { ...ref, objectUrl: 'blob:chrome-extension://foreign/raster' } }] })).toBeNull();
+        expect(read({ ...response, refs: [{ ...svg, pngFallback: { ...ref, objectUrl: svg.objectUrl } }] })).toBeNull();
+        expect(read({ ...response, refs: [{ ...ref, pngFallback: svg }] })).toBeNull();
+    });
+
+    it('charges PNG fallbacks against the existing lease byte limit', () => {
+        const blocks = [richSvgBlock(), richSvgBlock({ id: 'block-2' })];
+        const refs = blocks.map(({ id }) => {
+            const svg = { assetId: `vector-${id}`, blockId: id, mimeType: 'image/svg+xml', byteLength: 8 * 1024 * 1024, widthPx: 10, heightPx: 10, objectUrl: `blob:chrome-extension://mock/vector-${id}` };
+            return { ...svg, pngFallback: { ...svg, assetId: `raster-${id}`, mimeType: 'image/png', objectUrl: `blob:chrome-extension://mock/raster-${id}` } };
+        });
+        const response = { version: 1, leaseId: 'lease-1', refs };
+        expect(readReaderSessionAssetResult(response, blocks, 'chrome-extension://mock/', 'lease-1')).toBeNull();
     });
 });

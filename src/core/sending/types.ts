@@ -1,10 +1,5 @@
 export type ComposerKind = 'textarea' | 'contenteditable' | 'unknown';
 
-export type ComposerSnapshot = {
-    kind: ComposerKind;
-    text: string;
-};
-
 export type SendErrorCode =
     | 'EMPTY'
     | 'COMPOSER_NOT_FOUND'

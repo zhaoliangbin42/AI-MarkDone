@@ -77,7 +77,7 @@ describe('buildMarkdownExport', () => {
         };
         const res = buildMarkdownExport(turns, [0], meta, t);
         expect(res).not.toBeNull();
-        expect(res!.filename).toBe('A_B_C__D_.md');
+        expect(res!.filename).toBe('A_B_C__D_1.md');
         expect(res!.markdown).toContain('# A/B:C* D?');
     });
 

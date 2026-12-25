@@ -1,10 +1,10 @@
 import { PathUtils } from '../../../core/bookmarks/path';
 import type { Bookmark } from '../../../core/bookmarks/types';
 import type { BookmarkIdentityKey } from './BookmarksPanelController';
-import { buildBookmarkDedupeKey } from '../../../core/bookmarks/keys';
+import { bookmarkSelectionKey } from '../../../core/bookmarks/selection';
 
 export function getBookmarkIdentityKey(bookmark: Bookmark): BookmarkIdentityKey {
-    return buildBookmarkDedupeKey(bookmark);
+    return bookmarkSelectionKey(bookmark);
 }
 
 export function folderKey(path: string): string {

@@ -1,17 +1,34 @@
 export type DialogKeyboardScopeHandle = { detach(): void };
 
 import { eventWithinTransientRoot, TRANSIENT_ROOT_ATTR } from './transientUi';
+import { isCompositionKey } from './inputEventBoundary';
+import { getDeepActiveElement } from './surfaceFocusLifecycle';
 
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-    const focusables = container.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    return Array.from(focusables).filter((el) => !el.hasAttribute('disabled') && !el.getAttribute('aria-disabled'));
+const TAB_STOPS = 'button, [href], input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+
+// Only the endpoints matter. Avoid measuring every row in a large workspace.
+function findTabStop(nodes: NodeListOf<HTMLElement>, reverse: boolean): HTMLElement | null {
+    for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[reverse ? nodes.length - i - 1 : i]!;
+        if (el.matches(':disabled, [aria-disabled="true"], [tabindex="-1"], input[type="hidden"]')) continue;
+        if (el.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+        if (el.closest('details:not([open])') && !el.closest('summary')) continue;
+        if (el.checkVisibility?.() !== false) return el;
+    }
+    return null;
+}
+
+export function wrapDialogTab(event: KeyboardEvent, container: HTMLElement): void {
+    const nodes = container.querySelectorAll<HTMLElement>(TAB_STOPS);
+    const active = getDeepActiveElement(container.ownerDocument);
+    const edge = findTabStop(nodes, !event.shiftKey);
+    if (edge && active !== edge && active !== container) return;
+    event.preventDefault();
+    if (edge) findTabStop(nodes, event.shiftKey)?.focus();
 }
 
 type InternalScope = {
     root: HTMLElement;
-    ensureFocusInside(): void;
 };
 
 const scopeStack: InternalScope[] = [];
@@ -19,10 +36,6 @@ export const DIALOG_KEYBOARD_SCOPE_ATTRIBUTE = 'data-aimd-keyboard-scope';
 
 export function getTopDialogKeyboardScopeRoot(): HTMLElement | null {
     return [...scopeStack].reverse().find(scope => scope.root.isConnected)?.root ?? null;
-}
-
-export function isTopDialogKeyboardScope(root: HTMLElement): boolean {
-    return getTopDialogKeyboardScopeRoot() === root;
 }
 
 function isTopMost(scope: InternalScope): boolean {
@@ -37,11 +50,6 @@ function elementInRoot(root: HTMLElement, el: HTMLElement | null): boolean {
 
 function elementInTransientRoot(el: HTMLElement | null): boolean {
     return Boolean(el?.closest?.(`[${TRANSIENT_ROOT_ATTR}]`));
-}
-
-function findFirstFocusable(root: HTMLElement): HTMLElement | null {
-    const list = getFocusableElements(root);
-    return list[0] ?? null;
 }
 
 export function attachDialogKeyboardScope(opts: {
@@ -63,7 +71,8 @@ export function attachDialogKeyboardScope(opts: {
 
     const focusFallback = () => {
         const explicit = opts.focusFallback?.() ?? null;
-        const el = (explicit && explicit.isConnected ? explicit : null) ?? findFirstFocusable(opts.root) ?? opts.root;
+        const el = (explicit && explicit.isConnected ? explicit : null)
+            ?? findTabStop(opts.root.querySelectorAll<HTMLElement>(TAB_STOPS), false) ?? opts.root;
         if (!el.isConnected) return false;
         // Ensure the root is focusable as a last resort.
         if (el === opts.root && !opts.root.hasAttribute('tabindex')) opts.root.tabIndex = -1;
@@ -71,18 +80,21 @@ export function attachDialogKeyboardScope(opts: {
         return true;
     };
 
-    const ensureFocusInside = () => {
-        if (!maintainFocus) return;
-        if (!opts.root.isConnected) return;
-        // When focus is inside a shadow tree, `document.activeElement` will be the shadow host (i.e., `root`).
+    const hasFocus = () => {
+        // The scope may be the shadow host or a dialog inside that shadow.
         const active = document.activeElement as HTMLElement | null;
-        if (elementInRoot(opts.root, active)) return;
-        if (elementInTransientRoot(active)) return;
-        // Focus escaped (e.g., element removed by ESC). Bring it back.
-        focusFallback();
+        return elementInRoot(opts.root, active) || elementInTransientRoot(active)
+            || elementInRoot(opts.root, getDeepActiveElement());
     };
 
-    const internalScope: InternalScope = { root: opts.root, ensureFocusInside };
+    const ensureFocusInside = () => {
+        if (!maintainFocus) return;
+        if (!isTopMost(internalScope)) return;
+        if (!opts.root.isConnected) return;
+        if (!hasFocus()) focusFallback();
+    };
+
+    const internalScope: InternalScope = { root: opts.root };
     scopeStack.push(internalScope);
     // Classic content and lazy UI are separate module graphs; DOM ownership also
     // fences page shortcuts while a lazy Reader or modal owns the keyboard.
@@ -93,9 +105,10 @@ export function attachDialogKeyboardScope(opts: {
     const onKeyDown = (e: KeyboardEvent) => {
         if (!isTopMost(internalScope)) return;
         if (stopPropagationAll) e.stopPropagation();
+        if (e.defaultPrevented) return;
 
         if (e.key === 'Escape') {
-            if (ignoreEscapeWhileComposing && (e as any).isComposing) return;
+            if (ignoreEscapeWhileComposing && isCompositionKey(e)) return;
             e.preventDefault();
             e.stopPropagation();
             opts.onEscape();
@@ -105,29 +118,14 @@ export function attachDialogKeyboardScope(opts: {
             return;
         }
 
-        if (e.key === 'Tab' && opts.trapTabWithin) {
-            const list = getFocusableElements(opts.trapTabWithin);
-            if (list.length === 0) return;
-            const first = list[0];
-            const last = list[list.length - 1];
-            const active = document.activeElement as HTMLElement | null;
-            if (e.shiftKey && active === first) {
-                e.preventDefault();
-                last.focus();
-            } else if (!e.shiftKey && active === last) {
-                e.preventDefault();
-                first.focus();
-            }
-        }
+        if (e.key === 'Tab' && opts.trapTabWithin && !isCompositionKey(e)) wrapDialogTab(e, opts.trapTabWithin);
     };
 
     const onPointerDownCapture = (e: PointerEvent) => {
         if (!maintainFocus) return;
         if (!opts.root.isConnected) return;
         if (eventWithinTransientRoot(e)) return;
-        const active = document.activeElement as HTMLElement | null;
-        if (elementInRoot(opts.root, active)) return;
-        if (elementInTransientRoot(active)) return;
+        if (hasFocus()) return;
 
         // For composed events coming out of shadow DOM, `e.target` may be retargeted to the shadow host.
         // Use `composedPath()` to find the real clicked element.
@@ -151,22 +149,13 @@ export function attachDialogKeyboardScope(opts: {
         if (!opts.root.isConnected) return;
         if (!isTopMost(internalScope)) return;
         if (eventWithinTransientRoot(e)) return;
-        const target = e.target as HTMLElement | null;
-        if (elementInRoot(opts.root, target)) return;
+        if (e.composedPath().includes(opts.root)) return;
         // Focus moved outside (e.g., an input was removed, or the user clicked the page).
         focusFallback();
     };
 
-    const mutationObserver = maintainFocus ? new MutationObserver(() => {
-        if (!opts.root.isConnected) return;
-        if (!isTopMost(internalScope)) return;
-        // If a focused element was removed by a sub-component ESC handler, focus may jump to <body> without
-        // any further key events reaching the dialog root. Repair focus opportunistically.
-        const active = document.activeElement as HTMLElement | null;
-        if (elementInRoot(opts.root, active)) return;
-        if (elementInTransientRoot(active)) return;
-        focusFallback();
-    }) : null;
+    // Removing the active control can leave focus on the document without a focusin event.
+    const mutationObserver = maintainFocus ? new MutationObserver(ensureFocusInside) : null;
 
     keydownTarget.addEventListener('keydown', onKeyDown as EventListener, { capture });
     opts.root.addEventListener('pointerdown', onPointerDownCapture, { capture: true });

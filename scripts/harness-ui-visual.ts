@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { READER_READING_STYLES } from '../src/core/settings/readerStyle';
 
 import type {
     VisualHarnessState,
@@ -67,12 +68,13 @@ type AppliedVariant = {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MOCKS_ROOT = resolve(REPO_ROOT, 'mocks', 'components');
 const OUTPUT_ROOT = resolve(REPO_ROOT, 'output', 'ui-visual');
+const READER_MOCK_PATH = 'mocks/components/reader-panel/index.html';
 
 const SMOKE_MOCK_ORDER = [
     'mocks/components/formula-composer-assistant/index.html',
     'mocks/components/formula-asset-actions/index.html',
     'mocks/components/workflow-dialogs/index.html',
-    'mocks/components/reader-panel/index.html',
+    READER_MOCK_PATH,
     'mocks/components/bookmarks-workspace/index.html',
     'mocks/components/host-integrated-controls/index.html',
     'mocks/components/overlay-host/index.html',
@@ -538,6 +540,79 @@ async function auditOverlayPointerSafety(params: {
     }
 }
 
+async function auditReaderOutlineAppearance(baseUrl: string, browser: Awaited<ReturnType<typeof chromium.launch>>): Promise<void> {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    const failures: string[] = [];
+    try {
+        const rail = page.locator('#aimd-reader-panel-host .reader-outline-rail');
+        async function measure() {
+            return rail.evaluate((element) => {
+                const panel = element.closest('.panel-window--reader')!;
+                const list = element.querySelector('.reader-outline-rail__list')!;
+                const ordinary = element.querySelector('.aimd-outline-item:not([aria-current])')!;
+                const active = element.querySelector('.aimd-outline-item[aria-current="location"]')!;
+                const canvas = getComputedStyle(panel).backgroundColor;
+                const popup = getComputedStyle(list).backgroundColor;
+                const swatch = document.createElement('canvas');
+                swatch.width = swatch.height = 1;
+                const context = swatch.getContext('2d')!;
+                const samples = [
+                    [canvas, getComputedStyle(ordinary, '::before').backgroundColor],
+                    [canvas, getComputedStyle(active, '::before').backgroundColor],
+                    [popup, getComputedStyle(ordinary).color],
+                    [popup, getComputedStyle(active).color],
+                    [popup, getComputedStyle(ordinary).outlineColor],
+                ];
+                const [marker, activeMarker, label, activeLabel, focus] = samples.map(([base, foreground]) => {
+                    const [a, b] = [base, foreground].map(color => {
+                        context.clearRect(0, 0, 1, 1);
+                        context.fillStyle = base;
+                        context.fillRect(0, 0, 1, 1);
+                        context.fillStyle = color;
+                        context.fillRect(0, 0, 1, 1);
+                        const rgb = context.getImageData(0, 0, 1, 1).data;
+                        return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+                            const value = rgb[index]! / 255;
+                            return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+                        }, 0);
+                    });
+                    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+                });
+                return {
+                    canvas, popup, marker, activeMarker, label, activeLabel, focus,
+                    visibleFocus: ordinary.matches(':focus-visible'),
+                };
+            });
+        }
+        for (const theme of ['light', 'dark'] as const) {
+            for (const style of READER_READING_STYLES) {
+                await page.goto(`${baseUrl}/${READER_MOCK_PATH}?theme=${theme}&style=${style}`);
+                const inactiveRow = rail.locator('.aimd-outline-item:not([aria-current])').first();
+                await inactiveRow.waitFor();
+                await rail.locator('[aria-current="location"]').waitFor();
+                await page.mouse.move(0, 0);
+                const collapsed = await measure();
+                await inactiveRow.hover();
+                await inactiveRow.locator('.aimd-outline-label').waitFor();
+                const hovered = await measure();
+                await page.mouse.move(0, 0);
+                await page.keyboard.press('Tab');
+                await inactiveRow.focus();
+                const focused = await measure();
+                if (collapsed.marker < 3 || collapsed.activeMarker < 3
+                    || hovered.popup !== hovered.canvas || hovered.label < 4.5 || hovered.activeLabel < 4.5
+                    || focused.popup !== focused.canvas || focused.label < 4.5 || !focused.visibleFocus || focused.focus < 3) {
+                    failures.push(`${theme}/${style} ${JSON.stringify({ collapsed, hovered, focused })}`);
+                }
+            }
+        }
+    } finally {
+        await page.context().close();
+    }
+    if (failures.length) throw new Error(`Reader outline theme contrast failed:\n${failures.join('\n')}`);
+    process.stdout.write('PASS Reader outline hover and focus contrast across 12 theme combinations\n');
+}
+
 async function main(): Promise<void> {
     const argv = process.argv.slice(2);
     const mode = parseMode(argv, process.env);
@@ -547,7 +622,9 @@ async function main(): Promise<void> {
     const workspaceView = requestedView as 'library' | 'settings' | undefined;
     const discovered = discoverManifestMocks();
     const mockPaths = selectRequestedMock(argv, discovered) ?? selectMocks(mode, discovered);
-    const variants = createVariants(mode);
+    const requestedVariant = argv.find(arg => arg.startsWith('--variant='))?.slice('--variant='.length);
+    const variants = createVariants(mode).filter(variant => !requestedVariant || variant.name === requestedVariant);
+    if (!variants.length) throw new Error(`Unknown visual variant: ${requestedVariant}`);
     const runId = `${mode}-${browserName}-${new Date().toISOString().replace(/[:.]/g, '-')}`;
     const outputDir = resolve(OUTPUT_ROOT, runId);
     mkdirSync(outputDir, { recursive: true });
@@ -555,6 +632,17 @@ async function main(): Promise<void> {
     const server = await createServer({
         configFile: resolve(REPO_ROOT, 'vite.config.ts'),
         root: REPO_ROOT,
+        cacheDir: resolve(outputDir, '.vite-cache'),
+        optimizeDeps: {
+            entries: discovered,
+            // Reader and export load the Markdown renderer after first paint.
+            // Prebundle its dependencies so Firefox cannot race a Vite reoptimization.
+            include: [
+                '@lezer/markdown', 'fflate', 'html-to-image', 'katex/contrib/mhchem', 'unified',
+                'remark-breaks', 'remark-gfm', 'remark-math', 'remark-parse', 'remark-rehype',
+                'rehype-highlight', 'rehype-katex', 'rehype-sanitize', 'rehype-stringify',
+            ],
+        },
         clearScreen: false,
         logLevel: 'error',
         server: { host: '127.0.0.1', port: 0, strictPort: false },
@@ -569,6 +657,7 @@ async function main(): Promise<void> {
         const baseUrl = `http://127.0.0.1:${address.port}`;
         browser = await (browserName === 'firefox' ? firefox : chromium).launch({ headless: process.env.AIMD_UI_VISUAL_HEADED !== '1' });
         await auditOverlayPointerSafety({ baseUrl, browser });
+        if (mockPaths.includes(READER_MOCK_PATH)) await auditReaderOutlineAppearance(baseUrl, browser);
 
         for (const mockPath of mockPaths) {
             for (const variant of variants) {

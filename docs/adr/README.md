@@ -5,6 +5,8 @@
 统一 Surface 材质与样式所有权见 [ADR-0033](ADR-0033-unified-surface-materials.md)，
 实施与视觉验证记录见[升级计划](../plans/2026-10-08-unified-surface-visual-upgrade.md)。
 
+对话顺序和临时位置的处理见 [ADR-0035](ADR-0035-conversation-order.md)。
+
 ## When To Write An ADR
 
 新增或更新 ADR 的典型场景：
@@ -50,4 +52,4 @@ ChatGPT 富内容与安全内容池生命周期的已接受实施决策见
 
 模板见 `docs/adr/ADR_TEMPLATE.md`。
 
-云备份从书签扩展到完整资料库的版本、兼容、合并与恢复边界见 [ADR-0031-complete-library-cloud-backup.md](ADR-0031-complete-library-cloud-backup.md)。该决策先于实现提交；`CURRENT_STATE.md` 在代码落地前仍描述现有的书签备份。
+资料库的备份格式与合并边界见 [ADR-0031](ADR-0031-complete-library-cloud-backup.md)。手动备份和旧文件兼容范围见 [ADR-0034](ADR-0034-manual-library-backup.md)。

@@ -1,5 +1,6 @@
 import { checkIcon, chevronDownIcon } from '../../../../../assets/workspaceIcons';
 import { markTransientRoot } from '../../../components/transientUi';
+import { isCompositionKey } from '../../../components/inputEventBoundary';
 
 export type BookmarksInlineSelectRef = {
     root: HTMLElement;
@@ -38,6 +39,8 @@ export function createBookmarksInlineSelectControl(params: {
     trigger.append(triggerLabel, triggerCaret);
 
     const menu = document.createElement('div');
+    menu.id = 'aimd-listbox-' + crypto.randomUUID();
+    trigger.setAttribute('aria-controls', menu.id);
     menu.className = 'settings-select-menu';
     menu.dataset.open = '0';
     menu.setAttribute('role', 'listbox');
@@ -49,6 +52,7 @@ export function createBookmarksInlineSelectControl(params: {
     const optionButtons = params.options.map((opt) => {
         const button = document.createElement('button');
         button.type = 'button';
+        button.tabIndex = -1;
         button.className = 'settings-select-option';
         button.dataset.action = 'settings-select-option';
         button.dataset.menu = params.menuName;
@@ -64,8 +68,8 @@ export function createBookmarksInlineSelectControl(params: {
             event.preventDefault();
             currentValue = opt.value;
             syncValue();
+            closeToTrigger();
             listeners.forEach((listener) => listener(currentValue));
-            close();
         });
         menu.appendChild(button);
         return button;
@@ -87,6 +91,10 @@ export function createBookmarksInlineSelectControl(params: {
         menu.dataset.open = '0';
         trigger.setAttribute('aria-expanded', 'false');
     };
+    const closeToTrigger = (): void => {
+        close();
+        trigger.focus({ preventScroll: true });
+    };
     const open = (): void => {
         params.onBeforeOpen?.();
         shell.dataset.open = '1';
@@ -103,15 +111,19 @@ export function createBookmarksInlineSelectControl(params: {
     });
 
     shell.addEventListener('keydown', (event) => {
+        if (event.defaultPrevented || isCompositionKey(event)) return;
         if (event.key === 'Escape' && shell.dataset.open === '1') {
-            event.preventDefault(); event.stopPropagation(); close(); trigger.focus();
+            event.preventDefault(); event.stopPropagation(); closeToTrigger();
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault(); event.stopPropagation();
             if (shell.dataset.open !== '1') open();
             const current = optionButtons.indexOf(event.target as HTMLButtonElement);
             const next = current < 0 ? (event.key === 'ArrowDown' ? 0 : optionButtons.length - 1) : (current + (event.key === 'ArrowDown' ? 1 : -1) + optionButtons.length) % optionButtons.length;
             optionButtons[next]?.focus();
-        } else if (event.key === 'Tab') close();
+        } else if (event.key === 'Tab' && shell.dataset.open === '1') {
+            // Native forward and reverse Tab continue from the same place as a closed listbox.
+            closeToTrigger();
+        }
     });
 
     syncValue();
@@ -155,6 +167,10 @@ export function createBookmarksInlineSelect(params: {
         menuName: params.menuName,
         onBeforeOpen: params.onBeforeOpen,
     });
+    control.menu.setAttribute('aria-label', params.labelText);
+    label.id = `${control.menu.id}-label`;
+    control.triggerLabel.id = `${control.menu.id}-value`;
+    control.trigger.setAttribute('aria-labelledby', `${label.id} ${control.triggerLabel.id}`);
     item.append(info, control.shell);
     params.parent.appendChild(item);
     return {

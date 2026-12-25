@@ -3,6 +3,7 @@ import { isRichBlocksV1 } from '../../contracts/richContent';
 import { cloneRichAssetRelayRef } from '../../contracts/richContentAssets';
 import { prepareRichContentAssets, resolveRichContentMessageRoot } from '../../drivers/content/export/richContentAssets';
 import { retainRichContentAssets, type RichAssetRelayLease } from '../export/richAssetRelayClient';
+import { selectReaderRichAssetVariants } from './readerRichAssetVariants';
 
 type Job = { controller: AbortController; lease: RichAssetRelayLease | null };
 
@@ -28,16 +29,19 @@ export class ReaderRichAssetSessions {
                 resolveMessageRoot: () => resolveRichContentMessageRoot(context),
             });
             if (!current()) throw new DOMException('Reader asset session closed', 'AbortError');
-            const assets = (item.richBlocks ?? []).flatMap(block => {
-                const variants = prepared!.assets.filter(asset => asset.blockId === block.id && asset.visualDigest === block.visualDigest);
-                const asset = variants.find(candidate => candidate.mimeType === 'image/png') ?? variants[0];
-                return asset ? [asset] : [];
-            });
-            if (!assets.length) { jobs.delete(leaseId); return { version: 1, leaseId: null, refs: [] }; }
+            const variants = selectReaderRichAssetVariants(item.richBlocks ?? [], prepared.assets);
+            if (!variants.length) { jobs.delete(leaseId); return { version: 1, leaseId: null, refs: [] }; }
+            const assets = variants.flatMap(({ primary, pngFallback }) => pngFallback ? [primary, pngFallback] : [primary]);
             const relay = await this.dependencies.retain(assets, { leaseId, signal: job.controller.signal });
             if (!current()) { await relay.release(); throw new DOMException('Reader asset session closed', 'AbortError'); }
             job.lease = relay;
-            return { version: 1, leaseId: relay.leaseId, refs: Object.freeze(relay.refs.map(cloneRichAssetRelayRef)) };
+            const byId = new Map(relay.refs.map(ref => [ref.assetId, cloneRichAssetRelayRef(ref)]));
+            const refs = variants.flatMap(({ primary, pngFallback }) => {
+                const ref = byId.get(primary.assetId);
+                const fallback = pngFallback && byId.get(pngFallback.assetId);
+                return ref ? [fallback ? Object.freeze({ ...ref, pngFallback: fallback }) : ref] : [];
+            });
+            return { version: 1, leaseId: relay.leaseId, refs: Object.freeze(refs) };
         } catch (error) {
             jobs.delete(leaseId);
             throw error;

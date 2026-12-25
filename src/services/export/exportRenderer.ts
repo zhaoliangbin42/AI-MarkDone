@@ -3,12 +3,14 @@ import {
     ExportRenderHostClient,
     ExportRenderHostError,
     type RenderHostArtifact,
+    type RenderHostConnection,
     type RenderHostJobResult,
 } from './exportRenderHostClient';
 import {
     EXPORT_RENDER_HOST_CONNECT_TYPE,
     EXPORT_RENDER_HOST_PROTOCOL_VERSION,
-    type RenderHostJob,
+    isRenderHostReady,
+    type FormulaAssetRenderHostJob,
 } from './exportRenderHostProtocol';
 import type { ImageExportProgressEvent } from './imageExportContracts';
 import {
@@ -17,11 +19,11 @@ import {
 } from './exportTaskScheduler';
 
 const RENDERER_HTML = 'export-renderer.html';
+const RENDERER_CONNECT_TIMEOUT_MS = 3_000;
 const DEFAULT_JOB_TIMEOUT_MS = 30_000;
 const CACHE_TTL_MS = 120_000;
 const CACHE_MAX_ENTRIES = 32;
 const CACHE_MAX_BYTES = 32 * 1024 * 1024;
-const DOCUMENT_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 
 type CacheEntry = {
     value: RenderHostJobResult;
@@ -44,53 +46,24 @@ export type RenderExportJobOptions = {
 };
 
 export type ExportRendererConnector = {
-    connect: () => Promise<{ port: MessagePort; teardown?: () => void | Promise<void> }>;
+    connect: (signal: AbortSignal) => Promise<RenderHostConnection>;
     teardown: () => void;
 };
 
 export class IframeExportRendererConnector {
-    private iframe: HTMLIFrameElement | null = null;
-    private iframePromise: Promise<HTMLIFrameElement> | null = null;
-
-    async connect() {
-        const iframe = await this.ensureIframe();
-        const targetWindow = iframe.contentWindow;
-        if (!iframe.isConnected || !targetWindow) {
-            this.teardown();
-            throw new ExportRenderHostError('HOST_UNAVAILABLE', 'Export renderer was removed before connection.');
-        }
-        const channel = new MessageChannel();
-        try {
-            targetWindow.postMessage({
-                v: EXPORT_RENDER_HOST_PROTOCOL_VERSION,
-                type: EXPORT_RENDER_HOST_CONNECT_TYPE,
-            }, '*', [channel.port2]);
-        } catch (error) {
-            channel.port1.close();
-            channel.port2.close();
-            this.teardown();
-            throw new ExportRenderHostError(
-                'HOST_UNAVAILABLE',
-                error instanceof Error ? error.message : 'Export renderer connection failed.',
-            );
-        }
-        return {
-            port: channel.port1,
-            teardown: () => this.teardown(),
-        };
-    }
+    private closeIframe: (() => void) | null = null;
 
     teardown(): void {
-        this.iframe?.remove();
-        this.iframe = null;
-        this.iframePromise = null;
-        cache.clear();
+        this.closeIframe?.();
     }
 
-    private ensureIframe(): Promise<HTMLIFrameElement> {
-        if (this.iframe?.isConnected) return Promise.resolve(this.iframe);
-        if (this.iframePromise) return this.iframePromise;
-        const promise = new Promise<HTMLIFrameElement>((resolve, reject) => {
+    async connect(signal?: AbortSignal): Promise<RenderHostConnection> {
+        if (signal?.aborted) throw createAbortError();
+        this.teardown();
+        const rendererUrl = new URL(browser.runtime.getURL(RENDERER_HTML));
+        // URL.origin does not consistently serialize browser extension schemes.
+        const targetOrigin = `${rendererUrl.protocol}//${rendererUrl.host}`;
+        return new Promise((resolve, reject) => {
             const iframe = document.createElement('iframe');
             iframe.title = 'AI-MarkDone export renderer';
             iframe.setAttribute('aria-hidden', 'true');
@@ -103,23 +76,73 @@ export class IframeExportRendererConnector {
             iframe.style.border = '0';
             iframe.style.opacity = '0';
             iframe.style.pointerEvents = 'none';
-            iframe.addEventListener('load', () => resolve(iframe), { once: true });
-            iframe.addEventListener('error', () => reject(new ExportRenderHostError(
-                'HOST_UNAVAILABLE',
-                'Export renderer failed to load.',
-            )), { once: true });
-            iframe.src = browser.runtime.getURL(RENDERER_HTML);
-            (document.body || document.documentElement).appendChild(iframe);
-            this.iframe = iframe;
-        }).catch((error) => {
-            this.teardown();
-            throw error;
-        });
-        this.iframePromise = promise;
-        return promise.finally(() => {
-            // A resolved promise must not pin an iframe that the host page later removes.
-            // The next job should observe isConnected and create a fresh renderer immediately.
-            if (this.iframePromise === promise) this.iframePromise = null;
+
+            let channel: MessageChannel | undefined;
+            const isAvailable = () => iframe.isConnected
+                && !iframe.hasAttribute('srcdoc')
+                && iframe.src === rendererUrl.href;
+            const cleanupConnectionWait = () => {
+                window.clearTimeout(timer);
+                signal?.removeEventListener('abort', teardown);
+                iframe.removeEventListener('load', onLoad);
+                iframe.removeEventListener('error', onError);
+                channel?.port1.removeEventListener('message', onMessage);
+            };
+            const teardown = () => {
+                cleanupConnectionWait();
+                iframe.remove();
+                channel?.port1.close();
+                channel?.port2.close();
+                if (this.closeIframe === teardown) {
+                    this.closeIframe = null;
+                    cache.clear();
+                }
+                reject(createAbortError());
+            };
+            const fail = (message: string) => {
+                reject(new ExportRenderHostError('HOST_UNAVAILABLE', message));
+                teardown();
+            };
+            const onMessage = (event: MessageEvent<unknown>) => {
+                if (!channel || !isRenderHostReady(event.data)) return;
+                if (!isAvailable()) {
+                    fail('Export renderer changed before connection.');
+                    return;
+                }
+                cleanupConnectionWait();
+                resolve({ port: channel.port1, teardown, isAvailable });
+            };
+            const onLoad = () => {
+                const targetWindow = iframe.contentWindow;
+                if (!isAvailable() || !targetWindow) {
+                    fail('Export renderer changed before connection.');
+                    return;
+                }
+                channel = new MessageChannel();
+                channel.port1.addEventListener('message', onMessage);
+                channel.port1.start();
+                try {
+                    targetWindow.postMessage({
+                        v: EXPORT_RENDER_HOST_PROTOCOL_VERSION,
+                        type: EXPORT_RENDER_HOST_CONNECT_TYPE,
+                    }, targetOrigin, [channel.port2]);
+                } catch {
+                    fail('Export renderer connection failed.');
+                }
+            };
+            const onError = () => fail('Export renderer failed to load.');
+            // The frame load event also fires for pages that never initialized the renderer.
+            const timer = window.setTimeout(() => fail('Export renderer did not become ready.'), RENDERER_CONNECT_TIMEOUT_MS);
+            this.closeIframe = teardown;
+            signal?.addEventListener('abort', teardown, { once: true });
+            iframe.addEventListener('load', onLoad, { once: true });
+            iframe.addEventListener('error', onError, { once: true });
+            try {
+                iframe.src = rendererUrl.href;
+                (document.body || document.documentElement).appendChild(iframe);
+            } catch {
+                onError();
+            }
         });
     }
 }
@@ -131,11 +154,11 @@ const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, InFlightEntry>();
 
 function getClient(): ExportRenderHostClient {
-    client ??= new ExportRenderHostClient({ connect: () => connector.connect() });
+    client ??= new ExportRenderHostClient({ connect: (signal) => connector.connect(signal) });
     return client;
 }
 
-function jobKey(job: RenderHostJob): string {
+function jobKey(job: FormulaAssetRenderHostJob): string {
     return JSON.stringify(job);
 }
 
@@ -158,9 +181,9 @@ function readCache(key: string): RenderHostJobResult | null {
     return entry.value;
 }
 
-function writeCache(key: string, job: RenderHostJob, value: RenderHostJobResult): void {
+function writeCache(key: string, value: RenderHostJobResult): void {
     const bytes = artifactBytes(value.artifacts);
-    if (bytes > CACHE_MAX_BYTES || (job.kind === 'message-png' && bytes > DOCUMENT_CACHE_MAX_BYTES)) return;
+    if (bytes > CACHE_MAX_BYTES) return;
     cache.delete(key);
     cache.set(key, { value, bytes, expiresAt: Date.now() + CACHE_TTL_MS });
     let totalBytes = Array.from(cache.values()).reduce((sum, entry) => sum + entry.bytes, 0);
@@ -195,7 +218,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () =>
     });
 }
 
-async function executeOnce(job: RenderHostJob, options: RenderExportJobOptions): Promise<RenderHostJobResult> {
+async function executeOnce(job: FormulaAssetRenderHostJob, options: RenderExportJobOptions): Promise<RenderHostJobResult> {
     if (options.signal?.aborted) throw new DOMException('Image export cancelled.', 'AbortError');
     const handle = getClient().enqueue(job, { onProgress: options.onProgress });
     const cancel = () => handle.cancel();
@@ -212,7 +235,7 @@ async function executeOnce(job: RenderHostJob, options: RenderExportJobOptions):
 }
 
 export async function renderExportHostJob(
-    job: RenderHostJob,
+    job: FormulaAssetRenderHostJob,
     options: RenderExportJobOptions = {},
 ): Promise<RenderHostJobResult> {
     if (options.signal?.aborted) throw createAbortError();
@@ -221,7 +244,7 @@ export async function renderExportHostJob(
     if (cached) return cached;
 
     let entry = inFlight.get(key);
-    if (!entry) {
+    if (!entry || entry.controller.signal.aborted) {
         const controller = new AbortController();
         entry = {
             controller,
@@ -248,7 +271,7 @@ export async function renderExportHostJob(
                         }
                     },
                 });
-                writeCache(key, job, result);
+                writeCache(key, result);
                 return result;
             } catch (error) {
                 lastError = error;

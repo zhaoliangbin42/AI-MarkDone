@@ -10,7 +10,10 @@ describe('Custom accent color', () => {
         expect(formatAccentRgb('#ff6699')).toBe('FF6699');
         expect(parseAccentRgb('rgb(255,0,0)')).toBeNull();
         expect(normalizeAccentHex('url(secret)')).toBeNull();
-        expect(THEME_ACCENT_SWATCHES).toHaveLength(8);
+        expect(THEME_ACCENT_SWATCHES[0].labelKey).toBe('themeAccentDefaultBlue');
+        expect(THEME_ACCENT_SWATCHES.map(swatch => swatch.value)).toEqual([
+            '#3b5bdb', '#006d61', '#059669', '#7c3aed', '#e11d48', '#d97706', '#be185d', '#0e7490', '#f472b6',
+        ]);
     });
     it('round trips custom color and accepts retired entry fields without applying them', () => {
         const file=createSettingsFile({...DEFAULT_SETTINGS,appearance:{...DEFAULT_SETTINGS.appearance,accentColor:'#ff6699'}},'6.0.0');

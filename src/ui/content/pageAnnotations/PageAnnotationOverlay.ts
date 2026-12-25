@@ -17,7 +17,7 @@ export type PageAnnotationToolbarRender = {
     top: number;
     copyLabel: string;
     commentLabel: string;
-    onActionPointerDown?: () => void;
+    onActionPointerDown?: (event: PointerEvent) => void;
     onActionPointerCancel?: () => void;
     onCopy: () => void;
     copyEnabled?: boolean;
@@ -77,8 +77,8 @@ function getOverlayCss(): string {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: var(--aimd-space-2);
-  padding: var(--aimd-space-2);
+  gap: var(--aimd-space-1);
+  padding: var(--aimd-space-1) var(--aimd-space-2);
   border: 1px solid var(--aimd-workspace-border);
   border-radius: var(--aimd-radius-xl);
   background: var(--aimd-workspace-card);
@@ -92,8 +92,8 @@ function getOverlayCss(): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--aimd-size-control-compact);
-  height: var(--aimd-size-control-compact);
+  width: var(--aimd-size-control-icon-panel);
+  height: var(--aimd-size-control-icon-panel);
   border-radius: var(--aimd-radius-lg);
   color: var(--aimd-button-icon-text);
 }
@@ -276,7 +276,7 @@ export function createPageSelectionToolbar(toolbar: PageAnnotationToolbarRender)
         copyButton.appendChild(createIcon(copyIcon));
         copyButton.addEventListener('pointerdown', (event) => {
             event.preventDefault();
-            toolbar.onActionPointerDown?.();
+            toolbar.onActionPointerDown?.(event);
         });
         copyButton.addEventListener('pointercancel', () => toolbar.onActionPointerCancel?.());
         copyButton.addEventListener('click', () => {
@@ -296,7 +296,7 @@ export function createPageSelectionToolbar(toolbar: PageAnnotationToolbarRender)
         commentButton.appendChild(createIcon(messageSquareTextIcon));
         commentButton.addEventListener('pointerdown', (event) => {
             event.preventDefault();
-            toolbar.onActionPointerDown?.();
+            toolbar.onActionPointerDown?.(event);
         });
         commentButton.addEventListener('pointercancel', () => toolbar.onActionPointerCancel?.());
         commentButton.addEventListener('click', () => {
@@ -318,7 +318,7 @@ export function createPageSelectionToolbar(toolbar: PageAnnotationToolbarRender)
                     toolbar.onActionPointerCancel?.();
                 }
             } });
-            swatches.addEventListener('pointerdown', () => toolbar.onActionPointerDown?.());
+            swatches.addEventListener('pointerdown', (event) => toolbar.onActionPointerDown?.(event));
             swatches.addEventListener('pointercancel', () => toolbar.onActionPointerCancel?.());
             group.append(swatches);
         }
@@ -331,9 +331,9 @@ export function getPageSelectionToolbarCss(): string {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: var(--aimd-space-1);
+  gap: calc(var(--aimd-space-1) / 2);
   white-space: nowrap;
-  padding: var(--aimd-space-1) var(--aimd-space-2);
+  padding: calc(var(--aimd-space-1) / 2);
   border: 1px solid var(--aimd-workspace-border);
   border-radius: var(--aimd-radius-xl);
   background: var(--aimd-workspace-card);

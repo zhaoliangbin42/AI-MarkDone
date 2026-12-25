@@ -24,7 +24,9 @@ import {
     exportTurnsMarkdownZip,
     exportTurnsPdf,
     exportTurnsPng,
+    preparePdfExportDraft,
     type ExportOptions,
+    type PdfExportDraft,
 } from '../../../services/export/saveMessagesFacade';
 import { showToast } from '../../../utils/toast';
 import {
@@ -33,6 +35,8 @@ import {
 } from '../../../services/reader/readerContentSource';
 import type { ReaderItem } from '../../../services/reader/types';
 import { getSaveMessagesDialogCss } from './saveMessagesDialogCss';
+import type { PdfExportEditor } from './PdfExportEditor';
+import pdfExportEditorCss from './pdfExportEditor.css?raw';
 import { chevronDownIcon, xIcon } from '../../../assets/icons';
 import { createBookmarksInlineSelectControl, type BookmarksInlineSelectRef } from '../bookmarks/ui/components/BookmarksInlineSelect';
 import { OverlaySession } from '../overlay/OverlaySession';
@@ -54,7 +58,7 @@ type State = {
     format: SaveFormat;
     selected: Set<number>;
     saving: boolean;
-    turnsCount: number;
+    showAvailableCount: boolean;
     progressText: string;
     progressValue: number | null;
     renderProgressText: string;
@@ -89,7 +93,7 @@ export class SaveMessagesDialog {
         format: 'markdown',
         selected: new Set(),
         saving: false,
-        turnsCount: 0,
+        showAvailableCount: false,
         progressText: '',
         progressValue: null,
         renderProgressText: '',
@@ -102,6 +106,9 @@ export class SaveMessagesDialog {
     private readonly focusLifecycle = new SurfaceFocusLifecycle();
     private exportAbort: AbortController | null = null;
     private operationGeneration = 0;
+    private pdfDraft: PdfExportDraft | null = null;
+    private pdfEditor: PdfExportEditor | null = null;
+    private pdfEditorLeaving: PdfExportEditor | null = null;
 
     isOpen(): boolean {
         return Boolean(this.overlaySession);
@@ -140,7 +147,7 @@ export class SaveMessagesDialog {
         const generation = ++this.operationGeneration;
         this.exportAbort?.abort();
         this.exportAbort = null;
-        this.focusLifecycle.capture();
+        if (!this.overlaySession) this.focusLifecycle.capture();
         this.adapter = adapter;
         this.setAppearance(createAppearanceSnapshot(theme, this.appearance.overrides));
 
@@ -172,14 +179,17 @@ export class SaveMessagesDialog {
         }
         const turns = await readerItemsToChatTurns(items);
         if (generation !== this.operationGeneration) return false;
+        this.disposePdfEditor();
         const metadata = buildConversationMetadata(adapter, turns.length);
         this.turns = turns.map(turn => Object.freeze({
             ...turn,
+            ...(content.items.length ? {} : { index: (options?.currentReaderItem?.meta?.position || 0) - 1 }),
             ...(turn.richBlocks ? { richBlocks: freezeRichBlocks(turn.richBlocks) } : {}),
             ...(turn.richImages ? { richImages: Object.freeze(turn.richImages.map(image => Object.freeze({ ...image }))) } : {}),
         }));
         this.metadata = metadata;
-        this.state.turnsCount = turns.length;
+        // Completed message bodies do not imply that ChatGPT supplied the entire history.
+        this.state.showAvailableCount = content.metadataSource === 'chatgpt-content-v1' && content.historyStatus !== 'complete';
         this.state.selected = this.getInitialSelectedTurns(turns.length, startIndex);
         this.state.format = 'markdown';
         this.exportContentCleanup = { ...this.contentCleanup };
@@ -222,14 +232,15 @@ export class SaveMessagesDialog {
     }
 
     private finishClose(): void {
+        this.disposePdfEditor();
         this.exportSelects = [];
         this.tooltipDelegate?.disconnect();
         this.tooltipDelegate = null;
         this.unsubscribeLocale?.();
         this.unsubscribeLocale = null;
-        this.focusLifecycle.restore(document);
         this.overlaySession?.unmount();
         this.overlaySession = null;
+        this.focusLifecycle.restore(document);
         this.adapter = null;
         this.turns = [];
         this.metadata = null;
@@ -246,6 +257,7 @@ export class SaveMessagesDialog {
             theme: this.appearance.theme,
             themeOverrides: this.appearance.overrides,
             surfaceCss: this.getCss(),
+            modalStyles: 'in-panel',
             lockScroll: true,
             surfaceStyleId: 'aimd-save-messages-dialog-structure',
             overlayStyleId: 'aimd-save-messages-dialog-overlay-extra',
@@ -258,11 +270,11 @@ export class SaveMessagesDialog {
             if (this.overlaySession) this.render();
         });
 
-        session.syncBackdropDismiss(() => this.close());
+        session.syncBackdropDismiss(() => this.requestClose());
         session.surfaceRoot.addEventListener('click', (event) => void this.handleClick(event));
         session.syncKeyboardScope({
             root: session.host,
-            onEscape: () => this.close(),
+            onEscape: () => this.requestClose(),
             stopPropagationAll: true,
             ignoreEscapeWhileComposing: true,
             trapTabWithin: session.surfaceRoot.querySelector<HTMLElement>('.panel-window') ?? session.host,
@@ -270,7 +282,7 @@ export class SaveMessagesDialog {
     }
 
     private render(resetAdvanced = false): void {
-        if (!this.overlaySession || this.closing) return;
+        if (!this.overlaySession || this.closing || this.pdfEditor) return;
 
         const advancedOpen = !resetAdvanced && Boolean(this.overlaySession.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="export-advanced-options"]')?.open);
         const focusedSummary = this.overlaySession.shadow.activeElement?.matches('.export-advanced-summary');
@@ -294,7 +306,7 @@ export class SaveMessagesDialog {
         this.overlaySession.syncSurfaceMotion({ surface: panel, backdrop });
         this.overlaySession.syncKeyboardScope({
             root: this.overlaySession.host,
-            onEscape: () => this.close(),
+            onEscape: () => this.requestClose(),
             stopPropagationAll: true,
             ignoreEscapeWhileComposing: true,
             trapTabWithin: panel ?? this.overlaySession.host,
@@ -311,6 +323,7 @@ export class SaveMessagesDialog {
     }
 
     private mountExportSelects(panel: HTMLElement): void {
+        const body = panel.querySelector<HTMLElement>('.workflow-dialog__body')!;
         const mount = (
             role: string,
             label: string,
@@ -321,10 +334,27 @@ export class SaveMessagesDialog {
         ): void => {
             const slot = panel.querySelector<HTMLElement>(`[data-role="${role}"]`);
             if (!slot) return;
-            const control = createBookmarksInlineSelectControl({
+            const control: BookmarksInlineSelectRef = createBookmarksInlineSelectControl({
                 options,
                 menuName: role,
-                onBeforeOpen: () => this.exportSelects.forEach(select => select.close()),
+                onBeforeOpen: () => {
+                    this.exportSelects.forEach(select => select.close());
+                    // Only the scrolling dialog body is available to this menu, even on a tall screen.
+                    const bounds = body.getBoundingClientRect();
+                    const anchor = control.trigger.getBoundingClientRect();
+                    const above = anchor.top - bounds.top;
+                    const below = bounds.bottom - anchor.bottom;
+                    const { menu } = control;
+                    menu.dataset.placement = above >= below ? 'above' : 'below';
+                    menu.style.setProperty('--_export-menu-room', Math.max(above, below, 0) + 'px');
+                    queueMicrotask(() => {
+                        // Arrow keys focus their own option synchronously. Only center a pointer-opened list.
+                        if (!menu.isConnected || menu.dataset.open !== '1'
+                            || menu.contains(this.overlaySession?.shadow.activeElement ?? null)) return;
+                        const selected = menu.querySelector<HTMLElement>('[aria-selected="true"]');
+                        if (selected) menu.scrollTop = selected.offsetTop - (menu.clientHeight - selected.offsetHeight) / 2;
+                    });
+                },
             });
             control.setValue(value);
             control.trigger.disabled = this.state.saving;
@@ -428,6 +458,9 @@ export class SaveMessagesDialog {
             case 'save-turns':
                 await this.save();
                 return;
+            case 'edit-pdf-draft':
+                await this.openPdfEditor();
+                return;
             case 'cancel-png-export':
             case 'cancel-export':
                 this.cancelExport();
@@ -475,6 +508,122 @@ export class SaveMessagesDialog {
             this.state.renderProgressText = '';
             this.state.renderProgressValue = null;
             this.render();
+        }
+    }
+
+    private requestClose(): void {
+        if (this.pdfEditor) void this.leavePdfEditor('close');
+        else this.close();
+    }
+
+    private disposePdfEditor(): void {
+        this.pdfEditor?.element.remove();
+        this.pdfEditor?.dispose();
+        this.pdfDraft?.dispose();
+        this.pdfEditor = null;
+        this.pdfDraft = null;
+    }
+
+    private async leavePdfEditor(destination: 'back' | 'close', advancedOpen = false): Promise<void> {
+        const editor = this.pdfEditor;
+        const session = this.overlaySession;
+        if (!editor || !session || this.pdfEditorLeaving === editor) return;
+        if (editor.isDirty) {
+            this.pdfEditorLeaving = editor;
+            try {
+                const confirmed = await session.modalHost.confirm({
+                    title: this.getLabel('pdfEditorDiscardTitle', 'Discard PDF edits?'),
+                    message: this.getLabel('pdfEditorDiscardMessage', 'Your PDF draft edits will be discarded.'),
+                    confirmText: this.getLabel('pdfEditorDiscard', 'Discard edits'),
+                    cancelText: this.getLabel('pdfEditorContinue', 'Keep editing'),
+                    kind: 'warning',
+                    danger: true,
+                });
+                if (!confirmed) return;
+            } finally {
+                if (this.pdfEditorLeaving === editor) this.pdfEditorLeaving = null;
+            }
+        }
+        if (this.pdfEditor !== editor || this.overlaySession !== session || this.closing) return;
+        if (destination === 'close') {
+            this.close();
+            return;
+        }
+        this.disposePdfEditor();
+        session.replaceSurface(null);
+        this.render();
+        const advanced = session.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="export-advanced-options"]');
+        if (advanced) advanced.open = advancedOpen;
+        session.surfaceRoot.querySelector<HTMLButtonElement>('[data-action="edit-pdf-draft"]')?.focus();
+    }
+
+    private async openPdfEditor(): Promise<void> {
+        const session = this.overlaySession;
+        const metadata = this.metadata;
+        if (!session || !metadata || this.state.format !== 'pdf' || !this.state.selected.size || this.state.saving) return;
+        const selected = [...this.state.selected].sort((a, b) => a - b);
+        const advancedOpen = Boolean(session.surfaceRoot.querySelector<HTMLDetailsElement>('[data-role="export-advanced-options"]')?.open);
+        const generation = this.operationGeneration;
+        const abort = new AbortController();
+        const current = () => generation === this.operationGeneration && !abort.signal.aborted;
+        const turns = this.turns;
+        this.exportAbort = abort;
+        this.state.saving = true;
+        this.state.resultText = '';
+        this.state.progressText = this.getLabel('pdfEditorPreparingDraft', 'Preparing your PDF draft…');
+        this.state.progressValue = null;
+        this.state.renderProgressText = '';
+        this.state.renderProgressValue = null;
+        this.render();
+
+        let prepared: PdfExportDraft | null = null;
+        try {
+            const { PdfExportEditor } = await import('./PdfExportEditor');
+            if (!current()) return;
+            prepared = await preparePdfExportDraft(turns, selected, metadata, {
+                t: this.exportT,
+                contentCleanup: { ...this.exportContentCleanup },
+                visuals: this.state.visuals,
+                signal: abort.signal,
+                onProgress: event => {
+                    if (!current()) return;
+                    this.applyExportProgress(event);
+                    this.render();
+                },
+            });
+            if (!current()) return;
+            if (!prepared) throw new Error('PDF draft is empty');
+            const draft = prepared;
+            const editor = new PdfExportEditor({
+                draft,
+                onBack: () => void this.leavePdfEditor('back', advancedOpen),
+                onClose: () => this.requestClose(),
+            });
+            this.pdfEditor = editor;
+            this.pdfDraft = draft;
+            this.exportSelects.forEach(control => control.close());
+            this.exportSelects = [];
+            session.replaceSurface(editor.element);
+            session.syncKeyboardScope({
+                root: session.host,
+                keydownTarget: editor.element,
+                onEscape: () => this.requestClose(),
+                stopPropagationAll: true,
+                ignoreEscapeWhileComposing: true,
+                trapTabWithin: editor.element,
+            });
+            editor.element.querySelector<HTMLButtonElement>('[data-action="pdf-editor-back"]')?.focus();
+        } catch {
+            if (current()) this.state.resultText = this.getLabel('messageExportFailed', 'Export failed. Please try again.');
+        } finally {
+            if (prepared && this.pdfDraft !== prepared) prepared.dispose();
+            if (generation === this.operationGeneration) {
+                if (this.exportAbort === abort) this.exportAbort = null;
+                this.state.saving = false;
+                this.state.progressText = '';
+                this.state.progressValue = null;
+                this.render();
+            }
         }
     }
 
@@ -606,7 +755,8 @@ export class SaveMessagesDialog {
     <div class="message-grid">
       ${this.turns.map((turn, index) => {
           const active = this.state.selected.has(index) ? '1' : '0';
-          return `<button class="message-chip" data-action="toggle-turn" data-index="${index}" data-active="${active}" aria-pressed="${active === '1'}" ${disabled} data-tooltip="${escapeHtml(turn.user)}" data-tooltip-title="${index + 1}" data-tooltip-variant="preview">${index + 1}</button>`;
+          const number = Number.isSafeInteger(turn.index) && turn.index >= 0 ? turn.index + 1 : index + 1;
+          return `<button class="message-chip aimd-material-choice" data-action="toggle-turn" data-index="${index}" data-active="${active}" aria-pressed="${active === '1'}" ${disabled} data-tooltip="${escapeHtml(turn.user)}" data-tooltip-title="${number}" data-tooltip-variant="preview">${number}</button>`;
       }).join('')}
     </div>
     <div class="button-row">
@@ -662,6 +812,7 @@ export class SaveMessagesDialog {
   <div class="panel-footer panel-footer--between">
     <div class="footer-cluster workflow-dialog__actions">
       ${showCancel ? `<button class="secondary-btn secondary-btn--compact secondary-btn--ghost" data-action="${this.state.format === 'png' ? 'cancel-png-export' : 'cancel-export'}">${escapeHtml(cancelLabel)}</button>` : ''}
+      ${this.state.format === 'pdf' && !this.state.saving ? `<button class="secondary-btn secondary-btn--compact secondary-btn--ghost" data-action="edit-pdf-draft" ${this.state.selected.size === 0 ? 'disabled' : ''}>${escapeHtml(this.getLabel('pdfEditorOpen', 'Preview & edit'))}</button>` : ''}
       <button class="secondary-btn secondary-btn--compact secondary-btn--primary" data-action="save-turns" ${this.state.selected.size === 0 || this.state.saving ? 'disabled' : ''}>${escapeHtml(saveLabel)}</button>
     </div>
   </div>
@@ -670,7 +821,7 @@ export class SaveMessagesDialog {
     }
 
     private getCss(): string {
-        return getSaveMessagesDialogCss();
+        return getSaveMessagesDialogCss() + pdfExportEditorCss;
     }
 
     private getLabel(key: string, fallback: string, substitutions?: string[]): string {
@@ -681,10 +832,11 @@ export class SaveMessagesDialog {
 
     private getSelectedCountLabel(): string {
         const count = `${this.state.selected.size}`;
-        const total = `${this.state.turnsCount}`;
-        const translated = t('selectedCountMessages', [count, total]);
-        if (!translated || translated === 'selectedCountMessages') return `${count}/${total} selected`;
-        return translated;
+        const total = String(this.turns.length);
+        const key = this.state.showAvailableCount ? 'selectedAvailableMessages' : 'selectedCountMessages';
+        const translated = t(key, [count, total]);
+        if (translated && translated !== key) return translated;
+        return this.state.showAvailableCount ? `${total} available · ${count} selected` : `${count}/${total} selected`;
     }
 
     private applyExportProgress(event: ExportProgressEvent): void {

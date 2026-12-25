@@ -35,7 +35,7 @@ describe('ReaderWorkflow', () => {
         expect(workflow.jump(999)).toBe(true);
         expect(workflow.index).toBe(2);
 
-        workflow.append({ id: 'd', userPrompt: 'D', content: 'four' });
+        workflow.append([{ id: 'd', userPrompt: 'D', content: 'four' }]);
         const snapshot = workflow.getItemsSnapshot();
         snapshot.pop();
 

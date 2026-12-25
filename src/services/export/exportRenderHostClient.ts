@@ -16,10 +16,11 @@ export const DEFAULT_RENDER_HOST_CANCEL_TIMEOUT_MS = 500;
 export type RenderHostConnection = {
     port: MessagePort;
     teardown?: () => void | Promise<void>;
+    isAvailable?: () => boolean;
 };
 
 export type RenderHostClientOptions = {
-    connect: () => RenderHostConnection | Promise<RenderHostConnection>;
+    connect: (signal: AbortSignal) => RenderHostConnection | Promise<RenderHostConnection>;
     createJobId?: () => string;
     idleTimeoutMs?: number;
     cancelTimeoutMs?: number;
@@ -72,6 +73,7 @@ export class ExportRenderHostClient {
     private active: PendingJob | null = null;
     private connection: RenderHostConnection | null = null;
     private connectionPromise: Promise<RenderHostConnection> | null = null;
+    private connectionAbort: AbortController | null = null;
     private nextJobId = 0;
     private disposed = false;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -135,6 +137,7 @@ export class ExportRenderHostClient {
         active.cancelRequested = true;
         active.reject(createAbortError());
         if (!active.started) {
+            this.disconnect();
             this.finishActive(active);
             return;
         }
@@ -167,22 +170,29 @@ export class ExportRenderHostClient {
     }
 
     private ensureConnection(): Promise<RenderHostConnection> {
+        if (this.connection?.isAvailable?.() === false) this.disconnect();
         if (this.connection) return Promise.resolve(this.connection);
         if (this.connectionPromise) return this.connectionPromise;
-        this.connectionPromise = Promise.resolve(this.options.connect()).then((connection) => {
-            if (this.disposed) {
+        const controller = new AbortController();
+        this.connectionAbort = controller;
+        const connecting = Promise.resolve(this.options.connect(controller.signal)).then((connection) => {
+            if (controller.signal.aborted) {
                 connection.port.close();
                 void connection.teardown?.();
-                throw new Error('Export render host client is disposed.');
+                throw createAbortError();
             }
             connection.port.addEventListener('message', this.handleMessage);
             connection.port.start();
             this.connection = connection;
             return connection;
         }).finally(() => {
-            this.connectionPromise = null;
+            if (this.connectionPromise === connecting) {
+                this.connectionPromise = null;
+                this.connectionAbort = null;
+            }
         });
-        return this.connectionPromise;
+        this.connectionPromise = connecting;
+        return connecting;
     }
 
     private readonly handleMessage = (message: MessageEvent<unknown>): void => {
@@ -289,6 +299,9 @@ export class ExportRenderHostClient {
     }
 
     private disconnect(): void {
+        this.connectionAbort?.abort();
+        this.connectionAbort = null;
+        this.connectionPromise = null;
         const connection = this.connection;
         this.connection = null;
         if (!connection) return;

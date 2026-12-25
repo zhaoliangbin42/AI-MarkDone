@@ -226,7 +226,7 @@ scripts/               # browser visual, bundle, performance, and renderer harne
 - manifest 直接执行的 classic entry bundle 不得包含 top-level `import`，并必须能作为 classic script 解析
 - `background.js` 不得包含运行时 chunk 加载；`content.js` 只允许用 `browser.runtime.getURL()` 生成固定 `content-features.js` URL。真实图片动作进入 lazy feature 后，host client 才允许用同一固定 asset contract 解析 `export-renderer.html`；不得出现 bundler 自动生成的 host-relative `./assets/*` chunk、任意脚本文本执行或 host page URL
 - `reader.js`、`content-features.js` 与 `content-feature-chunks/*.js` 必须作为 ES modules 解析；feature facade 必须保留约定的 callable exports，preload/chunk URL 必须以 `import.meta.url` 解析到 extension origin
-- `export-renderer.js` 与 `export-renderer-chunks/*.js` 必须作为 ES modules 解析，`png-encoder-worker.js` 必须可独立执行；只有 `export-renderer.html` 对 host 暴露，renderer chunks/worker 由 extension page 内部解析
+- `export-renderer.js` 与 `export-renderer-chunks/*.js` 必须作为 ES modules 解析。`export-renderer.html` 是对 host 暴露的入口，公式 chunk 由 extension page 内部解析。实验消息 PNG 与 `png-encoder-worker.js` 由图像基准在临时目录构建，双目标发布包检查必须拒绝这两项产物。
 - Chrome 与 Firefox manifest 必须从共享 asset contract 暴露 facade/chunk/renderer host resources；门禁同时作用于 Chrome MV3 与 Firefox MV2 产物
 
 原因：
@@ -236,7 +236,7 @@ scripts/               # browser visual, bundle, performance, and renderer harne
 
 执行口径：
 
-- 保持 `scripts/verify-extension-entry-format.sh` 作为 release gate，并执行 facade export 校验
+- 保持 `scripts/verify-extension-entry-format.ts` 作为 release gate，并执行 facade export 校验
 - 每次引入新的 markdown/runtime enhancement、懒加载库或 content-side UI enhancement 时，必须重新验证 classic startup entry 独立可执行、启动期没有 feature module 请求、真实 UI trigger 能加载对应 module 且没有 host-origin chunk 请求
 
 ---

@@ -12,6 +12,7 @@ import { emitContentPerformanceEvent } from '../../../drivers/content/performanc
 
 export type ChatGPTPageSelectionFrame = Readonly<{
     revision: number;
+    contentRevision: number;
     location: ContentSurfaceSelectionLocation;
     renderedAtomicUnits: RenderedAtomicUnit[];
 }>;
@@ -39,6 +40,12 @@ export class ChatGPTPageSelectionCoordinator {
     private readonly listeners = new Set<ChatGPTPageSelectionListener>();
     private renderedUnitCandidates = new WeakMap<HTMLElement, WeakMap<Node, HTMLElement[]>>();
     private unsubscribeMaterialization: (() => void) | null = null;
+    private observedRoots = new WeakSet<HTMLElement>();
+    private contentRevision = 0;
+    private readonly contentObserver = new MutationObserver(() => {
+        this.invalidateContent();
+        if (this.frame) this.handleSelectionChange();
+    });
 
     constructor(private readonly options: ChatGPTPageSelectionCoordinatorOptions) {
     }
@@ -62,6 +69,8 @@ export class ChatGPTPageSelectionCoordinator {
         }
         this.unsubscribeMaterialization?.();
         this.unsubscribeMaterialization = null;
+        this.contentObserver.disconnect();
+        this.observedRoots = new WeakSet();
         this.clearFrame();
         this.renderedUnitCandidates = new WeakMap<HTMLElement, WeakMap<Node, HTMLElement[]>>();
         this.listeners.clear();
@@ -81,6 +90,14 @@ export class ChatGPTPageSelectionCoordinator {
             return null;
         }
         return this.frame;
+    }
+
+    isFrameContentCurrent(frame: ChatGPTPageSelectionFrame): boolean {
+        this.flushContentMutations();
+        const { root, messageElement, range } = frame.location;
+        return frame.contentRevision === this.contentRevision && this.observedRoots.has(root)
+            && root.isConnected && messageElement.contains(root)
+            && root.contains(range.startContainer) && root.contains(range.endContainer);
     }
 
     /** Cancel a pending frame and perform one final cheap location pass. */
@@ -113,6 +130,7 @@ export class ChatGPTPageSelectionCoordinator {
 
     private publishCurrentSelection(): ChatGPTPageSelectionFrame | null {
         const startedAt = performance.now();
+        this.flushContentMutations();
         const location = this.options.surfaceAdapter.locateSelection(window.getSelection());
         if (!location) {
             this.clearFrame();
@@ -123,7 +141,8 @@ export class ChatGPTPageSelectionCoordinator {
             });
             return null;
         }
-        if (this.frame && sameSelectionLocation(this.frame.location, location)) {
+        if (this.frame && this.frame.contentRevision === this.contentRevision
+            && sameSelectionLocation(this.frame.location, location)) {
             emitContentPerformanceEvent({
                 kind: 'selection-frame',
                 durationMs: performance.now() - startedAt,
@@ -131,8 +150,10 @@ export class ChatGPTPageSelectionCoordinator {
             });
             return this.frame;
         }
+        this.observeContent(location.root);
         const frame = Object.freeze({
             revision: ++this.revision,
+            contentRevision: this.contentRevision,
             location,
             renderedAtomicUnits: this.resolveRenderedAtomicUnitsCached(location),
         });
@@ -144,6 +165,35 @@ export class ChatGPTPageSelectionCoordinator {
             locateCalls: 1,
         });
         return frame;
+    }
+
+    private observeContent(root: HTMLElement): void {
+        if (this.observedRoots.has(root)) return;
+        this.contentObserver.disconnect();
+        this.observedRoots = new WeakSet([root]);
+        this.contentRevision += 1;
+        this.contentObserver.observe(root, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: [
+                'class', 'hidden', 'aria-hidden', 'aria-label', 'href', 'alt', 'src', 'start', 'value',
+                'data-math-source', 'data-latex-source', 'data-latex', 'data-tex', 'data-math',
+                'data-original-tex', 'encoding', 'data-markdown-copy', 'data-language',
+            ],
+        });
+    }
+
+    private flushContentMutations(): void {
+        // Range clones stay live through host edits. Drain synchronous edits
+        // before reusing any Markdown or rendered-unit evidence for the range.
+        if (this.contentObserver.takeRecords().length > 0) this.invalidateContent();
+    }
+
+    private invalidateContent(): void {
+        this.contentRevision += 1;
+        this.renderedUnitCandidates = new WeakMap();
     }
 
     private resolveRenderedAtomicUnitsCached(location: ContentSurfaceSelectionLocation): RenderedAtomicUnit[] {

@@ -59,12 +59,15 @@ const ROUND_IDENTITY_ATTRIBUTES = new Set([
     'data-dil-message-id',
 ]);
 
+const CHATGPT_TURN_STATE_ATTRIBUTE = 'data-talvt-turn-state';
+
 // ChatGPT changes its semantic stop/copy test id when streaming completes.
 // This locale-independent host attribute is the small lifecycle signal needed
 // to re-read the same typed turn without observing every text mutation.
 const HOST_LIFECYCLE_ATTRIBUTES = new Set([
     ...ROUND_IDENTITY_ATTRIBUTES,
     CHATGPT_ACTIVE_PAGE_ATTRIBUTE,
+    CHATGPT_TURN_STATE_ATTRIBUTE,
     'data-testid',
     'src', 'srcset', 'd', 'fill', 'stroke', 'viewBox', 'points', 'transform', 'width', 'height',
 ]);
@@ -111,6 +114,7 @@ function mutationAffectsHostPage(mutation: MutationRecord): boolean {
         const target = getElementForOwnershipCheck(mutation.target);
         if (!target || !mutation.attributeName) return false;
         if (mutation.attributeName === CHATGPT_ACTIVE_PAGE_ATTRIBUTE) return true;
+        if (mutation.attributeName === CHATGPT_TURN_STATE_ATTRIBUTE) return target.matches(ROUND_STRUCTURE_SELECTOR);
         if (isRichVisualAttributeMutation(mutation)) return true;
         if (ROUND_IDENTITY_ATTRIBUTES.has(mutation.attributeName)) {
             return target.matches(ROUND_STRUCTURE_SELECTOR)
@@ -179,6 +183,7 @@ function mutationAffectsRoundStructure(mutation: MutationRecord): boolean {
 
 export class ChatGPTPageIndex {
     private readonly options: ChatGPTPageIndexOptions;
+    private observationEnabled = true;
     private observer: MutationObserver | null = null;
     private observedRoot: ParentNode | null = null;
     private surfaceRoot: ParentNode | null = null;
@@ -198,10 +203,11 @@ export class ChatGPTPageIndex {
     }
 
     getSnapshot(): ChatGPTDomRoundRef[] {
+        if (!this.observationEnabled) return [];
         this.ensureObservedRoot();
         if (!this.snapshot) {
             this.snapshot = this.options.discover();
-            this.seedAssistantIdentityOwners(this.snapshot);
+            this.seedAssistantOwnersAndGeneration(this.snapshot);
         }
         return this.snapshot;
     }
@@ -238,16 +244,17 @@ export class ChatGPTPageIndex {
         return this.observationRevision;
     }
 
-    dispose(): void {
+    setObservationEnabled(enabled: boolean): void {
+        if (this.observationEnabled === enabled) return;
+        this.observationEnabled = enabled;
+        if (!enabled) this.clearObservedRoot();
+    }
+
+    private clearObservedRoot(): void {
         this.observer?.disconnect();
         this.observer = null;
         this.observedRoot = null;
         this.surfaceRoot = null;
-        this.roundSubscribers.clear();
-        this.mutationSubscribers.clear();
-        this.observationSubscribers.clear();
-        this.observationRevision = 0;
-        this.surfaceEpoch = 0;
         this.pageUrl = '';
         this.surfaceRouteKey = '';
         this.activeGenerationAssistantIds.clear();
@@ -255,7 +262,17 @@ export class ChatGPTPageIndex {
         this.invalidate();
     }
 
+    dispose(): void {
+        this.clearObservedRoot();
+        this.roundSubscribers.clear();
+        this.mutationSubscribers.clear();
+        this.observationSubscribers.clear();
+        this.observationRevision = 0;
+        this.surfaceEpoch = 0;
+    }
+
     private ensureObservedRoot(): void {
+        if (!this.observationEnabled) return;
         const currentRootIsConnected = Boolean(
             this.observedRoot
             && 'isConnected' in this.observedRoot
@@ -408,11 +425,18 @@ export class ChatGPTPageIndex {
         }
     }
 
-    private seedAssistantIdentityOwners(rounds: readonly ChatGPTDomRoundRef[]): void {
+    private seedAssistantOwnersAndGeneration(rounds: readonly ChatGPTDomRoundRef[]): void {
         for (const round of rounds) {
+            const owner = resolveAssistantIdentityOwner(round);
+            // During regeneration the old action row may outlive the global
+            // stop control. Read the local state while resolving this owner.
+            if (owner.getAttribute(CHATGPT_TURN_STATE_ATTRIBUTE) === 'streaming'
+                || (round.isStreaming && owner.querySelector('button[data-testid="stop-button"]'))) {
+                round.isGeneratingLocally = true;
+                round.isStreaming = true;
+            }
             const id = round.identity.assistantMessageId?.trim();
             if (!id) continue;
-            const owner = resolveAssistantIdentityOwner(round);
             if (!this.assistantIdByOwner.has(owner)) this.assistantIdByOwner.set(owner, id);
         }
     }
@@ -456,6 +480,7 @@ function mutationKinds(mutation: MutationRecord): ChatGPTHostObservationKind[] {
     if (mutation.type === 'characterData') return ['content'];
     if (mutation.type === 'attributes') {
         if (mutation.attributeName === CHATGPT_ACTIVE_PAGE_ATTRIBUTE) return ['structure'];
+        if (mutation.attributeName === CHATGPT_TURN_STATE_ATTRIBUTE) return ['lifecycle'];
         if (isRichVisualAttributeMutation(mutation)) return ['content'];
         if (mutation.attributeName === 'data-testid') {
             const current = getElementForOwnershipCheck(mutation.target)?.getAttribute('data-testid') ?? '';

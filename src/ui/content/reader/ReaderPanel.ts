@@ -1,7 +1,11 @@
+import { PersistentComments } from '../../../services/reader/persistentComments';
+import { getSelectionToolbarSize } from '../pageAnnotations/annotationActionButtonCss';
 import { normalizeReaderReadingStyle, type ReaderReadingStyle } from '../../../core/settings/readerStyle';
 import { normalizeSelectionToolbarActions } from '../../../core/settings/selectionToolbar';
 import { SHORTCUT_COMMAND_IDS, chordMatchesEvent, getEffectiveBinding, normalizeShortcutSettings, type ShortcutCommandId, type ShortcutSettings } from '../../../core/shortcuts';
 import type { HighlightColor } from '../../../contracts/highlights';
+import { getChatGPTConversationId } from '../../../contracts/chatgptConversationId';
+import { createConversationDocumentKeyV1 } from '../../../contracts/conversationContent';
 import { getShortcutPlatform, isShortcutEventEligible } from '../shortcuts/shortcutEventScope';
 import { readMarkDocumentTitle } from '../../../drivers/content/chatgpt/readMarkDocumentTitle';
 import type { Theme } from '../../../core/types/theme';
@@ -16,7 +20,7 @@ import {
     copyCanonicalMarkdownToClipboard,
     formatCanonicalMarkdownForCopy,
 } from '../../../services/copy/canonicalMarkdownCopy';
-import type { AppSettings } from '../../../core/settings/types';
+import type { AppSettings, ReaderSettingsPatch } from '../../../core/settings/types';
 import {
     DEFAULT_READER_BODY_FONT_SIZE_PX,
     DEFAULT_READER_CONTENT_MAX_WIDTH_PX,
@@ -99,6 +103,7 @@ import type {
 import { ReaderWorkflow } from './ReaderWorkflow';
 import { createReaderPanelViewModel } from './ReaderViewModel';
 import {
+    captureReaderReflow,
     getReaderScrollPositionKey,
     readReaderScrollProgress,
     restoreReaderScrollProgress,
@@ -110,6 +115,7 @@ import {
     renderReaderItem,
     renderReaderStickyBlock,
     renderReaderSurface,
+    updateReaderLayout,
     type ReaderRenderResult,
 } from './ReaderRendering';
 import { BrowserReaderHostAdapter, type ReaderHostAdapter } from './ReaderHostAdapter';
@@ -176,6 +182,24 @@ function readerAnnotationDocumentKeyOrNull(document: ReaderAnnotationDocument | 
     return document ? readerAnnotationDocumentKey(document) : null;
 }
 
+function isLocalAnswerPromotion(previous: ReaderItem, next: ReaderItem, document: ReaderAnnotationDocument | null): boolean {
+    const local = previous.meta;
+    const canonical = next.meta;
+    const conversationId = document?.conversationId;
+    if (!conversationId || local?.platformId !== 'chatgpt' || canonical?.platformId !== 'chatgpt'
+        || local.documentKey || local.position !== 0 || !local.assistantMessageId
+        || !local.url || !canonical.url || !canonical.position) return false;
+    return local.assistantMessageId === canonical.assistantMessageId
+        && previous.id === next.id
+        && getChatGPTConversationId(local.url) === conversationId
+        && getChatGPTConversationId(canonical.url) === conversationId
+        && canonical.documentKey === createConversationDocumentKeyV1('chatgpt', conversationId)
+        && previous.userPrompt === next.userPrompt
+        && typeof previous.content === 'string' && previous.content === next.content
+        && previous.sourceContent === next.sourceContent
+        && !previous.richBlocks?.length && !next.richBlocks?.length;
+}
+
 export class ReaderPanel {
     private overlaySession: OverlaySession | null = null;
     private readonly commentPopover = new ReaderCommentPopover();
@@ -193,6 +217,7 @@ export class ReaderPanel {
     private tooltipDelegate: TooltipDelegate | null = null;
     private contentRenderToken = 0;
     private pagerCloseTimer: number | null = null;
+    private pagerEvents: AbortController | null = null;
     private readingStyle: ReaderReadingStyle = 'modern';
     private showImagesInReader = true;
     private richContentController: AbortController | null = null;
@@ -218,6 +243,10 @@ export class ReaderPanel {
     private readerBodyEl: HTMLElement | null = null;
     private onReaderBodyScroll: (() => void) | null = null;
     private outlineScrollFrame: number | null = null;
+    private outlineMarkdownRoot: HTMLElement | null = null;
+    private outlineHeadings = new Map<string, HTMLElement | null>();
+    private outlineButtons = new Map<string, HTMLElement>();
+    private activeOutlineButton: HTMLElement | null = null;
     private readerScrollRestoreFrame: number | null = null;
     private restoringReaderScrollPosition = false;
     private readonly readerScrollProgress = new Map<string, number>();
@@ -235,9 +264,8 @@ export class ReaderPanel {
     private annotationDocument: ReaderAnnotationDocument | null = null;
     private readonly highlights = new HighlightSession(() => this.syncCommentUi(), () => this.notify(t('highlightLoadFailed')));
     private highlightSaving = false;
-    private persistentComments = new Map<string, ReaderCommentRecord[]>();
+    private readonly persistentComments = new PersistentComments(readerAnnotationsClient);
     private persistentCommentsLoaded = false;
-    private annotationLoadGeneration = 0;
     private showGeneration = 0;
     private unsubscribeAnnotationChanges: (() => void) | null = null;
     private readonly focusLifecycle = new SurfaceFocusLifecycle();
@@ -270,10 +298,18 @@ export class ReaderPanel {
 
     setAppearance(snapshot: AppearanceSnapshot): void {
         if (areAppearanceSnapshotsEqual(this.appearance, snapshot)) return;
+        const fontChanged = this.appearance.overrides.baseFontScale !== snapshot.overrides.baseFontScale;
+        const restore = fontChanged && this.state.visible ? this.captureLayoutPosition() : undefined;
         this.appearance = snapshot;
         this.overlaySession?.setAppearance(snapshot);
         this.commentPopover.setAppearance(snapshot);
-        if (this.state.visible) this.render();
+        // Rebuilding the shell would discard native selections and unsent drafts in footer actions.
+        if (this.state.visible && fontChanged) {
+            restore?.();
+            this.settingsPopover.reposition();
+            this.syncActiveOutlineFromScroll();
+            this.syncCommentUi();
+        }
     }
 
     isVisible(): boolean {
@@ -301,7 +337,7 @@ export class ReaderPanel {
         }
         const itemIndex = this.workflow.items.findIndex((item) => (
             (Boolean(assistantMessageId) && item.meta?.assistantMessageId === assistantMessageId)
-            || item.id === this.persistentComments.get(item.id)?.find((record) => record.id === annotationId)?.itemId
+            || this.persistentComments.forItem(item.id).some(record => record.id === annotationId)
         ));
         if (itemIndex < 0) return false;
         if (itemIndex !== this.workflow.index) {
@@ -347,7 +383,7 @@ export class ReaderPanel {
         if (this.state.contentMaxWidthPx === next) return;
         this.state.contentMaxWidthPx = next;
         this.settingsPopover.updateSettings(this.getReaderSettingsSnapshot());
-        if (this.state.visible) this.render();
+        this.syncReadingLayout();
     }
 
     setShowOutlineInReader(enabled: boolean): void {
@@ -400,7 +436,6 @@ export class ReaderPanel {
         this.renderCodeInReader = normalized.renderCodeInReader;
         this.showImagesInReader = normalized.showImagesInReader;
         this.readingStyle = normalized.readingStyle;
-        this.applyReadingStyle(true);
         this.state.showOutlineInReader = normalized.showOutlineInReader;
         this.state.defaultOpenMode = normalized.defaultOpenMode;
         this.state.panelSizeRatio = normalized.panelSizeRatio;
@@ -411,13 +446,12 @@ export class ReaderPanel {
         this.syncReaderSettingsSurfaces();
         this.syncTransientCommentUi();
         if (this.state.visible) {
-            if (this.state.fullscreen && this.state.defaultOpenMode === 'panel') {
+            if (previous.defaultOpenMode !== normalized.defaultOpenMode && normalized.defaultOpenMode === 'panel') {
                 this.state.fullscreen = false;
             }
             const needsContentRender = previous.renderCodeInReader !== normalized.renderCodeInReader
                 || previous.showImagesInReader !== normalized.showImagesInReader;
-            const needsShellRender = needsContentRender
-                || previous.showOutlineInReader !== normalized.showOutlineInReader
+            const layoutChanged = previous.readingStyle !== normalized.readingStyle
                 || previous.defaultOpenMode !== normalized.defaultOpenMode
                 || previous.panelSizeRatio.widthRatio !== normalized.panelSizeRatio.widthRatio
                 || previous.panelSizeRatio.heightRatio !== normalized.panelSizeRatio.heightRatio
@@ -425,8 +459,10 @@ export class ReaderPanel {
                 || previous.contentMaxWidthPx !== normalized.contentMaxWidthPx;
             if (needsContentRender) {
                 void this.renderCurrentContent();
-            } else if (needsShellRender) {
+            } else if (previous.showOutlineInReader !== normalized.showOutlineInReader) {
                 this.render();
+            } else if (layoutChanged) {
+                this.syncReadingLayout();
             }
         }
     }
@@ -454,9 +490,13 @@ export class ReaderPanel {
         this.resolveRichContent = options?.resolveRichContent ?? prepareReaderRichContent;
         if (!this.closing) this.saveCurrentReaderScrollPosition();
         this.cancelPendingReaderScrollRestore();
-        this.focusLifecycle.capture();
         if (this.overlaySession && this.closing && !this.overlaySession.cancelSurfaceClose()) {
             this.unmount();
+        }
+        if (!this.overlaySession) this.focusLifecycle.capture();
+        // A live appearance update during annotation hydration must win over the opening theme.
+        if (this.appearance.theme !== theme) {
+            this.setAppearance(createAppearanceSnapshot(theme, this.appearance.overrides));
         }
         const generation = ++this.showGeneration;
         this.workflow.open(items, startIndex, options);
@@ -466,10 +506,9 @@ export class ReaderPanel {
         this.highlights.bind(nextAnnotationDocument);
         if (documentChanged) {
             if (this.overlaySession) this.commentPopover.close(this.overlaySession.shadow, false);
-            this.annotationLoadGeneration += 1;
             this.unsubscribeAnnotationChanges?.();
             this.unsubscribeAnnotationChanges = null;
-            this.persistentComments.clear();
+            this.persistentComments.bind(nextAnnotationDocument);
             this.persistentCommentsLoaded = false;
         }
         if (this.annotationDocument && !this.unsubscribeAnnotationChanges) {
@@ -488,10 +527,6 @@ export class ReaderPanel {
             await this.loadPersistentComments(this.annotationDocument);
         }
         if (generation !== this.showGeneration) return;
-        if (this.appearance.theme !== theme) {
-            this.appearance = createAppearanceSnapshot(theme, this.appearance.overrides);
-            this.commentPopover.setAppearance(this.appearance);
-        }
         this.state.visible = true;
         this.state.fullscreen = this.state.defaultOpenMode === 'fullscreen';
         this.state.renderedHtml = '';
@@ -509,13 +544,6 @@ export class ReaderPanel {
         this.motionNeedsOpen = !this.overlaySession;
         this.mount();
         this.render(false);
-        this.overlaySession?.syncKeyboardScope({
-            root: this.overlaySession?.host ?? this.host.document.body,
-            onEscape: () => this.handleEscape(),
-            stopPropagationAll: true,
-            ignoreEscapeWhileComposing: true,
-            trapTabWithin: this.overlaySession?.surfaceRoot.querySelector<HTMLElement>('.panel-window') ?? this.overlaySession?.host ?? undefined,
-        });
 
         await this.renderCurrentContent();
         if (this.workflow.options.profile === 'conversation-reader' && this.overlaySession) {
@@ -528,8 +556,14 @@ export class ReaderPanel {
     }
 
     async appendItem(item: ReaderItem): Promise<void> {
-        this.workflow.append(item);
+        this.workflow.append([item]);
         this.render();
+    }
+
+    appendItems(items: readonly ReaderItem[]): void {
+        if (!this.isShowingConversationReader() || !this.workflow.currentItem || items.length === 0) return;
+        this.workflow.append(items);
+        this.syncPagination();
     }
 
     async replaceItems(items: ReaderItem[], options?: ReaderPanelReplaceItemsOptions): Promise<void> {
@@ -549,6 +583,17 @@ export class ReaderPanel {
             }
         }
         this.cancelPendingReaderScrollRestore();
+        // An immediately opened local answer may join the pool while the user is typing.
+        // Refresh its controls and annotations without moving the live draft to another item.
+        if (options?.preserveCurrentIdentity && previousItem && nextItem && this.state.renderedHtml
+            && isLocalAnswerPromotion(previousItem, nextItem, this.annotationDocument)
+            && this.overlaySession?.surfaceRoot.querySelector('[data-role="footer-left-actions"] > .send-popover textarea')) {
+            this.renderActions('header');
+            this.syncPagination();
+            this.syncCommentUi();
+            this.syncCommentControls();
+            return;
+        }
         this.state.renderedHtml = '';
         this.state.renderedMarkdownSource = '';
         this.state.renderedAtomicUnits = [];
@@ -620,6 +665,7 @@ export class ReaderPanel {
             theme: this.appearance.theme,
             themeOverrides: this.appearance.overrides,
             surfaceCss: getReaderSurfaceCss(),
+            modalStyles: 'in-panel',
             lockScroll: true,
             surfaceStyleId: 'aimd-reader-panel-structure',
             overlayStyleId: 'aimd-reader-panel-overlay-extra',
@@ -651,6 +697,8 @@ export class ReaderPanel {
         session.surfaceRoot.addEventListener('dragend', this.onSurfaceDragEnd);
 
         this.onKeyDown = (event: KeyboardEvent) => {
+            // Send handles draft dismissal locally but still shares Reader's prompt shortcuts.
+            if (event.key === 'Escape' && event.composedPath().some(node => node instanceof HTMLElement && node.classList.contains('send-popover'))) return;
             const pages = session.surfaceRoot.querySelector<HTMLElement>('.reader-pages:not([hidden])');
             const input = event.composedPath().find(node => node instanceof HTMLInputElement && node.dataset.role === 'reader-page-input') as HTMLInputElement | undefined;
             if (input && (event.key === 'Enter' || (event.key === 'Escape' && !pages))) {
@@ -671,7 +719,7 @@ export class ReaderPanel {
                 this.tooltipDelegate?.hide();
                 return;
             }
-            // Surface input isolation stops bubbling before the host Escape scope.
+            // The pager and Reader shortcuts handle Escape before the bubbling dialog scope.
             if (event.key === 'Escape' && isShortcutEventEligible(event, { owner: session.host, allowEditable: true })) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -725,13 +773,14 @@ export class ReaderPanel {
     }
 
     private unmount(): void {
-        this.clearPagerCloseTimer();
+        this.clearPagerInteraction();
         this.clearRichContentAssets();
         this.showGeneration += 1;
-        this.annotationLoadGeneration += 1;
         this.unsubscribeAnnotationChanges?.();
         this.unsubscribeAnnotationChanges = null;
         this.highlights.dispose();
+        this.persistentComments.bind(null);
+        this.annotationDocument = null;
         this.persistentCommentsLoaded = false;
         if (this.overlaySession?.host && this.onKeyDown) {
             this.overlaySession.host.removeEventListener('keydown', this.onKeyDown, true);
@@ -778,6 +827,10 @@ export class ReaderPanel {
         this.onShadowCopy = null;
         this.cancelPendingReaderScrollRestore();
         this.clearReaderBodyScrollListener();
+        this.outlineMarkdownRoot = null;
+        this.outlineHeadings.clear();
+        this.outlineButtons.clear();
+        this.activeOutlineButton = null;
         this.renderedAtomicElements = [];
         this.commentSelectionSnapshot = null;
         this.commentPersistentLayer = null;
@@ -803,9 +856,9 @@ export class ReaderPanel {
         this.tooltipDelegate = null;
         this.unsubscribeLocale?.();
         this.unsubscribeLocale = null;
-        this.focusLifecycle.restore(this.host.document);
         this.overlaySession?.unmount();
         this.overlaySession = null;
+        this.focusLifecycle.restore(this.host.document);
         this.closing = false;
         this.motionNeedsOpen = false;
     }
@@ -877,6 +930,8 @@ export class ReaderPanel {
     }
 
     private handleSurfacePointerDown(event: PointerEvent): void {
+        // Moving focus into the header after a pointer selection starts can clear it in Firefox.
+        this.focusLifecycle.cancelPendingFocus();
         const target = event.target as HTMLElement | null;
         const dragHandle = target?.closest<HTMLElement>('[data-action="reader-sticky-drag"]');
         if (dragHandle) {
@@ -931,6 +986,7 @@ export class ReaderPanel {
         const startWidth = rect.width;
         const startHeight = rect.height;
         const previousRatio = normalizeReaderPanelSizeRatio(this.state.panelSizeRatio);
+        const restorePosition = this.captureLayoutPosition();
         let nextRatio = previousRatio;
 
         const onMove = (moveEvent: PointerEvent) => {
@@ -951,14 +1007,16 @@ export class ReaderPanel {
             this.panelResizeCleanup = null;
             this.state.panelSizeRatio = nextRatio;
             this.settingsPopover.updateSettings(this.getReaderSettingsSnapshot());
-            this.render();
+            this.syncReadingLayout(restorePosition);
             void (async () => {
                 try {
                     await this.settingsController?.onChange({ panelSizeRatio: nextRatio });
                 } catch (error) {
-                    this.state.panelSizeRatio = previousRatio;
-                    this.settingsPopover.updateSettings(this.getReaderSettingsSnapshot());
-                    this.render();
+                    if (this.state.panelSizeRatio === nextRatio) {
+                        this.state.panelSizeRatio = previousRatio;
+                        this.settingsPopover.updateSettings(this.getReaderSettingsSnapshot());
+                        this.syncReadingLayout();
+                    }
                     this.reportReaderSettingsWriteError(error);
                 }
             })();
@@ -1185,20 +1243,23 @@ export class ReaderPanel {
         if (!item || !lease || !controller || !root) return;
         const current = () => !controller.signal.aborted && this.workflow.currentItem === item && token === this.contentRenderToken;
         for (const image of root.querySelectorAll<HTMLImageElement>('img[data-aimd-rich-block]')) {
+            if (this.richImageListeners.has(image)) continue;
             const block = item.richBlocks?.find(candidate => candidate.id === image.dataset.aimdRichBlock);
-            if (!block || this.richImageListeners.has(image)
-                || !lease.assets.some(asset => asset.blockId === block.id && asset.url === image.getAttribute('src'))) continue;
+            const source = image.getAttribute('src');
+            const asset = lease.assets.find(asset => asset.blockId === block?.id && (asset.url === source || asset.pngFallbackUrl === source));
+            if (!block || !asset) continue;
             this.richImageListeners.add(image);
             image.addEventListener('load', () => { if (current()) this.syncCommentUi(); }, { once: true, signal: controller.signal });
             image.addEventListener('error', () => {
-                if (!current()) return;
-                fallbackReaderRichSlot(root, block);
+                if (!current() || !root.contains(image)) return;
+                const png = image.getAttribute('src') === asset.url ? asset.pngFallbackUrl : undefined;
+                fallbackReaderRichSlot(root, block, png);
                 const markup = this.host.document.createElement('div');
                 markup.innerHTML = this.state.renderedHtml;
-                fallbackReaderRichSlot(markup, block);
+                fallbackReaderRichSlot(markup, block, png);
                 this.state.renderedHtml = markup.innerHTML;
                 this.syncCommentUi();
-            }, { once: true, signal: controller.signal });
+            }, { signal: controller.signal });
         }
     }
 
@@ -1312,26 +1373,35 @@ export class ReaderPanel {
             : this.getLabel('runtimeRequestFailedTitle', 'AI-MarkDone could not save this setting'));
     }
 
-    private applyReadingStyle(refreshComments = false): void {
-        const panel = this.overlaySession?.surfaceRoot.querySelector<HTMLElement>('.panel-window--reader');
-        const changed = panel && panel.dataset.readingStyle !== this.readingStyle;
-        if (panel) panel.dataset.readingStyle = this.readingStyle;
-        if (changed && refreshComments) this.syncCommentUi();
+    private captureLayoutPosition(): (() => void) | undefined {
+        const body = this.getReaderBody();
+        const root = this.getMarkdownRoot();
+        return body && root ? captureReaderReflow(body, root) : undefined;
     }
 
-    private applyReaderSettingsPatch(patch: Partial<AppSettings['reader']>): void {
+    /** Typography and window geometry do not change the content or its action owners. */
+    private syncReadingLayout(restore = this.captureLayoutPosition()): void {
+        const panel = this.overlaySession?.surfaceRoot.querySelector<HTMLElement>('.panel-window--reader');
+        if (!panel || !this.state.visible || this.closing) return;
+        this.cancelPendingReaderScrollRestore();
+        panel.dataset.readingStyle = this.readingStyle;
+        updateReaderLayout(panel, this.state, (key, fallback) => this.getLabel(key, fallback));
+        restore?.();
+        this.saveCurrentReaderScrollPosition();
+        this.settingsPopover.reposition();
+        this.syncActiveOutlineFromScroll();
+        this.syncCommentUi();
+    }
+
+    private applyReaderSettingsPatch(patch: ReaderSettingsPatch): void {
         if (patch.readingStyle !== undefined) {
             this.readingStyle = normalizeReaderReadingStyle(patch.readingStyle);
-            this.applyReadingStyle(true);
-            if (Object.keys(patch).length === 1) return;
         }
         if (typeof patch.renderCodeInReader !== 'undefined') {
             this.renderCodeInReader = Boolean(patch.renderCodeInReader);
-            void this.renderCurrentContent();
         }
         if (typeof patch.showImagesInReader !== 'undefined') {
             this.showImagesInReader = Boolean(patch.showImagesInReader);
-            void this.renderCurrentContent();
         }
         if (typeof patch.showOutlineInReader !== 'undefined') {
             this.state.showOutlineInReader = Boolean(patch.showOutlineInReader);
@@ -1353,9 +1423,15 @@ export class ReaderPanel {
             this.state.contentMaxWidthPx = normalizeReaderContentMaxWidthPx(patch.contentMaxWidthPx);
         }
         if (typeof patch.commentExport !== 'undefined') {
-            this.commentExportSettings = normalizeReaderCommentExportSettings(patch.commentExport);
+            this.commentExportSettings = normalizeReaderCommentExportSettings({ ...this.commentExportSettings, ...patch.commentExport });
         }
-        this.render();
+        if (patch.renderCodeInReader !== undefined || patch.showImagesInReader !== undefined) {
+            void this.renderCurrentContent();
+        } else if (patch.showOutlineInReader !== undefined) {
+            this.render();
+        } else {
+            this.syncReadingLayout();
+        }
     }
 
     private syncReaderSettingsSurfaces(): void {
@@ -1415,7 +1491,7 @@ export class ReaderPanel {
         const scrollTop = preserveScrollTop ? currentBody?.scrollTop ?? 0 : 0;
         this.state.stickyWidthPx = this.clampStickyWidth(this.state.stickyWidthPx);
         const viewModel = createReaderPanelViewModel({
-            workflow: this.workflow.snapshot(),
+            options: this.workflow.options,
             display: {
                 fullscreen: this.state.fullscreen,
                 panelSizeRatio: this.state.panelSizeRatio,
@@ -1445,21 +1521,24 @@ export class ReaderPanel {
                 (key, fallback, substitutions) => this.getLabel(key, fallback, substitutions),
             ),
         );
-        this.applyReadingStyle();
+        panel.dataset.readingStyle = this.readingStyle;
         this.settingsPopover.reposition();
-        this.overlaySession.syncKeyboardScope({
-            root: this.overlaySession.host,
-            onEscape: () => this.handleEscape(),
-            stopPropagationAll: true,
-            ignoreEscapeWhileComposing: true,
-            trapTabWithin: panel ?? this.overlaySession.host,
-        });
+        // A refresh of the same panel must not jump ahead of an open child dialog.
+        if (isNewPanel) {
+            this.overlaySession.syncKeyboardScope({
+                root: this.overlaySession.host,
+                onEscape: () => this.handleEscape(),
+                trapTabWithin: panel,
+            });
+        }
         restoreCommentEditor(panel);
         if (this.motionNeedsOpen && (isNewBackdrop || isNewPanel)) {
             this.overlaySession.openSurface({ surface: panel, backdrop });
             this.focusLifecycle.scheduleInitialFocus({
                 surface: panel,
+                // Announce the document before its actions, without preselecting Copy or Open.
                 selectors: [
+                    '.panel-header__meta--reader',
                     '[data-action="reader-open-conversation"]',
                     '[data-action="reader-copy"]',
                     '[data-action="reader-fullscreen"]',
@@ -1470,9 +1549,10 @@ export class ReaderPanel {
         }
 
         this.renderActions();
-        this.renderDots();
+        this.syncPagination();
         this.tooltipDelegate?.refresh(this.overlaySession.shadow);
         this.syncAtomicMarkup();
+        this.captureOutlineReferences();
         this.syncOutlineActiveState();
         this.applyAtomicSelectionState();
         this.syncCommentUi();
@@ -1487,7 +1567,7 @@ export class ReaderPanel {
         }
     }
 
-    private renderActions(): void {
+    private renderActions(scope: 'all' | 'header' = 'all'): void {
         if (!this.overlaySession) return;
 
         const headerSlot = this.overlaySession.surfaceRoot.querySelector<HTMLElement>('[data-role="header-custom-actions"]');
@@ -1495,10 +1575,11 @@ export class ReaderPanel {
         if (!headerSlot || !footerSlot) return;
 
         headerSlot.replaceChildren();
-        footerSlot.replaceChildren();
+        if (scope === 'all') footerSlot.replaceChildren();
 
         const ctx = this.getActionContext();
         for (const action of this.workflow.options.actions) {
+            if (scope === 'header' && action.placement === 'footer_left') continue;
             const active = ctx ? Boolean(action.isActive?.(ctx)) : false;
             const enabled = ctx ? action.isEnabled?.(ctx) !== false : true;
             const button = this.host.document.createElement('button');
@@ -1536,33 +1617,38 @@ export class ReaderPanel {
         }
     }
 
-    private renderDots(): void {
-        this.clearPagerCloseTimer();
-        if (!this.overlaySession) return;
-
-        const dots = this.overlaySession.surfaceRoot.querySelector<HTMLElement>('.reader-dots');
-        if (!dots) return;
-
+    private syncPagination(): void {
+        this.clearPagerInteraction();
+        const root = this.overlaySession?.surfaceRoot;
+        if (!root) return;
         const total = this.workflow.items.length;
         const activeIndex = this.workflow.index;
-        dots.replaceChildren();
-
-        if (!this.workflow.options.showNav || total <= 0) {
-            const footerCenter = this.overlaySession.surfaceRoot.querySelector<HTMLElement>('.reader-footer__center');
-            if (footerCenter) footerCenter.style.display = 'none';
-            return;
+        const page = total > 0 ? activeIndex + 1 : 0;
+        const counter = root.querySelector('.reader-header-page');
+        const jumpTotal = root.querySelector('.reader-page-jump span');
+        const input = root.querySelector<HTMLInputElement>('[data-role="reader-page-input"]');
+        const previous = root.querySelector<HTMLButtonElement>('[data-action="reader-prev"]');
+        const next = root.querySelector<HTMLButtonElement>('[data-action="reader-next"]');
+        if (counter) counter.textContent = `${page}/${total}`;
+        if (jumpTotal) jumpTotal.textContent = `/ ${total}`;
+        if (input) {
+            input.defaultValue = String(page);
+            input.disabled = total === 0;
         }
+        if (previous) previous.disabled = activeIndex <= 0;
+        if (next) next.disabled = activeIndex >= total - 1;
 
-        const footerCenter = this.overlaySession.surfaceRoot.querySelector<HTMLElement>('.reader-footer__center');
-        if (footerCenter) footerCenter.style.display = '';
+        const dots = root.querySelector<HTMLElement>('.reader-dots');
+        const footerCenter = root.querySelector<HTMLElement>('.reader-footer__center');
+        if (!dots || !footerCenter) return;
+        const showNav = this.workflow.options.showNav && total > 0;
+        footerCenter.style.display = showNav ? '' : 'none';
+        dots.replaceChildren();
+        root.querySelector('.reader-pages')?.remove();
+        if (!showNav) return;
 
         dots.style.setProperty('--_reader-dot-size', 'calc(var(--aimd-space-5) / 2)');
         dots.style.setProperty('--_reader-dot-gap', 'calc(var(--aimd-space-5) / 2)');
-        this.overlaySession.surfaceRoot.querySelector('.reader-pages')?.remove();
-        if (footerCenter) {
-            footerCenter.onpointerenter = null;
-            footerCenter.onpointerleave = null;
-        }
 
         const maxPageDots = 10;
         if (total <= maxPageDots) {
@@ -1606,7 +1692,7 @@ export class ReaderPanel {
             appendDotRange(start, end);
         });
 
-        if (footerCenter && dots.querySelector('.reader-ellipsis')) {
+        if (dots.querySelector('.reader-ellipsis')) {
             const pages = this.host.document.createElement('div');
             pages.className = 'reader-pages';
             pages.hidden = true;
@@ -1640,20 +1726,26 @@ export class ReaderPanel {
                 }
                 pages.hidden = false;
                 const header = this.overlaySession?.surfaceRoot.querySelector('.panel-header');
-                const availableHeight = footerCenter.getBoundingClientRect().top - (header?.getBoundingClientRect().bottom ?? 0);
+                // The pager is positioned against the entire footer, even when the controls wrap.
+                const footer = footerCenter.closest('.reader-footer') ?? footerCenter;
+                const availableHeight = footer.getBoundingClientRect().top - (header?.getBoundingClientRect().bottom ?? 0);
                 if (availableHeight > 0) pages.style.setProperty('--_reader-pages-max-height', `${availableHeight}px`);
                 if (wasHidden) pages.querySelector<HTMLElement>('.reader-dot--active')?.scrollIntoView?.({ block: 'nearest' });
             };
-            footerCenter.addEventListener('pointerenter', open);
-            footerCenter.addEventListener('focusin', open);
-            footerCenter.onpointerleave = () => {
+            this.pagerEvents = new AbortController();
+            const signal = this.pagerEvents.signal;
+            footerCenter.addEventListener('pointerenter', open, { signal });
+            footerCenter.addEventListener('focusin', open, { signal });
+            footerCenter.addEventListener('pointerleave', () => {
                 this.clearPagerCloseTimer();
                 this.pagerCloseTimer = this.host.window.setTimeout(() => {
                     this.pagerCloseTimer = null;
                     if (!pages.contains(this.overlaySession?.shadow.activeElement ?? null)) pages.hidden = true;
                 }, 400);
-            };
-            footerCenter.addEventListener('focusout', (event) => { if (!footerCenter.contains(event.relatedTarget as Node | null)) pages.hidden = true; });
+            }, { signal });
+            footerCenter.addEventListener('focusout', (event) => {
+                if (!footerCenter.contains(event.relatedTarget as Node | null)) pages.hidden = true;
+            }, { signal });
         }
         this.scrollActiveDotIntoView();
     }
@@ -1661,6 +1753,12 @@ export class ReaderPanel {
     private clearPagerCloseTimer(): void {
         if (this.pagerCloseTimer !== null) this.host.window.clearTimeout(this.pagerCloseTimer);
         this.pagerCloseTimer = null;
+    }
+
+    private clearPagerInteraction(): void {
+        this.clearPagerCloseTimer();
+        this.pagerEvents?.abort();
+        this.pagerEvents = null;
     }
 
     private createDot(index: number, active: boolean): HTMLButtonElement {
@@ -1698,7 +1796,7 @@ export class ReaderPanel {
 
     private toggleFullscreen(): void {
         this.state.fullscreen = !this.state.fullscreen;
-        this.render();
+        this.syncReadingLayout();
     }
 
     private getActionContext(): ReaderPanelActionContext | null {
@@ -1936,7 +2034,7 @@ export class ReaderPanel {
         const markdownRoot = this.getMarkdownRoot();
         if (!body || !markdownRoot) return;
 
-        const target = markdownRoot.querySelector<HTMLElement>(`[data-aimd-unit-id="${outlineId}"]`);
+        const target = this.readOutlineHeading(markdownRoot, outlineId);
         if (!target) return;
 
         const bodyRect = body.getBoundingClientRect();
@@ -1960,14 +2058,21 @@ export class ReaderPanel {
         const threshold = bodyTop + this.getTokenSize('--aimd-space-6', 24);
         let activeId = this.state.outlineItems[0]?.id ?? '';
 
-        for (const item of this.state.outlineItems) {
-            const heading = markdownRoot.querySelector<HTMLElement>(`[data-aimd-unit-id="${item.id}"]`);
-            if (!heading) continue;
-            if (heading.getBoundingClientRect().top <= threshold) {
-                activeId = item.id;
-                continue;
+        // Headings follow document order. Their coordinates can change after reflow,
+        // so probe the live nodes and skip missing headings without caching offsets.
+        const items = this.state.outlineItems;
+        let low = 0, high = items.length;
+        while (low < high) {
+            const mid = (low + high) >>> 1;
+            let index = mid;
+            let heading = this.readOutlineHeading(markdownRoot, items[index]!.id);
+            while (!heading && index > low) heading = this.readOutlineHeading(markdownRoot, items[--index]!.id);
+            if (heading && heading.getBoundingClientRect().top > threshold) {
+                high = index;
+            } else {
+                if (heading) activeId = items[index]!.id;
+                low = mid + 1;
             }
-            break;
         }
 
         this.setActiveOutlineId(activeId);
@@ -1985,9 +2090,38 @@ export class ReaderPanel {
     private syncOutlineActiveState(): void {
         const root = this.overlaySession?.surfaceRoot;
         if (!root) return;
-        root.querySelectorAll<HTMLElement>('.reader-outline-rail__item').forEach((item) => {
-            item.dataset.active = item.dataset.outlineId === this.state.activeOutlineId ? '1' : '0';
-        });
+        if (this.activeOutlineButton && !this.activeOutlineButton.isConnected) this.captureOutlineReferences();
+        const active = this.outlineButtons.get(this.state.activeOutlineId) ?? null;
+        if (active === this.activeOutlineButton) return;
+        if (this.activeOutlineButton) this.activeOutlineButton.dataset.active = '0';
+        if (active) active.dataset.active = '1';
+        this.activeOutlineButton = active;
+    }
+
+    private captureOutlineReferences(): void {
+        const root = this.overlaySession?.surfaceRoot;
+        const markdownRoot = this.getMarkdownRoot();
+        this.outlineMarkdownRoot = markdownRoot;
+        this.outlineHeadings.clear();
+        this.outlineButtons.clear();
+        this.activeOutlineButton = null;
+        if (!root || !markdownRoot) return;
+        // A Reader render replaces the owned subtree even when its outer panel
+        // stays mounted. Resolve headings on demand within that render so the
+        // cache does not move all heading lookups into first-open work.
+        for (const button of root.querySelectorAll<HTMLElement>('.reader-outline-rail__item')) {
+            this.outlineButtons.set(button.dataset.outlineId ?? '', button);
+            if (button.dataset.active === '1') this.activeOutlineButton = button;
+        }
+    }
+
+    private readOutlineHeading(markdownRoot: HTMLElement, id: string): HTMLElement | null {
+        if (this.outlineMarkdownRoot !== markdownRoot) this.captureOutlineReferences();
+        const heading = this.outlineHeadings.get(id);
+        if (heading?.isConnected && markdownRoot.contains(heading) && heading.dataset.aimdUnitId === id) return heading;
+        const replacement = markdownRoot.querySelector<HTMLElement>(`[data-aimd-unit-id="${id}"]`);
+        this.outlineHeadings.set(id, replacement);
+        return replacement;
     }
 
     private getCommentOverlay(): HTMLElement | null {
@@ -2011,25 +2145,12 @@ export class ReaderPanel {
     }
 
     private async loadPersistentComments(document: ReaderAnnotationDocument): Promise<boolean> {
-        const generation = ++this.annotationLoadGeneration;
-        const result = await readerAnnotationsClient.list(document);
-        if (generation !== this.annotationLoadGeneration
-            || readerAnnotationDocumentKeyOrNull(this.annotationDocument) !== readerAnnotationDocumentKey(document)) return false;
-        if (!result.ok) {
-            this.persistentCommentsLoaded = true;
-            this.notify(this.getLabel('readerCommentPersistenceUnavailable', 'Annotations could not be loaded.'));
-            return false;
-        }
-        this.persistentComments.clear();
-        for (const entry of result.data?.entries ?? []) {
-            if (readerAnnotationDocumentKey(entry.document) !== readerAnnotationDocumentKey(document)) continue;
-            const record = fromReaderAnnotationRecord(entry.annotation, entry.document);
-            const bucket = this.persistentComments.get(record.itemId) ?? [];
-            bucket.push(record);
-            this.persistentComments.set(record.itemId, bucket);
-        }
+        const result = await this.persistentComments.load(document);
+        if (result === 'stale') return false;
         this.persistentCommentsLoaded = true;
-        return true;
+        if (result === 'ready') return true;
+        this.notify(this.getLabel('readerCommentPersistenceUnavailable', 'Annotations could not be loaded.'));
+        return false;
     }
 
     private getAnnotationTarget(item: ReaderItem): ReaderAnnotationTarget | null {
@@ -2043,20 +2164,6 @@ export class ReaderPanel {
         };
     }
 
-    private setPersistentComment(record: ReaderCommentRecord): void {
-        const bucket = this.persistentComments.get(record.itemId) ?? [];
-        const index = bucket.findIndex((entry) => entry.id === record.id);
-        if (index >= 0) bucket[index] = { ...record };
-        else bucket.push({ ...record });
-        this.persistentComments.set(record.itemId, bucket);
-    }
-
-    private removePersistentComment(record: ReaderCommentRecord): void {
-        const next = (this.persistentComments.get(record.itemId) ?? []).filter((entry) => entry.id !== record.id);
-        if (next.length > 0) this.persistentComments.set(record.itemId, next);
-        else this.persistentComments.delete(record.itemId);
-    }
-
     private async persistNewComment(record: ReaderCommentRecord, document = this.annotationDocument): Promise<void> {
         const item = this.getCurrentItem();
         const target = record.target ?? (item ? this.getAnnotationTarget(item) : null);
@@ -2067,15 +2174,9 @@ export class ReaderPanel {
             this.syncCommentControls();
             return;
         }
-        const annotation = toReaderAnnotationRecord(record, target);
-        const result = await readerAnnotationsClient.create(readMarkDocumentTitle(document), annotation);
-        if (!result.ok || !result.data.annotation) {
-            throw new Error(result.ok ? 'Annotation save returned no annotation' : result.message);
-        }
-        const saved = fromReaderAnnotationRecord(result.data.annotation, document);
-        if (readerAnnotationDocumentKeyOrNull(this.annotationDocument) !== readerAnnotationDocumentKey(document)) return;
-        this.setPersistentComment(saved);
-        this.activeCommentId = saved.id;
+        const saved = await this.persistentComments.save(readMarkDocumentTitle(document), record, target, 'create');
+        if (!saved.applied) return;
+        this.activeCommentId = saved.record.id;
         this.syncCommentUi();
         this.syncCommentControls();
     }
@@ -2087,12 +2188,7 @@ export class ReaderPanel {
             saveReaderComment(READER_COMMENT_SCOPE_ID, record);
             return;
         }
-        const annotation = toReaderAnnotationRecord(record, record.target ?? target);
-        const result = await readerAnnotationsClient.update(readMarkDocumentTitle(document), annotation, record.revision);
-        if (!result.ok || !result.data.annotation) {
-            throw new Error(result.ok ? 'Annotation update returned no annotation' : result.message);
-        }
-        if (readerAnnotationDocumentKeyOrNull(this.annotationDocument) === readerAnnotationDocumentKey(document)) this.setPersistentComment(fromReaderAnnotationRecord(result.data.annotation, document));
+        await this.persistentComments.save(readMarkDocumentTitle(document), record, target, 'update');
     }
 
     private async persistRemovedComment(
@@ -2104,9 +2200,7 @@ export class ReaderPanel {
             removeReaderComment(READER_COMMENT_SCOPE_ID, record.itemId, record.id);
             return;
         }
-        const result = await readerAnnotationsClient.remove(document, record.id, record.revision);
-        if (!result.ok && !(options.allowMissing && result.errorCode === 'NOT_FOUND')) throw new Error(result.message);
-        if (readerAnnotationDocumentKeyOrNull(this.annotationDocument) === readerAnnotationDocumentKey(document)) this.removePersistentComment(record);
+        await this.persistentComments.remove(document, record, options);
     }
 
     private markAnchorState(record: ReaderCommentRecord, state: 'anchored' | 'unanchored'): void {
@@ -2118,7 +2212,7 @@ export class ReaderPanel {
         const merged = new Map<string, ReaderCommentRecord>();
         listReaderComments(READER_COMMENT_SCOPE_ID, itemId, 'created')
             .forEach((record) => merged.set(record.id, record));
-        (this.persistentComments.get(itemId) ?? [])
+        this.persistentComments.forItem(itemId)
             .forEach((record) => merged.set(record.id, record));
         return sortReaderComments([...merged.values()], sortMode);
     }
@@ -2235,8 +2329,8 @@ export class ReaderPanel {
         const group = this.host.document.createElement('div');
         group.className = 'reader-comment-action';
         const overlay = this.getCommentOverlay();
-        const buttonSize = this.getTokenSize('--aimd-size-control-icon-panel', 32);
-        const gap = this.getTokenSize('--aimd-space-2', 8);
+        const spacing = this.getTokenSize('--aimd-space-1', 4);
+        const buttonSize = Math.max(1, this.getTokenSize('--aimd-size-control-compact', 30) - spacing / 2);
         const showStickyAction = this.isStickyAvailable();
         const item = this.getCurrentItem();
         const target = item ? this.getAnnotationTarget(item) : null;
@@ -2245,16 +2339,17 @@ export class ReaderPanel {
             && isHighlightableTextSelection(selection.range, markdownRoot);
         const actionCount = Number(this.selectionToolbarActions.copy) + Number(this.selectionToolbarActions.annotation) + Number(showStickyAction) + (showHighlights ? 3 : 0);
         group.hidden = actionCount === 0;
-        const actionWidth = (buttonSize * actionCount) + (gap * (actionCount - 1));
+        const size = getSelectionToolbarSize(actionCount, buttonSize, spacing);
+        const actionWidth = size.width;
         const clampPadding = this.getTokenSize('--aimd-space-3', 12);
         const verticalGap = this.getTokenSize('--aimd-space-2', 8);
         const left = Math.max(0, Math.min(
             Math.max(0, (overlay?.clientWidth ?? 0) - actionWidth - clampPadding),
             unionRect.left + unionRect.width / 2 - actionWidth / 2,
         ));
-        const preferredTop = unionRect.top - buttonSize - verticalGap;
+        const preferredTop = unionRect.top - size.height - verticalGap;
         const fallbackTop = unionRect.top + unionRect.height + verticalGap;
-        const top = preferredTop >= -(buttonSize + verticalGap) ? preferredTop : fallbackTop;
+        const top = preferredTop >= -(size.height + verticalGap) ? preferredTop : fallbackTop;
 
         group.style.left = `${left}px`;
         group.style.top = `${top}px`;
@@ -2567,7 +2662,7 @@ export class ReaderPanel {
         const currentDocument = this.annotationDocument;
         if (!currentDocument) return true;
         if (readerAnnotationDocumentKey(entry.document) !== readerAnnotationDocumentKey(currentDocument)) return true;
-        return (this.persistentComments.get(entry.annotation.itemId) ?? [])
+        return this.persistentComments.forItem(entry.annotation.itemId)
             .some((record) => record.id === entry.annotation.id);
     }
 
@@ -2587,13 +2682,8 @@ export class ReaderPanel {
             this.syncCommentControls();
             return true;
         }
-        const result = await readerAnnotationsClient.remove(entry.document, entry.annotation.id, entry.annotation.revision);
-        if (!result.ok) {
-            this.notify(result.message);
-            return false;
-        }
-        if (this.annotationDocument && readerAnnotationDocumentKey(entry.document) === readerAnnotationDocumentKey(this.annotationDocument)) {
-            this.removePersistentComment(fromReaderAnnotationRecord(entry.annotation, entry.document));
+        if (!await this.removeDurableAnnotationEntry(entry)) return false;
+        if (readerAnnotationDocumentKey(entry.document) === readerAnnotationDocumentKeyOrNull(this.annotationDocument)) {
             this.syncCommentUi();
             this.syncCommentControls();
         }
@@ -2614,14 +2704,7 @@ export class ReaderPanel {
         const persistentEntries = entries.filter((entry) => this.isPersistedAnnotationEntry(entry));
         const runtimeEntries = entries.filter((entry) => !this.isPersistedAnnotationEntry(entry));
         for (const entry of persistentEntries) {
-            const result = await readerAnnotationsClient.remove(entry.document, entry.annotation.id, entry.annotation.revision);
-            if (!result.ok) {
-                this.notify(result.message);
-                return false;
-            }
-            if (this.annotationDocument && readerAnnotationDocumentKey(entry.document) === readerAnnotationDocumentKey(this.annotationDocument)) {
-                this.removePersistentComment(fromReaderAnnotationRecord(entry.annotation, entry.document));
-            }
+            if (!await this.removeDurableAnnotationEntry(entry)) return false;
         }
         runtimeEntries.forEach((entry) => {
             removeReaderComment(READER_COMMENT_SCOPE_ID, entry.annotation.itemId, entry.annotation.id);
@@ -2629,6 +2712,16 @@ export class ReaderPanel {
         this.syncCommentUi();
         this.syncCommentControls();
         return true;
+    }
+
+    private async removeDurableAnnotationEntry(entry: ReaderAnnotationListEntry): Promise<boolean> {
+        try {
+            await this.persistentComments.remove(entry.document, fromReaderAnnotationRecord(entry.annotation, entry.document));
+            return true;
+        } catch (error) {
+            this.notify(error instanceof Error ? error.message : this.getLabel('operationFailed', 'Operation failed.'));
+            return false;
+        }
     }
 
     private async openAnnotationManager(): Promise<void> {
@@ -2772,8 +2865,9 @@ export class ReaderPanel {
             sortMode: next.sortMode,
         });
         try {
-            await this.settingsController?.onChange({ commentExport: next });
+            await this.settingsController?.onChange({ commentExport: { sortMode } });
         } catch (error) {
+            if (this.commentExportSettings !== next) throw error;
             this.commentExportSettings = previous;
             this.settingsPopover.updateSettings(this.getReaderSettingsSnapshot());
             this.commentListPopover.update({

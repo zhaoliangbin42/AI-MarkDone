@@ -9,6 +9,7 @@ const bridgeSource = readFileSync(
 );
 
 const conversationId = '12345678-1234-1234-1234-123456789abc';
+const otherConversationId = 'abcdef12-abcd-abcd-abcd-abcdef123456';
 
 function graphPayload(options: { incomplete?: boolean } = {}) {
     return {
@@ -64,6 +65,7 @@ describe('ChatGPT conversation bridge', () => {
         delete (window as any).__AIMD_CHATGPT_CONVERSATION_BRIDGE__;
         vi.unstubAllGlobals();
         history.replaceState({}, '', '/');
+        document.body.replaceChildren();
     });
 
     it('reads only timestamps from the already-loaded page cache without requesting content', async () => {
@@ -91,6 +93,9 @@ describe('ChatGPT conversation bridge', () => {
             expect(reader.read(conversationId, 'assistant-message')).toEqual({ createdAt: 1700000000000, updatedAt: 1700000060000 });
             expect(reader.read(conversationId, 'user-message')).toBeNull();
             expect(reader.read('other-conversation', 'assistant-message')).toBeNull();
+            expect(reader.readDirectoryTimes(conversationId, ['assistant-message', 'user-message'])).toEqual(new Map([
+                ['assistant-message', { time: 1700000000000, source: 'reply' }],
+            ]));
             expect(originalFetch).not.toHaveBeenCalled();
             Object.assign(payload.mapping['assistant-node'].message, { update_time: 1700000120 });
             query.state.data = { conversation_id: conversationId, mapping: payload.mapping };
@@ -99,6 +104,73 @@ describe('ChatGPT conversation bridge', () => {
             expect(changed).toHaveBeenCalledTimes(1);
             expect(originalFetch).not.toHaveBeenCalled();
         } finally { unsubscribe(); }
+    });
+
+    it('returns only reply creation times from the captured GET and rejects lookups for a conversation outside the current route', async () => {
+        const payload = graphPayload();
+        Object.assign(payload.mapping['assistant-node'].message, { create_time: 1700000000.5, update_time: 1700000060 });
+        Object.assign(payload.mapping['user-node'].message, { create_time: 1699999940 });
+        const originalFetch = vi.mocked(globalThis.fetch);
+        originalFetch.mockResolvedValueOnce({
+            ok: true,
+            url: `/backend-api/conversation/${conversationId}`,
+            headers: { get: () => 'application/json' },
+            clone: () => ({ json: async () => payload }),
+        } as unknown as Response);
+        installBridge();
+        await new Promise<void>(resolveCapture => {
+            window.addEventListener('aimd:chatgpt-conversation-bridge:capture', () => resolveCapture(), { once: true });
+            void window.fetch(`/backend-api/conversation/${conversationId}`);
+        });
+        const reader = new ChatGPTMessageMetadataReader();
+        const ids = ['assistant-message', 'user-message', 'unknown-message'];
+        expect(reader.readDirectoryTimes(conversationId, ids)).toEqual(new Map([
+            ['assistant-message', { time: 1700000000500, source: 'reply' }],
+        ]));
+        expect(originalFetch).toHaveBeenCalledOnce();
+
+        history.replaceState({}, '', `/c/${otherConversationId}`);
+        expect(reader.readDirectoryTimes(conversationId, ids).size).toBe(0);
+        const response = vi.fn();
+        window.addEventListener('aimd:chatgpt-conversation-bridge:response', response, { once: true });
+        window.dispatchEvent(new CustomEvent('aimd:chatgpt-conversation-bridge:request', {
+            detail: { type: 'directory-times', requestId: 'wrong-route', conversationId, messageIds: ids },
+        }));
+        expect(response).toHaveBeenCalledWith(expect.objectContaining({
+            detail: { requestId: 'wrong-route', ok: true, times: [] },
+        }));
+        expect(originalFetch).toHaveBeenCalledOnce();
+    });
+
+    it('uses a unique prompt timestamp as fallback and leaves ambiguous or unmounted replies without a time', () => {
+        const promptTime = '2026-11-30T03:12:00Z';
+        const timestamp = `<div role="separator" data-markdown-copy="exclude"><time datetime="${promptTime}"></time></div>`;
+        document.body.innerHTML = `
+            <section data-turn-key="known">
+                ${timestamp}
+                <div data-chatgpt-search-message-ids="unknown-alias known-reply"></div>
+                <div data-dil-message-id="known-reply"></div>
+                <div data-turn-key="nested">${timestamp}</div>
+            </section>
+            <section data-turn-key="duplicates-first">
+                ${timestamp}
+                <div data-dil-message-id="duplicate-reply"></div>
+            </section>
+            <section data-turn-key="duplicates-second">
+                ${timestamp}
+                <div data-dil-message-id="duplicate-reply"></div>
+            </section>
+            <section data-turn-key="multiple-times">
+                ${timestamp}${timestamp}
+                <div data-dil-message-id="multiple-times-reply"></div>
+            </section>
+        `;
+        const originalFetch = vi.mocked(globalThis.fetch);
+        installBridge();
+        const reader = new ChatGPTMessageMetadataReader();
+        expect(reader.readDirectoryTimes(conversationId, ['known-reply', 'duplicate-reply', 'multiple-times-reply', 'unmounted-reply']))
+            .toEqual(new Map([['known-reply', { time: Date.parse(promptTime), source: 'prompt' }]]));
+        expect(originalFetch).not.toHaveBeenCalled();
     });
 
     it('observes the website-owned GET and exposes a mapping/current_node snapshot through peek', async () => {

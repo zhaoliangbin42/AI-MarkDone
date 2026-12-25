@@ -59,6 +59,8 @@ export class PromptWorkflow {
     private statusMessage = '';
     private dataState: PromptDataState = 'idle';
     private requestId = 0;
+    private promptReadRevision = 0;
+    private pendingPromptRead: Promise<PromptRecord[]> | null = null;
     private manualContext: { start: number; prefix: string; suffix: string } | null = null;
 
     constructor(private readonly client: PromptLibraryClient) {}
@@ -123,10 +125,13 @@ export class PromptWorkflow {
         }
 
         let prompts: PromptRecord[];
+        let readRevision = this.promptReadRevision;
         try {
-            prompts = await this.loadPrompts();
+            const read = this.loadPrompts();
+            readRevision = this.promptReadRevision;
+            prompts = await read;
         } catch {
-            if (currentRequest !== this.requestId) return 'idle';
+            if (currentRequest !== this.requestId || readRevision !== this.promptReadRevision) return 'idle';
             this.dataState = 'error';
             if (manual) {
                 this.mode = 'autocomplete';
@@ -137,7 +142,7 @@ export class PromptWorkflow {
             }
             return this.closeAutocompleteIfOpen();
         }
-        if (currentRequest !== this.requestId) return 'idle';
+        if (currentRequest !== this.requestId || readRevision !== this.promptReadRevision) return 'idle';
         const query = token.query.trim();
         const nextSuggestions = manual
             ? filterPromptRecords(prompts).filter(prompt => !query || [prompt.title, prompt.triggerText].some(value => value.toLowerCase().includes(query)))
@@ -322,27 +327,44 @@ export class PromptWorkflow {
     }
 
     private async reloadManagerPrompts(): Promise<void> {
-        await this.loadPrompts({ force: true, includeDisabled: true });
+        await this.loadPrompts(true);
     }
 
     private async loadManagerPromptsSafely(): Promise<void> {
+        const request = this.requestId;
+        let readRevision = this.promptReadRevision;
         try {
-            await this.loadPrompts({ force: true, includeDisabled: true });
-            this.statusMessage = '';
+            const read = this.loadPrompts(true);
+            readRevision = this.promptReadRevision;
+            await read;
+            if (request === this.requestId && readRevision === this.promptReadRevision) this.statusMessage = '';
         } catch (error) {
+            if (request !== this.requestId || readRevision !== this.promptReadRevision) return;
             this.dataState = 'error';
             this.statusMessage = error instanceof Error ? error.message : 'Prompts could not be loaded.';
         }
     }
 
-    private async loadPrompts(options: { force?: boolean; includeDisabled?: boolean } = {}): Promise<PromptRecord[]> {
-        if (!options.force && this.promptsCache) return this.promptsCache;
-        const prompts = await this.client.listPrompts({
+    private loadPrompts(forceManagerRefresh = false): Promise<PromptRecord[]> {
+        if (!forceManagerRefresh) {
+            // A manager read includes all the records autocomplete can suggest.
+            if (this.pendingPromptRead) return this.pendingPromptRead;
+            if (this.promptsCache) return Promise.resolve(this.promptsCache);
+        }
+        const read = this.client.listPrompts({
             context: 'all',
-            includeDisabled: options.includeDisabled,
+            includeDisabled: forceManagerRefresh ? true : undefined,
         });
-        this.promptsCache = prompts;
-        this.dataState = 'ready';
-        return prompts;
+        const revision = ++this.promptReadRevision;
+        this.pendingPromptRead = read;
+        void read.then(prompts => {
+            if (revision !== this.promptReadRevision) return;
+            this.pendingPromptRead = null;
+            this.promptsCache = prompts;
+            this.dataState = 'ready';
+        }, () => {
+            if (revision === this.promptReadRevision) this.pendingPromptRead = null;
+        });
+        return read;
     }
 }

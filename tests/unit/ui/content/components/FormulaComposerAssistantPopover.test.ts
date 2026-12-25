@@ -48,6 +48,8 @@ describe('FormulaComposerAssistantPopover', () => {
         expect(shadow.querySelector('[data-role="formula-preview"] svg')).not.toBeNull();
         expect(shadow.querySelector('path')?.getAttribute('fill')).toBe('currentColor');
         expect(shadow.querySelector('[data-role="formula-suggestion"]')?.classList.contains('composer-suggestion-row')).toBe(true);
+        expect(shadow.querySelector('[data-role="formula-suggestion"]')?.classList.contains('aimd-material-choice')).toBe(true);
+        expect(shadow.textContent).toMatch(/\.formula-preview-header\s*\{[^}]*font-size:\s*var\(--aimd-text-sm\)/);
 
         shadow.querySelector<HTMLButtonElement>('[data-role="formula-suggestion"]')?.click();
         expect(onSelect).toHaveBeenCalledWith(0);
@@ -193,4 +195,110 @@ it('keeps the formula SVG mounted while the selected suggestion changes',()=>{
 });
 it('retains exclusive export state when a new view renders',async()=>{
  let finish!:()=>void;const onExport=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;}));const popover=new FormulaComposerAssistantPopover({onSelect:()=>undefined,onExport});const view={anchorRect:new DOMRect(20,40,0,20),mathKind:'inline' as const,preview:{status:'ready' as const,asset:{source:'x',displayMode:false,fontSizePx:36,width:30,height:20,viewBox:'0 0 30 20',svg:'<svg xmlns="http://www.w3.org/2000/svg"/>'}},suggestions:[],selectedIndex:0};popover.show(view);const shadow=document.querySelector<HTMLElement>('[data-aimd-role="formula-composer-assistant"]')!.shadowRoot!;shadow.querySelector<HTMLButtonElement>('[data-action="save_formula_svg"]')!.click();popover.show(view);expect(Array.from(shadow.querySelectorAll<HTMLButtonElement>('.formula-export-actions button')).every(button=>button.disabled)).toBe(true);expect(onExport).toHaveBeenCalledOnce();finish();await Promise.resolve();await Promise.resolve();popover.dispose();
+});
+
+describe('live formula preview stability', () => {
+    const asset = {
+        source: 'x', displayMode: false, fontSizePx: 36, width: 30, height: 20, viewBox: '0 0 30 20',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20"><path d="M0 0"/></svg>',
+    };
+    const view = {
+        formulaStart: 3, mathKind: 'inline' as const, anchorRect: new DOMRect(92, 350, 0, 24),
+        preview: { status: 'ready' as const, asset }, suggestions: [], selectedIndex: 0,
+    };
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+    it('keeps one inert, time-limited image only when the same expression is updating', () => {
+        vi.useFakeTimers();
+        const onExport = vi.fn();
+        const popover = new FormulaComposerAssistantPopover({onSelect: vi.fn(), onExport});
+        try {
+            const shadow = popover.host.shadowRoot!;
+            popover.show(view);
+            const initial = shadow.querySelector('.formula-preview > svg')!;
+            popover.show({ ...view, preview: { status: 'loading' } });
+            expect(shadow.querySelector('.formula-preview > svg')).toBe(initial);
+            expect(shadow.querySelector('.formula-preview')?.getAttribute('aria-busy')).toBe('true');
+            shadow.querySelector<HTMLButtonElement>('.formula-export-actions button')!.click();
+            expect(onExport).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(600);
+            expect(shadow.querySelector('.formula-preview > svg')).toBeNull();
+            popover.show(view);
+            popover.show({ ...view, formulaStart: 34, preview: {status:'loading'} });
+            expect(shadow.querySelector('.formula-preview > svg')).toBeNull();
+        } finally { popover.dispose(); }
+    });
+
+    it('positions against live input geometry, stays horizontally steady, and respects the visible viewport', () => {
+        vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { width: 390, height: 360, offsetTop: 25, offsetLeft: 0 }));
+        const input = document.createElement('textarea');
+        document.body.append(input);
+        let anchor = new DOMRect(35, 228, 320, 75);
+        vi.spyOn(input, 'getBoundingClientRect').mockImplementation(() => anchor);
+        const popover = new FormulaComposerAssistantPopover({onSelect: vi.fn(), getDismissRoots: () => [input], getAnchorRect: () => anchor});
+        try {
+            popover.show({ ...view, anchorRect: anchor, suggestions: [suggestion] });
+            const panel = popover.host.shadowRoot!.querySelector<HTMLElement>('.formula-assistant')!;
+            const left = popover.host.style.left;
+            expect(parseFloat(panel.style.maxHeight)).toBeLessThanOrEqual(228 - 25 - 16);
+            expect(popover.host.dataset.placement).toBe('above');
+            popover.reposition(new DOMRect(235, 228, 0, 20));
+            expect(popover.host.style.left).toBe(left);
+            anchor = new DOMRect(35, 43, 320, 75);
+            window.dispatchEvent(new Event('resize'));
+            expect(popover.host.dataset.placement).toBe('below');
+            expect(parseFloat(popover.host.style.top)).toBeGreaterThan(118);
+        } finally { popover.dispose(); input.remove(); }
+    });
+
+    it('keeps a keyboard-activated action focused while its export is pending and prevents duplicates', async () => {
+        let finish!: () => void;
+        const onExport = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+        const popover = new FormulaComposerAssistantPopover({ onSelect: vi.fn(), onExport });
+        try {
+            popover.show(view);
+            const button = popover.host.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="copy_formula_svg"]')!;
+            button.focus();
+            button.click();
+            expect(button.disabled).toBe(false);
+            expect(button.getAttribute('aria-disabled')).toBe('true');
+            button.click();
+            expect(onExport).toHaveBeenCalledOnce();
+            finish();
+            await Promise.resolve();
+            expect(button.getAttribute('aria-disabled')).not.toBe('true');
+        } finally { popover.dispose(); }
+    });
+
+    it('offers a reversible fit control only for overflowing formulas, keeping the original export', () => {
+        const onExport = vi.fn();
+        const popover = new FormulaComposerAssistantPopover({onSelect: vi.fn(), onExport});
+        try {
+            popover.show(view);
+            const shadow = popover.host.shadowRoot!;
+            const preview = shadow.querySelector<HTMLElement>('.formula-preview')!;
+            expect(shadow.querySelector('[data-action="fit-formula-preview"]')).toBeNull();
+            Object.defineProperties(preview, { scrollWidth: {value: 950}, clientWidth: {value: 390} });
+            popover.reposition(view.anchorRect);
+            const fit = shadow.querySelector<HTMLButtonElement>('[data-action="fit-formula-preview"]')!;
+            fit.click();
+            expect(preview.dataset.fit).toBe('1');
+            fit.click();
+            expect(preview.dataset.fit).toBe('0');
+            shadow.querySelector<HTMLButtonElement>('[data-action="save_formula_svg"]')!.click();
+            expect(onExport).toHaveBeenCalledWith('save_svg', asset);
+        } finally { popover.dispose(); }
+    });
+
+    it('names the actual image, groups export actions and omits empty controls', () => {
+        const popover = new FormulaComposerAssistantPopover({onSelect: vi.fn(), onExport: vi.fn()});
+        try {
+            popover.show(view);
+            const shadow = popover.host.shadowRoot!;
+            expect(shadow.querySelector('.formula-preview > svg')?.getAttribute('aria-label')).toBe('x');
+            expect([...shadow.querySelectorAll('.formula-export-actions [role=group]')].map(group => group.childElementCount)).toEqual([3,2]);
+            popover.setAssetActionSettings({ copyPng:false, copySvg:false, copyMathml:false, savePng:false, saveSvg:false });
+            expect(shadow.querySelector('.formula-export-actions')).toBeNull();
+        } finally { popover.dispose(); }
+    });
 });

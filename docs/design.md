@@ -1,12 +1,58 @@
 # AI-MarkDone Design Reference
 
+## Shared appearance and interaction (2026-12-12)
+
+Use neutral inline controls on the host and solid surfaces in extension windows.
+The fixed charcoal logo sits on white when the host, popup or workspace can be dark.
+Navigation, message chips, filters and suggestions distinguish hover from a retained
+selection. Text and focus use accent ink. A custom accent remains the fill of the
+primary button, including pure white or black, with a contrasting label and outline.
+The default is blue. Selecting a new accent recolors actions, focus rings, active
+navigation, links, workspace tints and Reader controls. Reader derives accent ink
+from its own canvas brightness. The document palette, semantic highlights, saved
+markers, destructive actions and fixed artwork retain their individual meaning.
+Switching theme or text size must preserve focus, open editors and unsent drafts.
+
+Use the system font with a local CJK fallback. Following the hierarchy and scaling
+guidance in [Apple Typography](https://developer.apple.com/design/human-interface-guidelines/typography)
+and the role-based approach in [Material 3](https://developer.android.com/develop/ui/compose/designsystems/material3),
+use item text for row names, medium labels for summaries and small labels for
+timestamps. A section heading must remain distinguishable from the row below it.
+The values in section 5 are extension CSS sizes. Check English and Chinese at
+both ends of the size range. Reflow controls before compromising readable labels.
+
+Panel owners compose `getPanelChromeCss()`, feature layout and `getModalHostCss()`
+once per root. The final sheet includes field rules, modal geometry, motion, shared
+materials and the flat workflow. Set `modalStyles` to `in-panel` on those
+`OverlaySession` instances. Standalone modal hosts inject their own sheet.
+Compact search, input and highlight surfaces consume the frame or choice rules
+without requiring the entire panel sheet. A single scrim replaces full-window
+blur. Reader glass stays confined to the small control groups.
+
+The innermost open control handles keyboard events first. Tab wraps within the
+active dialog. During composition, Enter and Escape belong to the input method.
+Closing releases the keyboard scope before restoring focus to the connected
+opener, including inside a ShadowRoot. A hidden drawer action returns to the
+visible disclosure. Never focus an unrelated host control as a fallback.
+
+## Workspace controls and preview attribution (2026-11-23)
+
+At regular widths, Library headings and Settings search align with the window actions. At 640 CSS px or narrower, the Navigation button switches between the full-width sidebar and current content. Picking a destination or pressing Escape returns to content. Module disclosures and folder checkboxes keep navigation open. At 480 CSS px high or shorter, each Library view scrolls its filters, selection and rows together, clear of the window actions. Information pages also reserve a separate row for window actions. Button categories wrap within their container.
+
+The ChatGPT directory keeps its short list centered and lifts longer lists only as far as needed for the bottom controls. Allow for zoom when bounding the scrollable list and expanded labels. At 420 CSS px high or shorter, the refresh and paging controls form a horizontal row. At 180 CSS px or shorter, the row shifts left to make room for the drawer tooltip. Bookmark import and export share a More disclosure. Folder moves show the current location in the tree and check the chosen destination. Repeated names include their parent path. When an ancestor hides the selected destination, show its path separately.
+
+Expanded directory previews, expanded heading outlines, and composer completion lists can show a non-interactive “Powered by AI-MarkDone” at the trailing edge. Use caption typography and the tertiary text token. In Reader, use the reading palette's muted text color. The Prompt footer reserves space for keyboard guidance first. Hide the credit in compact viewports and in collapsed rails. Message and selection toolbars have no footer.
+
 ## Reader typography and report output (2026-10-28)
+
+Use the book icon and title as document identity rather than an action. Initial focus goes to the title group. Mouse opening leaves it quiet and keyboard focus retains a visible cue. Align the prompt and answer text edges. Use a common 40 CSS px tool height at default scale and center the pager independently of the side groups where space permits. Leave room for resize handles. Compact variants retain accessible action names, scrollable page choices and explicit keyboard focus.
+
 
 Reader uses one edge-to-edge document canvas, with neutral glass tool groups
 inside it at the existing header/footer positions. The canvas continues behind
 the controls; no exterior header/footer whitespace separates them from the page.
-Its 30px outer corner derives from the same workspace radius expression; tool
-groups use the existing 14px control radius and quieter elevation. Glass and document share a semantic palette defined in
+Its document corner uses the shared panel radius. Tool
+groups use the shared 12px control radius and a quiet edge. Glass and document share a semantic palette defined in
 `getReaderStyleVariantsCss` in the Markdown theme owner. `readerStyle.css`
 consumes `--_reader-glass`, ink, muted, rule, hover, selected and accent variables;
 it owns geometry and blur, never a second theme color table or runtime luminance
@@ -28,8 +74,9 @@ Reader settings retains the original three IDs and adds three:
 | nord | 极地 | Nord |
 | dracula | 暗紫 | Dracula |
 
-These fixed palettes apply to the canvas, glass controls, page input, full pager,
-Prompt framing, Markdown blocks and outline independently of app appearance.
+The canvas, glass, text, code and rules retain each reading style. Modern and
+Book use the day accent for links, outline, focus and pager selection. Document,
+Solarized Dark, Nord and Dracula use the night accent for those same controls.
 Other workspace dialogs retain their app theme. Light/dark color-scheme and
 highlight blending belong to each theme's CSS contract. Paper uses local serif
 fonts; the remaining themes use document typography. Nord and Dracula retain
@@ -132,10 +179,13 @@ confirmation and uses the displayed record versions; changed records stay for
 review. While confirmation/deletion is pending, lock the selection and protect
 the parent window from nested-modal dismissal. Remove successful or already
 absent rows, retain failed selections with refreshed content, and keep the window
-open for the next batch. The page annotation manager offers Insert and Insert
-and delete for all records in the current conversation, including records hidden
-by search; the latter removes matching revisions only after the draft accepts the
-inserted text. The composer annotation window can be moved by its header and
+open for the next batch. The composer annotation manager keeps Insert and Delete visible on each current
+row. The footer acts on checked rows, or all visible results if none are checked.
+Changing scope or search clears selection. Delete expands in place to Confirm delete. A second click at the original
+position confirms immediately. Escape or another interaction cancels. Bulk actions
+show the affected count and use the same two-click protection. Combined deletion follows a verified draft write and
+only removes matching versions. The All tab lets users expand notes from other
+conversations without modifying them. The composer annotation window can be moved by its header and
 resized from its corner within the viewport; reopening during the same page
 session restores its adjusted position and size, clamped to the current viewport.
 A new page session uses the anchored defaults. Prompt manager row bodies still edit; a separate Insert action writes at the
@@ -212,13 +262,20 @@ only after preparation. A degraded success reports included/placeholder counts
 without requesting an additional confirmation. Plain-message controls stay compact.
 The real-component evidence surface is `mocks/components/message-export`.
 
+PDF **Preview & edit** uses the same modal session as Save Messages. The left
+pane uses a native Markdown editor with grouped formatting, formula and insert
+tools. The right pane shows the selected PDF theme, paper size and margins.
+Drag the desktop divider or use its arrow keys to adjust the pane widths. At
+narrow widths the panes stack, and the formatting toolbar scrolls horizontally
+in tight windows. Closing the browser print preview returns to the draft. The real-component evidence surface is `mocks/components/pdf-export-editor`.
+
 This document is the single source of truth for AI-MarkDone product UI design, style-system rules, and visual governance. It replaces the previous split style and token references.
 
 Runtime token values live in `src/style/reference-tokens.ts`, `src/style/system-tokens.ts`, and `src/style/public-tokens.ts`; `src/style/tokens.ts` composes those layers for callers. This document defines what those values mean, how they may be used, and how future UI work should be judged.
 
-## Approved design — 2026-09-12
+## Library and Settings layout decisions — 2026-09-12
 
-The next ChatGPT-only library and settings redesign explores white-first neumorphic surfaces with dark-mode support, unified bookmark/annotation/highlight management, and searchable settings organized by purpose. Input Enhancement configuration moves out of the official composer into the settings center while its editing capabilities remain available. The selection popover gains blue/yellow/red swatches next to Copy and Annotation; the earlier brush-mode proposal is superseded. These three colors express saved highlight choices and are an approved direction for semantic color exploration. The reviewed layout and tokens are now implemented in the workspace, selection popup and message controls. Installed-profile verification remains tracked in the implementation record. See the [design and implementation proposal](plans/2026-09-11-chatgpt-library-settings.md).
+The [original plan](plans/2026-09-11-chatgpt-library-settings.md) established a shared Library for bookmarks, annotations and highlights, searchable Settings and separate Input Enhancement configuration. Its raised and recessed controls have since been superseded. Blue, yellow and red still identify saved highlight choices.
 
 Owner clarification on 2026-09-12: keep this redesign limited to discussed capabilities. Do not add highlight-to-annotation conversion, reattachment workflows, waiting-for-source labels, or a location-maintenance queue. Annotations and highlights save their source page and offer a simple “Open original page” action; precise scrolling is best effort. Settings use categories and search without adding pinning, modified-only views, or new persistence toggles in this proposal. Remove decorative slogans and repeated defensive copy. Functional SVG redesign covers only the library, settings, and lower-right drawer; familiar pictograms should distinguish bookmarks, annotations, the highlighter, and Prompts. The implemented icon family uses a 24-unit canvas, rounded 1.75-unit strokes, and semantic color inheritance.
 
@@ -295,7 +352,7 @@ The catalog is normative for visual and interaction ownership. Appearance means 
 | Per-message toolbar; appears in the official message action row | Message Toolbar family; ShadowRoot; `inline` | Shared snapshot; toolbar family tokens | Live refresh required | Roving/normal button focus; host removal destroys; compact feedback only | Must not move or wrap the host action row; controls retain stable hit targets during hydration and viewport resize | `mocks/components/host-integrated-controls` |
 | Toolbar hover action and task progress; opened from a toolbar action | Message Toolbar family; page portal/ShadowRoot; `anchored` | Same snapshot as owning toolbar | Live refresh required | Hover/focus bridge; hover action closes on the established outside-pointer/resize/scroll boundary; task progress owns cancellation | Flip/clamp to visual viewport; progress content must not resize the toolbar | `mocks/components/host-integrated-controls` (family coverage) |
 | Lower-right page-control cluster; fixed ChatGPT page entry | Page Controls family; documented light-DOM host; `inline` | Page appearance scope | Live refresh required | Button focus; no focus trap; each transient child owns dismissal | No wrapping; at `<=560px` use compact icon-only controls with tooltip and `aria-label`; never obscure the composer | `mocks/components/host-integrated-controls` (family coverage) |
-| ChatGPT directory rail and prompt preview; page navigation entry | Directory family; rail ShadowRoot plus contextual preview; `inline` + `anchored` | Shared snapshot | Live refresh required | Rail buttons remain keyboard reachable; preview closes on anchor loss/Escape/outside click; Export reuses the Message Toolbar action | Preview is available in Preview and Expanded modes, clamps to the visual viewport, and truncates by the configured 200–2000 character limit; close preview first, then compact the rail; if usable conversation width still cannot be preserved, hide the rail for that viewport without changing the saved setting | `mocks/components/host-integrated-controls` (family coverage) |
+| ChatGPT directory rail and prompt preview; page navigation entry | Directory family; rail ShadowRoot plus contextual preview; `inline` + `anchored` | Shared snapshot | Live refresh required | Rail buttons remain keyboard reachable; preview closes on anchor loss/Escape/outside click; Export reuses the Message Toolbar action | Both modes use the shared preview and configured 200–2000 character limit. Expanded retains the compact or hidden viewport fallback. Grouped uses a single panel with Back when its list and preview cannot fit side by side. | `mocks/components/host-integrated-controls` (family coverage) |
 | Button configuration and previews; Settings → Buttons & shortcuts → Buttons | Settings family; nested ShadowRoot; `inline` | Shared snapshot | Live refresh required | Acknowledged row writes; primary-action Pin disabled while its button is off; preview actions have no side effects | Five groups; Directory has rows only; other groups have local previews; container-responsive navigation | `mocks/components/buttons-settings` |
 | Keyboard shortcuts; Settings → Buttons & shortcuts → Keyboard shortcuts | Settings family; nested ShadowRoot; `inline` | Shared snapshot | Live refresh required | Scoped command recording; IME/Esc/Tab lifecycle; atomic conflict replacement; pending lock, failure retention and existing runtime retry | Flat grouped rows; inline recorder/confirmation; command and combination search; narrow rows stack | `mocks/components/keyboard-settings` |
 | Settings JSON export/import/recovery; Settings → Data | Settings family; nested ShadowRoot; `inline` | Shared snapshot | Live refresh required | Export notice; diff/category selection; explicit apply or cancel; operation buttons disabled while pending | Wrapped actions; bounded change-list scrolling | `mocks/components/buttons-settings` (family coverage) |
@@ -305,10 +362,10 @@ The catalog is normative for visual and interaction ownership. Appearance means 
 | Prompt manager; page controls, Settings, Reader, or detached Reader entry | Prompt family; draggable ShadowRoot portal; `anchored` | Shared snapshot | Live refresh required | Dialog-like initial focus and Escape; outside-click policy is explicit; drag and item reorder remain isolated | Clamp after drag and viewport changes; body is the only scroll owner; footer remains reachable at short heights | `mocks/components/prompt-family` (family coverage) |
 | Formula asset hover actions and formula settings; formula hover/settings entry | Formula Asset family; page portal/ShadowRoot; `anchored` | Shared snapshot | Live refresh required | Hover actions use the established outside-pointer/resize/scroll bridge; settings owns its dialog Escape policy; action-pending states | Clamp to viewport; settings owns internal scrolling; never cover the source formula when an alternate side is available | `mocks/components/formula-asset-actions` |
 | In-page Reader; per-message toolbar, bookmark preview, or workflow entry | Reader family; overlay ShadowRoot; `panel` | Shared snapshot plus Reader-scoped content state | Live refresh required | Focus entry/return, Escape policy, resize lifecycle, deterministic scroll-lock cleanup | Header/footer remain stable and body owns scroll; at `<=900px` auxiliary rails overlay or hide, at `<=560px` use one column; sticky content stays inside viewport | `mocks/components/reader-panel` and `mocks/components/reader-comments` |
-| Separate reader extension page; lower-right Separate reader entry | Reader family; extension page plus Reader ShadowRoot; `panel` | Session snapshot plus Reader-scoped content state | Live refresh required | Same Reader focus/navigation contract; page close owns teardown | Full viewport by default; use the same short-height and narrow-width rules as in-page Reader | `mocks/components/reader-panel` (family coverage) |
+| Separate reader extension page; lower-right Separate reader entry | Reader family; extension page plus Reader ShadowRoot; `panel` | Current appearance settings plus Reader-scoped content state | Live refresh required | Same Reader focus/navigation contract; page close owns teardown | Full viewport by default; use the same short-height and narrow-width rules as in-page Reader | `mocks/components/reader-panel` (family coverage) |
 | Reader settings, annotations, annotation list/export, template editor, Prompt picker, and Send popover; Reader header/body actions | Reader family; modal or ShadowRoot portal; `modal` / `anchored` | Same snapshot as Reader | Live refresh required | Named modal/anchored lifecycle; focus returns to originating Reader control; close never mutates content implicitly | One internal body scroll owner; header/footer/actions remain reachable at `320px` width and `568px` height | `mocks/components/reader-comments` plus Reader panel transient states |
 | Reader annotation manager; Reader header annotation entry | Reader family; shared overlay ShadowRoot; `modal` | Same Reader appearance snapshot | Live refresh required | Reuses `ModalHost` focus entry/return, Escape and close motion; deletion confirmation is a nested shared modal state | Single-column list; header and scope/search controls remain visible while the list scrolls; at `<=560px` controls stack; rows remain readable at 200% zoom | `mocks/components/reader-comments` direct real-component fixture plus Reader header trigger test |
-| Bookmarks workspace, tree, preview, and primary tabs; extension action or page-control entry | Bookmarks family; overlay ShadowRoot; `panel` | Shared snapshot | Live refresh required | Focus entry/return, Escape policy, stable selection and inline editing focus | Workspace owns scrolling; `980/720/560px` profiles progressively reduce columns and chrome. Message bookmarks open the Reader preview, page bookmarks navigate directly, bookmark actions remain compact and inline, and mark selection controls stay in-flow | `mocks/components/bookmarks-workspace` |
+| Bookmarks workspace, tree, preview, and primary tabs; extension action or page-control entry | Bookmarks family; overlay ShadowRoot; `panel` | Shared snapshot | Live refresh required | Focus entry/return, Escape policy, stable selection and inline editing focus | Workspace owns scrolling. Viewport profiles at 980, 760, 720, 560 and 480px adjust the chrome. Settings rows also adapt at container widths of 720 and 560px. Message bookmarks open the Reader preview, page bookmarks navigate directly, bookmark actions remain compact and inline, and mark selection controls stay in-flow | `mocks/components/bookmarks-workspace` |
 | Feature overview; Settings information group | Bookmarks/Settings family; panel body; `inline` | Shared snapshot | Live refresh required | Search, group jump and related-setting navigation remain keyboard reachable; empty results offer a clear reset | Each group owns one semantic two-column table, with one feature per row: actual function name on the left and its purpose on the right, followed by a concise semantic entry; narrow layouts preserve that reading order without clipping, with panel-owned body scrolling | `mocks/components/bookmarks-workspace` (family coverage) |
 | Settings, data management, Cloud Backup, formula settings, and information tabs; Bookmarks tab entry | Bookmarks/Settings family; panel body plus local anchored surfaces | Shared snapshot; settings values do not style controls directly | Live refresh required | Form focus order, pending/disabled/error states; local popovers return focus | Labels/help text keep intrinsic height; panel body scrolls; at narrow widths rows stack and destructive actions remain separated | `mocks/components/bookmarks-workspace` (family coverage) |
 | Bookmark Save dialog; toolbar/page bookmark action | Save family; shared overlay ShadowRoot; `modal` | Shared snapshot | Live refresh required | Initial field focus, Escape/cancel, pending lock, focus return | Dialog body scrolls when needed; actions remain visible at narrow width/short height | `mocks/components/workflow-dialogs` |
@@ -339,8 +396,7 @@ Hidden export-renderer and formula-renderer documents are rendering infrastructu
 - Rows use neutral structure, clear tokenized separators, a restrained quote accent, two-line text truncation, visible focus, and a permanently reachable delete action. Bulk edit adds row selection and select-all without introducing nested cards, decorative gradients, color tags, or raw character offsets.
 - Empty, loading, failure, pending, and unanchored states are explicit. A failed anchor remains visible and never looks deleted.
 - The list opens even when the current conversation has no annotations, so the user can switch to the all scope. Existing Copy annotations and sending surfaces retain their separate contracts.
-- Reader Settings is the only Reader entry for the persistence preference; the manager does not duplicate it. The setting states that saved annotations always remain visible and that the switch only controls newly created annotations.
-- `reader.persistAnnotations` defaults off. Durable ChatGPT annotations are always read and displayed, and their later edits/deletions remain durable regardless of the switch. When off, only newly created annotations stay in the current page runtime; turning it on does not silently migrate those session-only records.
+- Saved ChatGPT annotations with a valid document identity persist locally. The legacy `reader.persistAnnotations` value normalizes to true. No switch is shown. See [Features](FEATURES.md).
 - The visual fixture must mount the production manager with real tokens and cover dense multi-conversation data, long Chinese/English text, empty state, unanchored state, deletion confirmation, narrow width, dark mode, and 200% zoom. A Reader header trigger test must enter the manager through the real user path.
 
 ### 3.4 Annotation editor
@@ -348,7 +404,7 @@ Hidden export-renderer and formula-renderer documents are rendering infrastructu
 - The shared Page/Reader annotation editor is nonmodal: outside clicks neither close it nor pull focus back from reading. Its textarea has a visible boundary and keyboard focus treatment; icon controls have localized action names.
 - Header drag, minimize and expand preserve input while the editor stays open. Dragged placement stops following the selection and clamps against the owning container and visual viewport after resize/scroll. At narrow widths and short heights, only the editor body scrolls; Save and its status remain reachable.
 - Close/Escape discard unsaved edits, following the maintainer's 2026-10-13 decision. Discard edits and Delete annotation have explicit confirmation states, and pending destructive actions lock conflicting editing/saving. IME composition cannot trigger Escape dismissal or shortcut submission.
-- Typing, blur, closing and page exit do not save or restore drafts. Choose Save (or the configured save shortcut) to submit an annotation. A failed save preserves text for retry; successful records follow the existing annotation-persistence preference. Legacy draft helpers/protocols have no editor entrypoint and existing legacy storage is not proactively deleted.
+- Typing, blur, closing and page exit do not save or restore drafts. Choose Save (or the configured save shortcut) to submit an annotation. A failed save preserves text for retry; saved ChatGPT records follow the local persistence contract in [Features](FEATURES.md). Legacy draft helpers/protocols have no editor entrypoint and existing legacy storage is not proactively deleted.
 - Target changes close the original editor instead of attaching its writing to a different selection. Closing and reopening does not restore unsaved text.
 - Both locales use the writing authority in [WRITING.md](WRITING.md). The production reader-comments fixture covers selection-triggered editing, outside reading, drag/collapse/expand, close/reopen recovery, responsive layouts and both themes.
 
@@ -358,7 +414,7 @@ The color system should be small enough to remember and broad enough to cover al
 
 | Family | Token Intent | Rules |
 |:--|:--|:--|
-| Neutral canvas | Host-adjacent background and page overlay base | Use for full surfaces and panel bodies. Do not replace with tinted backgrounds. |
+| Neutral canvas | Host-adjacent background and page overlay base | Keep content neutral. Use only the shared surface, sidebar and divider tints in section 4.1. |
 | Neutral surface | Cards, rows, controls, elevated surface body | Use subtle contrast between nested surfaces; avoid card-inside-card compositions. |
 | Text | Primary, secondary, muted, inverse | Text color must come from semantic text tokens only. |
 | Border | Subtle, default, strong | Borders express structure. Do not use color accents as borders unless the component is selected or in an error state. |
@@ -375,7 +431,7 @@ Rules:
 - State colors must not become decorative accents.
 - Do not introduce page-specific or host-specific color tokens.
 - Do not use `--aimd-ref-*` tokens directly in component CSS.
-- User-facing theme color is a constrained appearance setting: `appearance.accentColor` can only be selected from the approved swatch list, and `null` means the default brand blue.
+- A null `appearance.accentColor` selects adaptive blue. An explicit six-digit HEX fill stays literal across themes. Showing an existing preference never rewrites it. The swatch preview and light-theme default share `DEFAULT_ACCENT_PREVIEW`. Use `--aimd-text-accent` on neutral or selected surfaces and `--aimd-text-on-primary` on solid primary actions.
 
 ### 4.1 Current Color Values
 
@@ -385,24 +441,32 @@ Core palette:
 
 | Intent | Token | Light | Dark |
 |:--|:--|:--|:--|
-| Canvas / surface | `--aimd-ref-color-neutral-0` | `#FFFFFF` | `#1E1E1E` |
-| Subtle surface | `--aimd-ref-color-neutral-50` | `#F6F7F9` | `#2D2D2D` |
-| Tertiary text | `--aimd-text-tertiary` | Derived from secondary text at 72% | Derived from secondary text at 72% |
-| Secondary text | `--aimd-ref-color-neutral-700` | `#374151` | `#D1D5DB` |
-| Primary text | `--aimd-ref-color-neutral-900` | `#111827` | `#F3F4F6` |
-| White / on-accent | `--aimd-ref-color-neutral-white` | `#ffffff` | `#ffffff` |
-| Brand accent | `--aimd-ref-color-brand-600` | `#3b5bdb` | `#3b5bdb` |
-| Brand hover | `--aimd-ref-color-brand-700` | `#304bc0` | `#304bc0` |
+| Canvas / surface | `--aimd-ref-color-neutral-0` | `#FFFFFF` | `#1c1d22` |
+| Subtle surface | `--aimd-ref-color-neutral-50` | `#f4f5f8` | `#292b31` |
+| Tertiary text | `--aimd-text-tertiary` | Secondary text at 86% | Secondary text at 86% |
+| Secondary text | `--aimd-ref-color-neutral-700` | `#485268` | `#c4c8d4` |
+| Primary text | `--aimd-ref-color-neutral-900` | `#191d27` | `#f4f5f8` |
+| Workspace | `--aimd-workspace-surface` | 2% accent over `#fcfcfd` | 2% accent over `#17181c` |
+| Navigation | `--aimd-workspace-sidebar` | 5% accent over `#fafafb` | 5% accent over `#101115` |
+| Content | `--aimd-workspace-card` | `#ffffff` | `#22242a` |
+| Divider | `--aimd-workspace-border` | 5% accent over `#e3e5e9` | 5% accent over `#393b42` |
+| Default on-accent | `--aimd-text-on-primary` | `#ffffff` | `#000000` |
+| Brand accent | `--aimd-ref-color-brand-600` | `#3b5bdb` | `#9bb9ff` |
+| Brand hover | `--aimd-ref-color-brand-700` | `#304bc0` | `#b4ccff` |
 
 Approved user theme swatches:
 
 | Swatch | Stored value | Rule |
 |:--|:--|:--|
-| Default blue | `null` / `#3b5bdb` preview | Product default; reset state stores `null`. |
+| Default blue | `null` | Resets to the adaptive accent. |
+| Teal | `#006d61` | Optional user accent. |
 | Emerald | `#059669` | Optional user accent. |
 | Violet | `#7c3aed` | Optional user accent. |
 | Rose | `#e11d48` | Optional user accent. |
 | Amber | `#d97706` | Optional user accent. |
+| Cherry pink | `#be185d` | Optional user accent. |
+| Bay blue | `#0e7490` | Optional user accent. |
+| Light pink | `#f472b6` | Optional user accent. |
 
 Alpha and interaction palette:
 
@@ -413,16 +477,16 @@ Alpha and interaction palette:
 | Default border / hover | `--aimd-ref-color-neutral-alpha-12` | `rgba(0,0,0,0.12)` | `rgba(255,255,255,0.12)` |
 | Strong border / hover | `--aimd-ref-color-neutral-alpha-16` | `rgba(0,0,0,0.16)` | `rgba(255,255,255,0.16)` |
 | Pressed neutral | `--aimd-ref-color-neutral-alpha-18` | `rgba(0,0,0,0.18)` | `rgba(255,255,255,0.18)` |
-| Brand soft | `--aimd-ref-color-brand-alpha-12` | `rgba(59, 91, 219, 0.12)` | `rgba(59, 91, 219, 0.18)` |
-| Brand flash | `--aimd-ref-color-brand-alpha-28` | `rgba(59, 91, 219, 0.28)` | `rgba(59, 91, 219, 0.36)` |
-| Focus / info border | `--aimd-ref-color-brand-alpha-35` | `rgba(59,91,219,0.35)` | `rgba(59,91,219,0.35)` |
+| Selected | `--aimd-interactive-selected` | Accent ink at 12% | Accent ink at 16% |
+| Flash | `--aimd-interactive-flash` | Accent ink at 30% | Accent ink at 30% |
+| Focus outline | `--aimd-focus-ring` | Accent ink | Accent ink |
 
 State palette:
 
 | Intent | Token | Light | Dark |
 |:--|:--|:--|:--|
 | Warning | `--aimd-sys-color-warning` | `#f59e0b` | `#fbbf24` |
-| Danger | `--aimd-sys-color-danger` | `#ef4444` | `#ef4444` |
+| Danger | `--aimd-sys-color-danger` | `#b12c36` | `#ff9996` |
 | Success border | `--aimd-ref-color-green-alpha-35` | `rgba(16,185,129,0.35)` | `rgba(16,185,129,0.35)` |
 | Error border | `--aimd-ref-color-red-alpha-35` | `rgba(239,68,68,0.35)` | `rgba(239,68,68,0.35)` |
 
@@ -430,13 +494,15 @@ Overlay and shadow color values:
 
 | Intent | Token | Light | Dark |
 |:--|:--|:--|:--|
-| Overlay | `--aimd-ref-color-black-alpha-35` | `rgba(0,0,0,0.35)` | `rgba(0,0,0,0.55)` |
+| Workspace backdrop | `--aimd-workspace-scrim` | `#10172938` | `#04071480` |
 | Floating shadow | `--aimd-ref-shadow-sm` | `0 4px 12px rgba(0,0,0,0.12)` | `0 6px 16px rgba(0,0,0,0.52)` |
 | Panel shadow | `--aimd-ref-shadow-500` | `0 18px 50px rgba(0,0,0,0.25)` | `0 18px 50px rgba(0,0,0,0.55)` |
 
 The current palette keeps the core neutral, brand, warning, danger, success/error border, focus, and overlay values. Platform-scoped color tokens are not part of the active system.
 
 ## 5. Typography Tokens
+
+Task dialogs (bookmark, message export, prompts and nested confirmations) use the scalable modal title at 17 CSS px by default. Reserve the larger 20 CSS px panel title for workspaces. Bookmark labels use medium 14 CSS px and values use regular 15 CSS px. These are extension defaults, not native point measurements. At default scale the directory and outline reserve 20 CSS px per marker. The Reader excerpt tray follows the reading palette even when the app theme differs. Reader pagination retains compact dots with half of each gap assigned to adjacent hit regions. Limit narrow header scrolling to the Reader toolbar so it cannot clip nested dialog focus outlines.
 
 Typography supports scan-friendly extension UI and comfortable reading.
 
@@ -460,7 +526,7 @@ Rules:
 - Reader-facing body font size is a Reader setting, not a global appearance override: `reader.bodyFontSizePx` is limited to the same readable range, defaults to `16px`, changes by `1px` stepper controls inside Reader, and maps only to Reader markdown content.
 - Reader markdown typography follows a semantic scale from the Reader body size. Headings, code, lists, quotes, tables, math, annotations, and prompt/source blocks derive from Reader body size through relative units and Reader tokens; they are not independently user-configurable levels.
 - Reader shell chrome keeps using the global UI type tokens so changing Reader body size does not resize icon buttons, modal labels, Settings rows, or page controls.
-- User-facing theme color is also an appearance setting: `appearance.accentColor` is selected through visual swatches only, never typed text, and maps to `UserThemeOverrides.accentColor`.
+- Accent colors are selected through swatches or validated six-digit custom input. Global UI sizes use `--aimd-sys-type-scale`. Captions, medium labels and item text have a 12px floor. Use weight, contrast and grouping to preserve hierarchy when their sizes converge.
 
 ### 5.1 Reader Typography Contract
 
@@ -480,13 +546,15 @@ Rules:
 | Intent | Token | Value |
 |:--|:--|:--|
 | Small label | `--aimd-ref-type-size-075` | `12px` |
-| Medium label | `--aimd-ref-type-size-100` | `13px` |
+| Medium label / description | `--aimd-ref-type-size-100` | `14px` |
+| Item title | `--aimd-ref-type-size-150` | `15px` |
 | Body | `--aimd-ref-type-size-200` | `16px` |
-| Title medium | `--aimd-ref-type-size-300` | `16px` |
-| Title large | `--aimd-sys-type-title-large-size` | `18px` |
+| Title medium | `--aimd-ref-type-size-300` | `17px` |
+| Title large | `--aimd-ref-type-size-400` | `20px` |
 | Label line height | `--aimd-ref-type-line-100` | `1.25` |
 | Body line height | `--aimd-ref-type-line-200` | `1.5` |
 | Reading line height | `--aimd-ref-type-line-300` | `1.65` |
+| Regular weight | `--aimd-ref-type-weight-400` | `400` |
 | Medium weight | `--aimd-ref-type-weight-500` | `500` |
 | Semibold weight | `--aimd-ref-type-weight-600` | `600` |
 
@@ -537,7 +605,7 @@ Shape:
 | `--aimd-sys-shape-corner-xs` | `4px` |
 | `--aimd-ref-radius-150` | `6px` |
 | `--aimd-ref-radius-200` | `8px` |
-| `--aimd-sys-shape-corner-xl` | `14px` |
+| `--aimd-sys-shape-corner-xl` | `12px` |
 | `--aimd-sys-shape-corner-2xl` | `18px` |
 | `--aimd-ref-radius-full` | `999px` |
 
@@ -861,11 +929,11 @@ The iteration may stop only when the average score is above 90 and verification 
 
 The 2026-09-30 update moves configurable entries into Settings → Buttons. Five groups (Page, Message, Formula, Selection, Directory) use local previews above icon/name rows, Pin buttons, and visibility switches. Page and Message expose individual pins; other groups keep contextual placement. Pin is editable only while its button is enabled; disabling preserves the preference. Writes update the preview only after acknowledgement. The ordinary drawer has no per-button pin controls. The same action elements serve expanded and pinned views; only the trigger opens the full drawer, so pinned actions remain directly usable. For message controls, hovering More opens the drawer; hovering pinned actions or metadata leaves it collapsed and preserves normal action tooltips. Hidden actions preserve their pin preference. The Input Enhancement anchored ShadowRoot surface uses the shared settings snapshot and rolls back failed writes. Its production mock is `mocks/components/host-integrated-controls`.
 
-Directory interaction (2026-09-27): the rail and its preview form one hover/focus region. Keep rail width and the active-item expansion stable while crossing into the preview. After the pointer and focus leave both surfaces, close the preview and collapse the rail together after 400ms. Pointer re-entry cancels closure; outside click and Escape dismiss immediately.
+Directory interaction: Expanded reveals a list of all turn titles on entry, with an individual preview for each title. Grouped is the default and keeps the 20 latest turns directly available. Older turns use a slim bar per date group of at most 15. The group list opens toward the conversation and shows the date, time range and count above uniformly sized rows. Each summary can occupy up to two lines, with the timestamp aligned to the first. On wider windows the existing message preview opens farther inward without covering the group list. On compact windows an explicit preview action switches the same panel to the preview and Back restores the list. The rail, list and preview form one hover/focus region with the existing 400 ms exit delay. Outside click dismisses the surfaces. Escape closes the current level and returns keyboard focus to its trigger.
 
-Directory navigation (2026-09-30): dock the reused Previous/Next buttons in a vertical column at the viewport bottom right, above the brand trigger. Keep this dock outside the vertically translated rail shell; fixed positioning must be relative to the viewport. Bound the centered list's height to leave a clear gap above the dock, and keep the non-interactive host transparent to pointer hit testing. Short tooltips include Left/Right shortcuts when keyboard navigation is enabled. The existing visibility switch remains in Directory settings; these controls are excluded from the drawer and its pin choices.
+Directory navigation: dock Refresh above Previous and Next in a vertical column at the viewport bottom right, above the brand trigger. Keep this dock outside the vertically translated rail shell and reserve space for the visible buttons. Short arrow tooltips include Left/Right shortcuts when keyboard navigation is enabled. Buttons → Directory has separate visibility switches for Refresh and the arrow pair. Docked controls stay outside the drawer and its pin choices.
 
-The existing lower-right light-DOM page-control surface collapses to a compact circular brand icon with a border and small shadow. At the default token scale, controls are 24px, glyphs 14px, internal gaps 2px, and shell padding 1px, giving an approximately 28px-high shell; these dimensions derive from existing public size/spacing tokens. Hover, focus, or click expands the existing actions to the left without changing their order. The trigger precedes the actions in keyboard order, remains fixed at the right edge visually, and exposes `aria-expanded`/`aria-controls`; collapsed actions are inert. Escape returns focus to the trigger, and outside pointer interaction closes the drawer. An internally focused control keeps the drawer open. The narrow layout scrolls actions horizontally while retaining the trigger. Glass tint, border, blur radius, shadows, spacing, and easing derive from existing public tokens; unsupported backdrop filtering uses an opaque surface, and reduced motion removes the expansion transition. The live fixture is `mocks/components/host-integrated-controls`.
+The existing lower-right light-DOM page-control surface collapses to a compact circular brand icon with a border and small shadow. The Compact page controls section defines the control and glyph sizes. Hover, focus, or click expands the existing actions to the left without changing their order. The trigger precedes the actions in keyboard order, remains fixed at the right edge visually, and exposes `aria-expanded`/`aria-controls`; collapsed actions are inert. Escape returns focus to the trigger, and outside pointer interaction closes the drawer. An internally focused control keeps the drawer open. The narrow layout scrolls actions horizontally while retaining the trigger. Glass tint, border, blur radius, shadows, spacing, and easing derive from existing public tokens; unsupported backdrop filtering uses an opaque surface, and reduced motion removes the expansion transition. The live fixture is `mocks/components/host-integrated-controls`.
 
 ## Library UI implementation — 2026-09-12
 
@@ -875,7 +943,7 @@ Page highlights use a narrow, noninteractive color pill in the same right-gutter
 
 Annotation creation and editing use the shared `ReaderCommentPopover` in Page and Reader. The popover owns its close-button style through the shared annotation action-button rule, so it does not depend on a parent surface's `.icon-btn` rule. Page and Reader annotation managers use the workspace card, border, search-field, and segmented-control tokens. These are presentation rules; annotation storage and anchoring contracts remain separate.
 
-2026-09-13 视觉对齐：`workspaceMaterials.css` 是资料库、设置及书签工作流窗口的共享材质入口。它消费 `--aimd-workspace-*` 令牌，统一磨砂外壳、遮罩、边缘反光、轻凸按钮、内凹输入和弹窗；不覆盖其他模块的基础令牌。磨砂仅作用于外层面板，记录行不增加滤镜。工作区标题移入右侧内容列，顶部与正文使用同一背景；左侧品牌与双模块导航贯穿全高。默认主导航 16px、分类及记录主文约 15px，继续响应既有全局字号。原型是视觉参照，实际组件及全部状态必须单独验收，不能用原型截图代替生产组件截图。
+资料库和设置的导航与布局由 `workspaceMaterials.css` 和各自的布局文件管理。书签保存只加载所需的文件夹选择器样式，不引入管理面板的侧栏和列表规则。主导航和信息链接在矮窗口内可滚动，焦点、选中、悬停分别显示。
 
 资料库实施状态（2026-09-12）：生产界面采用双模块侧栏、书签文件夹导航和每页 20 条列表；旧内联树行与悬停动作样式已移除。移动/重命名窗口在保存失败时保留输入，写入完成后刷新失败时仅重读投影。其他信息页仍通过设置侧栏访问。
 
@@ -886,39 +954,56 @@ Annotation creation and editing use the shared `ReaderCommentPopover` in Page an
 ### Library, selection and message controls (2026-09-12)
 
 - Library and Settings share a stable sidebar. The module grid fills remaining panel height; switching changes grid tracks and inert state rather than replacing navigation DOM. Bookmark bulk controls are hidden and inert until explicitly opened.
-- `LibraryBookmarkPresentation` keeps 20 record rows mounted and windows large folder lists; scroll within the same window does not rebuild folders. `LibraryMarksView` uses independent typed projections with the same page size.
+- `LibraryBookmarkPresentation` mounts up to 20 records per page and windows large folder lists. Scrolling inside the same window does not rebuild folders. `LibraryMarksView` uses the same page size. Keep “Select this page” distinct from “Select all results” and “Invert results”, which apply across all pages matching the current filters.
 - The SVG family in `workspaceIcons.ts` uses rounded 1.75 strokes. The compatibility icon module has individually removable constants; no icon registry must be retained solely for one named glyph.
 - Selection actions share Copy, Annotation and blue/yellow/coral swatches. Reader retains Keep excerpt. Highlight colors are composed as a group over the text: multiply in light mode, screen in dark mode. Opaque colors within the group implement last-modified overlap precedence without hiding glyphs.
 - Message capsules preserve a stable statistics area. Expansion is clipped toward the left; hidden actions are inert; outside click and Escape collapse without aborting export/copy work. Motion honors reduced-motion.
 - Static Reader and bookmark picker CSS is imported through Vite `?inline` and still injected into the existing ShadowRoot. Stylesheet order and selectors are preserved; this is build-time CSS minification, not a second theme or framework.
 
-2026-09-14 导航与归档更新：`WorkspaceNavigationButton` 统一类型和设置分类的图标槽、文字槽、行高及状态。默认模块标题 16px、分类 14px、图标 18px、行高 40px、行间距 4px，随已有字号比例缩放；替代上一轮分类约 15px 的独立配置。文件夹选中使用较轻的内凹材质。对话折叠横条在主区域呈现，文件夹树保留在左侧。设置分类与信息链接按 2026-10-02 合同共享滚动，只有两个特色入口固定在底部；短/窄窗口不缩小点击区域。消息胶囊与选区使用 workspace 材质令牌，页面抽屉复用相同边缘与阴影；不为消息列表逐条增加 backdrop filter。信息页及设置之间切换必须恢复正确选中态；设置目标须经 LazyBookmarksPanel 传递，不能只验证直接构造的面板。
+2026-09-14 导航与归档更新：`WorkspaceNavigationButton` 统一类型和设置分类的图标槽、文字槽、行高及状态。模块标题和分类分别使用标题与条目字号，列表文字与日期采用两级字重。文件夹选中使用强调底色和加粗标签。对话折叠横条在主区域呈现，文件夹树保留在左侧。设置分类与信息链接按 2026-10-02 合同共享滚动，只有两个特色入口固定在底部；短/窄窗口不缩小点击区域。消息胶囊与选区使用 workspace 材质令牌，页面抽屉复用相同边缘与阴影；不为消息列表逐条增加 backdrop filter。信息页及设置之间切换必须恢复正确选中态；设置目标须经 LazyBookmarksPanel 传递，不能只验证直接构造的面板。
 
-2026-09-21 字体与布局收敛：页面标题以正文比例形成约 22px / 窄窗 20px，分区标题 16px，导航及条目主文 14px，说明 12–13px；采用既有 500/600 字重与正常行高，中文标题不额外收紧字距。设置项的说明与控件整体垂直居中，主模块按钮不得以超过 grid 行高的 min-height 或 padding 撑出轨道。材质仍集中在 `workspaceMaterials.css`，删除被它覆盖的旧材质规则。消息胶囊的 border-box 宽度须计入内边距和按钮间距，统计采用等宽数字，时间降低一级字号。收起的目录预览同时隐藏视觉与指针命中；透明度为零不能代替关闭。
+标题使用可缩放的面板标题令牌，功能分区、条目与次要描述依据字号和字重区分。消息统计使用等宽数字，时间用较弱的文字颜色。收起目录预览时同步移除可见性与指针命中。
 
 ### Settings groups and accent update (2026-09-27)
 
-Eight searchable categories retain all existing controls and now contain task-oriented subgroups. Formula toolbar visibility controls, formula image font size, and message-image width/scale are separate groups. Copy, Annotation and Highlight visibility is shared by page and Reader; Reader retains its existing Keep excerpt action. Default brand blue is `#3b5bdb` with `#304bc0` hover. Explicit existing accents remain valid, including Classic blue `#2563eb`; semantic highlight colors are unchanged.
+`SETTINGS_CATEGORIES` in `SettingsCatalog.ts` defines the eight categories and the order of their groups. `SettingsTabView` supplies the existing row elements through `SettingsRows`. Keep group membership explicit and independent of DOM nesting, translated labels and test selectors. Navigation and search reuse these elements. Embedded button and keyboard views provide their own search text.
 
-Settings language names the visible result and its location: “after selecting text,” “above formulas in replies,” or “bottom-right buttons.” A short group hint explains shared scope or a dependency; individual rows describe the consequence or exception only when the label alone is insufficient. Keep one setting per row, and preserve searchability after changing labels. This presentation rule does not change stored keys or defaults.
+Reading & messages keeps the right directory, its preview, the left reply outline, send position and content retention in separate groups. Outline position and trigger use native radio pairs. Appearance separates colors, text/language and page layout. Use independent groups for typing, lists, formulas and prompts. Marks links to the actual selection controls and shortcut editor. Advanced separates site activation from navigation and diagnostics. Search indexes localized nested controls and switches tabs for a single matching control family.
+
+Use equal-width segments for short, mutually exclusive choices such as theme,
+directory mode and long titles in Expanded mode. Keep on/off preferences as
+switches and longer lists in menus. Reader opening mode, copied prompt placement
+and annotation order stay in the Reader gear menu. Preserve the selected value
+during keyboard navigation and show the confirmed value after a failed save.
+Use the same option labels in the settings restore preview.
+
+Writing & prompts owns the single editable switch for automatic prompt suggestions. The Keyboard shortcuts tab displays the confirmed state and links to the switch. Following that link clears the search and focuses the existing control. If saving fails, both views retain the previous preference.
+
+In Selection buttons, keep the page toolbar switch separate from the three shared visibility preferences. Explain their scope beside the controls. Turning off the page toolbar must leave Copy Markdown, Annotate and Highlight colors editable for both Reader views. Reader keeps its own Keep excerpt action.
+
+Default colors follow the adaptive palette in section 4.1. Explicit existing accents remain valid, including Classic blue `#2563eb`. Semantic highlight colors are unchanged.
+
+Use one short label per setting. Omit descriptions that repeat the label and avoid repeating a group heading inside its card. Keep consequences that affect a decision visible, such as a possible page reload when requesting more history. Preserve searchability, accessible names, stored keys and defaults.
 
 
 ### Button settings and configuration files (2026-09-30)
 
 `ButtonsSettingsView` owns an isolated ShadowRoot. Message previews instantiate the production `MessageToolbar` in preview mode; page previews consume `pageControlsCss`, reply formula previews use the production hover-action renderer, and selection previews use the production annotation action row and highlight swatches. Preview actions perform no clipboard, navigation, persistence or export work. Reply formula samples render `E=mc²` with a hovered frame and cursor. “输入公式时的预览” uses the same complete view factory as the live formula assistant: header, kind badge, SVG body, asset buttons and optional completion list, with inline/display/completion examples. Directory has settings rows without a preview; the retired composer-entry group is absent. Directory navigation independently docks Previous above Next at the bottom right; Prompt controls use their own icon. Reply formula actions and composer formula actions preserve separate defaults. Hovering or focusing message Copy opens Copy PNG above and Question + reply below in one shared portal, with a paired-conversation icon for the lower choice. Both retain independent visibility switches and follow Copy visibility; neither is a standalone pinned action. Existing secondary pin preferences remain stored but do not create a toolbar button. Previews reuse this interaction, including pointer bridges, focus retention, outside dismissal and viewport-edge placement. Message timestamps and character counts have independent preferences. Group navigation stacks above the preview in narrow containers; previews do not install host discovery or global keyboard/navigation controllers.
 
-`SettingsTransferPanel` lives under Data independently of content backups. Data has four separate, titled cards: configuration files, Library preferences, cloud backups and local backups; retain the existing controls and callbacks without nesting backup cards. Export first explains included preference categories and excluded credentials, content records, Prompts and custom templates. Import/recovery show a human-readable diff and category selection before confirmation. Failed operations retain or request re-reading current settings; a stale preview never silently overwrites them. Visual evidence and trigger-path regressions are listed in `tests/support/uiSurfaceCoverage.ts` under `buttons-settings` and `settings-transfer`.
+`SettingsTransferPanel` lives under Data independently of content backups. Data has four separate, titled cards for Library preferences, configuration files, cloud backups and local backups; retain the existing controls and callbacks without nesting backup cards. Export first explains included preference categories and excluded credentials, content records, Prompts and custom templates. Import/recovery show a human-readable diff and category selection before confirmation. Failed operations retain or request re-reading current settings; a stale preview never silently overwrites them. Visual evidence and trigger-path regressions are listed in `tests/support/uiSurfaceCoverage.ts` under `buttons-settings` and `settings-transfer`.
 
-Button group navigation uses a bounded, compact column with existing icons, consistent row spacing and selected-state emphasis. Reuse navigation button nodes so keyboard focus survives a group change. At narrow container widths, use a horizontal scrolling group row. The page Input enhancement entry reflects effective available-and-enabled state; its visibility remains independent.
+Button group navigation uses a bounded, compact column with existing icons, consistent row spacing and selected-state emphasis. Reuse navigation button nodes so keyboard focus survives a group change. At narrow container widths, wrap the group buttons without horizontal scrolling. The page Input enhancement entry reflects effective available-and-enabled state; its visibility remains independent.
 
 Settings cards own consistent outer padding; standard rows separate only with bottom borders, and edge rows inherit the card's padding. The Buttons card delegates padding to its two columns so the vertical divider spans the full card height. Pin icons use the existing icon family with a block SVG inside a centered flex wrapper. Configuration-transfer content follows the same card inset.
 
-Appearance offers eight distinct presets, including Light pink, plus an empty custom-color button. Classic blue and Lilac are omitted from the preset list; saved values remain valid and appear as custom colors. Clicking it exposes one hexadecimal RGB input; hashes are removed, case is ignored, Enter/valid blur saves, and Escape cancels. Store six-digit lowercase hex values and export only validated colors. Accent foreground contrast is derived from luminance. Composer Input enhancement has no entry button; button settings have five groups, and the annotation entry has no independent visibility preference and follows the existing annotation-enabled state and current-conversation records.
+Appearance offers nine distinct presets, including Light pink, plus a custom-color button with a plus icon. Classic blue and Lilac are omitted from the preset list; saved values remain valid and appear as custom colors. Clicking it exposes one hexadecimal RGB input; hashes are removed, case is ignored, Enter/valid blur saves, and Escape cancels. Store six-digit lowercase hex values and export only validated colors. Accent foreground contrast is derived from luminance. Composer Input enhancement has no entry button; button settings have five groups, and the annotation entry has no independent visibility preference and follows the existing annotation-enabled state and current-conversation records.
 
 
 ## Feature overview and management panel — 2026-10-02
 
 The sidebar gives Settings categories and five information entries one scroll owner. A subtle divider separates the eight categories from Feature overview, Changelog, FAQ, About the author and Feedback; none of those five entries is pinned to the footer. Mappamory and Buy Me Coffee remain together at the bottom. Keep the existing module movement, active/focus states and intrinsic hit areas; short viewports scroll rather than shrink labels or clip the information links.
+
+Feature overview opens with its heading and search field. Feedback leads with the email actions, followed by the QQ group number, QR code and public-profile privacy note, then the website. Omit expired invitation images and their scanning instructions. The author profile remains available in About.
 
 Feature overview is a quiet, complete guide to real use. Eight groups cover Reader, Directory/navigation, Copy/export, Writing/prompts, Formulas, Bookmarks/Library, Annotations/highlights and Settings/backup. Each item states what it helps with and where to use it; show shortcuts and brief notes only when they affect use. Each group has a distinct header background separating its heading from the table body, using existing workspace tokens. It uses one semantic two-column table with one feature per row, ordered from top to bottom. Use actual functional nouns for the left cell, such as Reader, Separate reader and Heading outline. In the right cell explain the purpose first, then show the specific tool/menu entry and any shortcut or necessary note. Combine ordinary UI operations instead of making full-screen, resizing or closing controls separate features. Entry text names the relevant tool or action rather than a corner alone; Separate reader explicitly names ChatGPT’s lower-right website toolbar. Do not arrange two features beside each other or alternate their reading order. Use typography, restrained row dividers and existing workspace tokens for hierarchy. Search checks group and item copy, including entries, shortcuts and notes. Group jumps and related-settings links work inside the existing panel. Empty search results expose one clear reset; long Chinese/English text wraps without hiding its entry. Do not expose discovery/storage architecture, planned workflows, invented integrations or absolute reliability claims.
 
@@ -926,13 +1011,75 @@ Full screen is a reversible workspace layout, controlled beside Close in the pan
 
 Use the product terms in `CONTEXT.md` throughout page titles, labels, tooltips and authored FAQ. Excerpt tray means a temporary reading workspace; Keep visible refers to button placement. Neither implies saving a bookmark. User questions and reusable prompts must have distinct labels, including Question + reply copy and prompt placement in annotation output.
 
+## Formula preview during input
+
+Anchor the panel to one edge of the composer, using the visual viewport and the
+caret line when a tall editor occupies both sides. Loading, completion count and
+formula height must not choose a different edge. Keep the active suggestion
+visible inside the panel. If the keyboard leaves no usable space, suspend the
+panel and its keyboard capture until space returns.
+
+Size the preview independently from the export resolution. Preserve the
+intrinsic geometry of nested MathJax viewports. Oversized equations scroll from
+their first visible symbols to their last and offer a reversible fit control.
+Group copy and save formats separately and omit empty action groups.
+Settings samples follow the effective preview and suggestion switches.
+
 ## Reply outline and conversation search
 
-The left reply outline uses a compact strip and flattens title levels on hover
-or focus, with light indentation. Its sticky geometry stays bounded to the
-current obtained reply and never creates page layout wrappers. Headingless
-replies and insufficient gutters hide it. The right page directory and left
+The page outline defaults to the left edge of the conversation workspace. The other position leaves a 32 CSS px gap from the reply where possible. Account for the native sidebar, reserved right pane, actual heading bounds and scale. Hide when there is no safe gutter. A pointer must dwell for 240 ms before expansion. With click activation, the first click opens the list and choosing a heading navigates. Escape and outside clicks dismiss the list. Focusing a marker opens the list immediately. In optional icon mode, Enter or Space on the icon toggles the list. Escape returns keyboard focus to the icon. Pointer exit, an outside click or a jump collapses the list. A touch release leaves the list available for the next tap. The top one or two levels are the highest distinct ranks present in the reply, in document order. Apply the two-heading minimum before filtering. Reader keeps its own outline and hover behavior. The page outline stays below host menus.
+The default strip stays transparent. The optional compact state has a single outline icon with no interactive markers behind it. Expanded outlines receive a canvas-colored
+rounded surface and small shadow. The opaque surface keeps titles separate from
+the underlying reply. Reader outline markers, text, focus and background follow
+the selected reading palette across both app appearances. Horizontal overflow is
+disabled and long unbroken words wrap. Height uses the actual viewport space
+below the reply anchor, with internal vertical scrolling for long outlines.
+Both horizontal positions follow the same reply. Dock at least 96 CSS px from
+the viewport top and 16 CSS px below the visible page header. Near the end of
+a reply, reduce the marker strip's scroll area without moving it into the
+header. Hide the outline when a single complete marker or icon no longer fits.
+No layout wrappers are added to the page. Headingless replies and viewports too small for the collapsed control hide it. The right page directory and left
 outline have separate percentage scale settings; preview text keeps its own px
 setting. Search is a transient dialog launched from the page tools drawer. Its
-rows show the page's message number and prompt on one line and up to three lines
-of matching context. Hover/focus delegates to the existing Directory preview.
+rows represent individual matches and show the message number, question/reply role, prompt and up to three lines of context. Hover/focus requests the existing Directory preview only when a usable preview area remains. At widths below 1000 CSS px and heights below 560 CSS px, keep results stable and omit the preview. Also omit it when a docked panel leaves too little room. Clicking a verifiable match reveals its exact passage; unavailable or ambiguous locations produce a clear notice instead of a guessed jump. The list loads 100 matches at a time and discloses its count cap.
+
+
+## In-page annotation panel
+
+Keep floating highlights above the bottom drawer in short windows. In very short composer views prioritize the active prompt or formula option and scroll it into view on keyboard navigation. Closing input enhancement with Escape returns focus to a visible trigger.
+
+
+`AnnotationPanel` is a non-modal Shadow DOM reading companion, opened from the
+page tools drawer. It presents only existing current-chat highlights without
+creating another content store; written notes stay in the original annotation manager. Color filters are
+multi-select and never hide or remove highlights from the source page. Saved selection Markdown uses the shared Reader renderer and sanitization, including lists, tables, code and formulas. Content is always shown in full; there is no excerpt clamp or expand/collapse action. Legacy highlights without Markdown retain full plain text. Existing records that already lost formatting are not reconstructed from guesses. Page selection capture preserves eligible DOM structure through the shared Markdown compiler while fragment anchors remain unchanged. One failed rich render falls back to that item’s complete quote without breaking other items. Each item has a single trailing more-actions button; its actions expand inline only when requested. At most one is open, outside pointer input closes it without closing the panel, and Escape closes the actions before closing the panel. Editing, locating, recoloring and deleting reuse the existing owners.
+The composer annotation chip continues to open the original note manager,
+preserving insertion and insert-and-delete workflows. Cross-conversation
+organization stays in Library.
+
+The header toggle switches between a rounded floating window and a full-height,
+right-docked sidebar with no outer shadow or corner radius. Docked mode uses the base content z-index so official menus and dialogs remain above it; floating mode retains panel elevation. The page-tools entry is icon-only with an accessible label and tooltip. The ChatGPT content
+driver reserves body width with a removable owned stylesheet, without reparenting
+official nodes or replacing host inline styles. Close, float and disposal release
+that reservation. Official fixed dialogs remain viewport-owned.
+Drag the floating header or use arrow keys; resize either bottom corner. Docked
+mode uses a full-height left divider (pointer or arrow keys), with hover/focus feedback.
+Floating geometry and dock width are stored separately as viewport fractions.
+Lock prevents move/resize without disabling reading. Close and Escape hide only
+the panel; clicks on the page leave it open. Width is always at most half of the
+visual viewport, including on small screens; restoration clamps all geometry.
+Use existing tokens for appearance. The fixed reply outline uses the default stacking order below positive-index page controls.
+
+Directory previews reuse the complete message action builder (bookmark, Markdown copy and its enabled alternatives, Reader, Export), character count and optional timestamp source. Render the toolbar bare, without its own capsule or frame; controls and metadata wrap inside the preview at constrained widths. Existing message visibility settings also govern this entrypoint. Unmounted replies use canonical conversation targets. Child menus belong to the preview for pointer dismissal and Escape closes a child menu before the preview. Metadata subscriptions are released with the preview toolbar.
+
+Page-directory and reply-outline marks share a 2px token-derived thickness and a 20px token-derived maximum length at 100% scale. Directory proximity retains length/color cues but does not thicken the marks; each rail still honors its independent scale setting.
+
+Page and Reader selection toolbars use compact token-derived padding, gaps and 28px control targets with readable glyphs. Highlight-delete controls keep their existing panel size. The Sticky page-control icon matches the Library highlighter icon. Swatches render the color as a smaller centered glyph-sized circle rather than a full-size colored button. Page and Reader selection rows use the same compact gaps, rounded container and light shadow. Hover, press, keyboard focus and disabled states remain distinct; Sticky action text buttons align to the same control height.
+
+Reply-outline collapsed rows share the directory’s 20px height, 2px gap and 4px vertical padding at 100% scale. Expanded rows use the same 30px minimum height and 4px gap, with extra height only for wrapped headings. The revealed outline targets up to 320 logical pixels, clamped to the viewport after the sidebar instead of an arbitrary overlap percentage. Position is derived from compact geometry, so hovering does not push the anchor upward as headings wrap; near the viewport top only the revealed content is clamped.
+
+Navigation elevation: both reply-outline and expanded page-directory lists use the same surface fill, XL radius and small shadow on hover/focus expansion; compact rails remain transparent. Directory message previews share that elevation. Small page-tool capsules use the small shadow; larger search/highlight panels retain the large shadow with the same XL radius. No backdrop blur is added to navigation.
+
+Reader feedback is an announced, transient surface above the footer, outside its grid sizing. Showing or clearing feedback must not move navigation controls. Empty instructional footer rows are omitted. Button settings keep nonessential explanations in accessible descriptions while preserving capability warnings and essential keyboard guidance.
+
+Sticky uses floating geometry below 900 CSS pixels of visible viewport width, releasing host width. This is a temporary presentation fallback: widening restores the saved dock width, and selecting Keep floating cancels automatic docking. The page button can be hidden or pinned through the shared Buttons settings; its settings round-trip through portable preferences.

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { TooltipDelegate, showEphemeralTooltip } from '@/utils/tooltip';
+import { retainDocumentTooltipDelegate, TooltipDelegate, showEphemeralTooltip } from '@/utils/tooltip';
 
 function createTarget(rect: Partial<DOMRect>): HTMLButtonElement {
     const root = document.createElement('div');
     const target = document.createElement('button');
+    target.dataset.aimdRole = 'test-control';
     target.dataset.tooltip = 'Sort by time';
     root.appendChild(target);
     document.body.appendChild(root);
@@ -25,6 +26,81 @@ function createTarget(rect: Partial<DOMRect>): HTMLButtonElement {
 }
 
 describe('TooltipDelegate', () => {
+    it('ignores host tooltip markers outside an extension surface', () => {
+        const target = createTarget({ left: 320, top: 240, width: 40, height: 40 });
+        target.removeAttribute('data-aimd-role');
+        target.parentElement!.className = 'host-aimd-lookalike';
+        const release = retainDocumentTooltipDelegate();
+
+        vi.useFakeTimers();
+        try {
+            target.dispatchEvent(new Event('pointerover', { bubbles: true }));
+            vi.runAllTimers();
+            expect(document.querySelector('.aimd-tooltip')).toBeNull();
+        } finally {
+            release();
+            target.parentElement?.remove();
+            vi.useRealTimers();
+        }
+    });
+
+    it('leaves rich text paste under the host editor’s ownership on a themed page', async () => {
+        const previousTheme = document.documentElement.getAttribute('data-aimd-theme');
+        document.documentElement.setAttribute('data-aimd-theme', 'dark');
+        const editor = document.createElement('div');
+        editor.setAttribute('contenteditable', 'true');
+        const portal = document.createElement('div');
+        portal.dataset.aimdTheme = 'dark';
+        const button = document.createElement('button');
+        button.title = 'Copy';
+        document.body.append(editor, portal);
+        const release = retainDocumentTooltipDelegate();
+        const links = Array.from({ length: 3 }, (_, index) => {
+            const link = document.createElement('a');
+            link.href = `https://example.invalid/meeting/${index}`;
+            link.title = `Meeting ${index}`;
+            link.textContent = `Join meeting ${index}`;
+            return link;
+        });
+        let rewrites = 0;
+        const hostObserver = new MutationObserver(() => {
+            links.forEach((link, index) => {
+                if (link.hasAttribute('title') || rewrites >= 30) return;
+                rewrites++;
+                const replacement = link.cloneNode(true) as HTMLAnchorElement;
+                replacement.title = `Meeting ${index}`;
+                link.replaceWith(replacement);
+                links[index] = replacement;
+            });
+        });
+        hostObserver.observe(editor, { subtree: true, attributes: true, attributeFilter: ['title'] });
+        editor.addEventListener('paste', () => {
+            const paragraph = document.createElement('p');
+            paragraph.append(...links);
+            editor.append(paragraph);
+        });
+
+        try {
+            editor.focus();
+            editor.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true }));
+            portal.append(button);
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+
+            expect(rewrites).toBe(0);
+            expect(links.map(link => link.title)).toEqual(['Meeting 0', 'Meeting 1', 'Meeting 2']);
+            expect(links.every(link => !link.hasAttribute('data-tooltip'))).toBe(true);
+            expect(button.dataset.tooltip).toBe('Copy');
+            expect(button.hasAttribute('title')).toBe(false);
+        } finally {
+            hostObserver.disconnect();
+            release();
+            editor.remove();
+            portal.remove();
+            if (previousTheme === null) document.documentElement.removeAttribute('data-aimd-theme');
+            else document.documentElement.setAttribute('data-aimd-theme', previousTheme);
+        }
+    });
+
     it('does not allocate a mutation observer when title upgrading is disabled', () => {
         const OriginalMutationObserver = globalThis.MutationObserver;
         const constructors = vi.fn();

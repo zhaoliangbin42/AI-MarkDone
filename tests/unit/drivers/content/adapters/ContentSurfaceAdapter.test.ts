@@ -126,6 +126,20 @@ describe('DOMContentSurfaceAdapter', () => {
         expect(adapter.captureSelection(selection)).toBeNull();
     });
 
+    it('fails closed when a selection reaches outside the Markdown body of one message', () => {
+        const message = mountMessage('<p>First answer</p>');
+        const range = document.createRange();
+        range.setStart(message.querySelector('p')!.firstChild!, 0);
+        range.setEnd(message.querySelector('button')!.firstChild!, 2);
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+
+        const adapter = new DOMContentSurfaceAdapter(new ChatGPTAdapter(), createMaterialization(message));
+
+        expect(adapter.locateSelection(selection)).toBeNull();
+    });
+
     it('captures authoritative formula source without promoting visual glyph text', () => {
         const message = mountMessage(
             '<p>Result <span class="katex" data-math-source="\\frac{x}{y}"><span class="katex-html">x y</span></span>.</p>',
@@ -140,6 +154,27 @@ describe('DOMContentSurfaceAdapter', () => {
             latex: '\\frac{x}{y}',
             isBlock: false,
         }]);
+    });
+
+    it('prunes sibling formula subtrees outside a short selection', () => {
+        const first = '<p>First <span class="katex" data-math-source="a+b"><span class="katex-html">a+b</span></span></p>';
+        const distant = '<div><p><span class="katex" data-math-source="z"><span class="katex-html">z</span></span></p></div>'.repeat(64);
+        const message = mountMessage(`${first}<p id="last-selected">Second text</p>${distant}`);
+        const site = new ChatGPTAdapter();
+        const parser = site.getMarkdownParserAdapter();
+        const isMathNode = vi.spyOn(parser, 'isMathNode');
+        const adapter = new DOMContentSurfaceAdapter(site, createMaterialization(message));
+        const range = document.createRange();
+        range.setStart(message.querySelector('p')!.firstChild!, 0);
+        range.setEnd(message.querySelector('#last-selected')!.firstChild!, 6);
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+
+        const evidence = adapter.captureSelection(selection)?.evidence;
+
+        expect(evidence?.atomicFragments?.map((fragment) => fragment.latex)).toEqual(['a+b']);
+        expect(isMathNode).toHaveBeenCalledTimes(5);
     });
 
     it('uses the visible KaTeX carrier when MathML duplicates the formula text', () => {

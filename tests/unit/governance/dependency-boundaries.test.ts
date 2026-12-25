@@ -1,99 +1,72 @@
-import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
 
-function listFilesRecursive(dir: string, filter: (path: string) => boolean): string[] {
-    const out: string[] = [];
-    const entries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) {
-            out.push(...listFilesRecursive(full, filter));
-            continue;
-        }
-        if (filter(full)) out.push(full);
-    }
-    return out;
+function listTypeScriptFiles(directory: string): string[] {
+    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) return listTypeScriptFiles(path);
+        return entry.isFile() && entry.name.endsWith('.ts') ? [path] : [];
+    });
 }
 
 function extractModuleSpecifiers(source: string): string[] {
-    const specs: string[] = [];
-    const lines = source.split('\n');
-
-    for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('import') && !trimmed.startsWith('export')) continue;
-
-        // import ... from 'x' / export ... from 'x'
-        const fromMatch = trimmed.match(/\sfrom\s+['"]([^'"]+)['"]/);
-        if (fromMatch?.[1]) {
-            specs.push(fromMatch[1]);
-            continue;
-        }
-
-        // import 'x'
-        const sideEffectMatch = trimmed.match(/^import\s+['"]([^'"]+)['"]/);
-        if (sideEffectMatch?.[1]) {
-            specs.push(sideEffectMatch[1]);
-        }
-    }
-
-    return specs;
+    const file = ts.createSourceFile('module.ts', source, ts.ScriptTarget.Latest);
+    const imports: string[] = [];
+    const add = (node: ts.Node | undefined) => {
+        if (node && ts.isStringLiteralLike(node)) imports.push(node.text);
+    };
+    const visit = (node: ts.Node): void => {
+        if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier);
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) add(node.arguments[0]);
+        if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(node.argument.literal);
+        ts.forEachChild(node, visit);
+    };
+    visit(file);
+    return imports;
 }
 
-function isForbiddenDriverImport(spec: string): boolean {
-    if (spec.startsWith('@/ui') || spec.startsWith('@/services')) return true;
-    if (spec.startsWith('./') || spec.startsWith('../')) {
-        const parts = spec.split('/').filter(Boolean);
-        if (parts.includes('ui') || parts.includes('services')) return true;
-    }
-    return false;
+function resolveLocalImport(file: string, specifier: string): string | null {
+    if (specifier.startsWith('@/')) return resolve('src', specifier.slice(2));
+    return specifier.startsWith('.') ? resolve(dirname(file), specifier) : null;
 }
 
-function isForbiddenServiceImport(spec: string): boolean {
-    if (spec.startsWith('@/ui')) return true;
-    if (spec.startsWith('@/drivers/shared/rpc')) return true;
-    if (spec.startsWith('@/drivers/shared/clients')) return true;
-    if (spec.startsWith('./') || spec.startsWith('../')) {
-        const parts = spec.split('/').filter(Boolean);
-        if (parts.includes('ui')) return true;
-        const joined = parts.join('/');
-        if (joined.includes('drivers/shared/rpc')) return true;
-        if (joined.includes('drivers/shared/clients')) return true;
-    }
-    return false;
+function findForbiddenImports(file: string, source: string, forbiddenPaths: string[]): string[] {
+    const forbidden = forbiddenPaths.map(path => resolve(path));
+    return extractModuleSpecifiers(source).filter((specifier) => {
+        const imported = resolveLocalImport(file, specifier)?.replace(/\.ts$/, '');
+        return imported && forbidden.some(path => imported === path || imported.startsWith(path + sep));
+    });
 }
 
 describe('Dependency boundaries (UI / Service / Driver)', () => {
-    it('drivers must not import ui or services', () => {
-        const files = listFilesRecursive('src/drivers', (p) => p.endsWith('.ts'));
-        const violations: string[] = [];
-
-        for (const file of files) {
-            const src = readFileSync(file, 'utf-8');
-            const specs = extractModuleSpecifiers(src);
-            for (const spec of specs) {
-                if (!isForbiddenDriverImport(spec)) continue;
-                violations.push(`${file} -> ${spec}`);
-            }
-        }
-
-        expect(violations, violations.join('\n')).toEqual([]);
+    it('follows multiline imports, re-exports, and lazy imports to the actual layer', () => {
+        const imports = findForbiddenImports('src/drivers/background/example.ts', [
+            'import {',
+            '    panel,',
+            "} from '../../ui/panel';",
+            "export type { Plan } from '@/services/plan';",
+            "const lazy = () => import('@/ui/overlay');",
+            "type Nested = import('../../services/contracts').Type;",
+            "import { state } from '../../core/state';",
+            "// import '../../ui/example';",
+        ].join('\n'), ['src/ui', 'src/services']);
+        expect(imports).toEqual(['../../ui/panel', '@/services/plan', '@/ui/overlay', '../../services/contracts']);
     });
 
-    it('services must not import ui', () => {
-        const files = listFilesRecursive('src/services', (p) => p.endsWith('.ts'));
-        const violations: string[] = [];
-
-        for (const file of files) {
-            const src = readFileSync(file, 'utf-8');
-            const specs = extractModuleSpecifiers(src);
-            for (const spec of specs) {
-                if (!isForbiddenServiceImport(spec)) continue;
-                violations.push(`${file} -> ${spec}`);
-            }
-        }
-
+    it.each([
+        ['src/drivers', ['src/ui', 'src/services']],
+        ['src/services', ['src/ui', 'src/drivers/shared/rpc', 'src/drivers/shared/clients']],
+        ['src/runtimes/content', ['src/drivers/background', 'src/runtimes/background']],
+        ['src/runtimes/reader', ['src/drivers/background', 'src/runtimes/background']],
+        ['src/runtimes/background', ['src/ui']],
+    ] as const)('%s respects its import directions', (root, forbidden) => {
+        const violations = listTypeScriptFiles(root).flatMap((file) => findForbiddenImports(
+            file,
+            readFileSync(file, 'utf8'),
+            [...forbidden],
+        ).map(specifier => `${relative(process.cwd(), resolve(file))} -> ${specifier}`));
         expect(violations, violations.join('\n')).toEqual([]);
     });
 });

@@ -48,6 +48,40 @@ describe('background settings handler', () => {
         expect(fetched?.response).toMatchObject({ ok: true, data: { settings: { version: 6, shortcuts: { overrides: { 'selection.annotate': custom } } }, capabilities: { settingsVersion: 6 } } });
     });
 
+    it('commits interleaved Reader edits against the latest stored values and acknowledges canonical snapshots', async () => {
+        const sync = mockSyncStorage();
+        (globalThis as any).browser = { runtime: { getManifest: () => ({ manifest_version: 3 }) }, storage: { sync } };
+        const { handleSettingsRequest } = await import('@/runtimes/background/handlers/settings');
+        const update = (id: string, value: unknown) => handleSettingsRequest({
+            v: PROTOCOL_VERSION, id, type: 'settings:setCategory', payload: { category: 'reader', value },
+        });
+        const [inline, detached] = await Promise.all([
+            update('inline', { bodyFontSizePx: 200, commentExport: { promptPosition: 'bottom' } }),
+            update('detached', { readingStyle: 'book', commentExport: { sortMode: 'position' } }),
+        ]);
+        const settings = sync.state[LEGACY_STORAGE_KEYS.appSettingsKey];
+        expect(settings.reader).toMatchObject({
+            bodyFontSizePx: 22, readingStyle: 'book', commentExport: { promptPosition: 'bottom', sortMode: 'position' },
+        });
+        expect(inline?.response).toMatchObject({ ok: true, data: { category: 'reader', settings: { reader: { bodyFontSizePx: 22 } } } });
+        expect(detached?.response).toMatchObject({ ok: true, data: { category: 'reader', settings } });
+    });
+
+    it('returns the saved settings snapshot after an input enhancement write', async () => {
+        const sync = mockSyncStorage();
+        (globalThis as any).browser = { runtime: { getManifest: () => ({ manifest_version: 3 }) }, storage: { sync } };
+        const { handleSettingsRequest } = await import('../../../../src/runtimes/background/handlers/settings');
+        const saved = await handleSettingsRequest({
+            v: PROTOCOL_VERSION,
+            id: 'input-enhancement-write',
+            type: 'settings:setCategory',
+            payload: { category: 'chatgptBehavior', value: { inputEnhancement: { enterKeyNewline: true } } },
+        });
+        const settings = sync.state[LEGACY_STORAGE_KEYS.appSettingsKey];
+        expect(settings.chatgptBehavior.inputEnhancement.enterKeyNewline).toBe(true);
+        expect(saved?.response).toMatchObject({ ok: true, data: { category: 'chatgptBehavior', settings } });
+    });
+
     it('checks sync quota before writing shortcut preferences', async () => {
         const sync = Object.assign(mockSyncStorage(), { QUOTA_BYTES_PER_ITEM: 20 });
         (globalThis as any).browser = { runtime: { getManifest: () => ({ manifest_version: 2 }) }, storage: { sync } };

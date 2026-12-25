@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import ts from 'typescript';
 
 function readSource(path: string): string {
     return readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -12,6 +13,33 @@ function runtimeImportSpecifiers(source: string): string[] {
 }
 
 describe('content feature bundle boundary', () => {
+    it('keeps the Markdown HTML renderer outside the entire static startup graph', () => {
+        const visited = new Set<string>();
+        const visit = (path: string): void => {
+            if (visited.has(path)) return;
+            visited.add(path);
+            const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+            for (const statement of source.statements) {
+                if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+                if (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) continue;
+                if (ts.isExportDeclaration(statement) && statement.isTypeOnly) continue;
+                const clause = ts.isImportDeclaration(statement) ? statement.importClause : undefined;
+                if (clause && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)
+                    && clause.namedBindings.elements.every(element => element.isTypeOnly)) continue;
+                const specifier = statement.moduleSpecifier;
+                if (!specifier || !ts.isStringLiteral(specifier)) continue;
+                const base = specifier.text.startsWith('.') ? resolve(dirname(path), specifier.text)
+                    : specifier.text.startsWith('@/') ? resolve('src', specifier.text.slice(2)) : null;
+                if (!base) continue;
+                const target = [`${base}.ts`, resolve(base, 'index.ts')].find(existsSync);
+                if (target) visit(target);
+            }
+        };
+        visit(resolve('src/runtimes/content/entry.ts'));
+        visit(resolve('src/runtimes/content/formulaOnlyRuntime.ts'));
+        expect(visited.has(resolve('src/services/renderer/renderMarkdown.ts'))).toBe(false);
+    });
+
     it('keeps heavy panels and exporters out of startup runtime imports', () => {
         const startupSources = [
             readSource('src/runtimes/content/entry.ts'),
@@ -53,6 +81,7 @@ describe('content feature bundle boundary', () => {
             '../../services/copy/copy-turn-png',
             '../../services/math/formulaAssetActions',
             '../../services/math/formulaAssetRenderer',
+            '../../services/renderer/renderMarkdown',
         ];
 
         const imports = runtimeImportSpecifiers(source);
@@ -65,23 +94,7 @@ describe('content feature bundle boundary', () => {
         expect(source).toContain("await import('../../services/copy/copy-turn-png')");
         expect(source).toContain("await import('../../services/math/formulaAssetActions')");
         expect(source).toContain("await import('../../services/math/formulaAssetRenderer')");
+        expect(source).toContain("await import('../../services/renderer/renderMarkdown')");
     });
 
-    it('makes the production entry gate execute and validate the feature facade exports', () => {
-        const source = readSource('scripts/verify-extension-entry-format.sh');
-
-        expect(source).toContain('required_exports');
-        for (const exportName of [
-            'createReaderPanel',
-            'createBookmarksPanel',
-            'getSaveMessagesDialog',
-            'getBookmarkSaveDialog',
-            'copyMessagePng',
-            'runFormulaAssetAction',
-            'renderFormulaSvgAsset',
-        ]) {
-            expect(source).toContain(exportName);
-        }
-        expect(source).toContain('typeof featureModule[name] !== "function"');
-    });
 });

@@ -181,10 +181,15 @@ function buildTooltipEl(root: ShadowRoot | Document | HTMLElement, target: Toolt
     return tooltip;
 }
 
-function isOwnedTooltipNode(node: HTMLElement): boolean {
-    if (node.id.startsWith('aimd-')) return true;
-    if (node.hasAttribute('data-aimd-role') || node.hasAttribute('data-aimd-theme')) return true;
-    return Array.from(node.classList).some((cls) => cls.startsWith('aimd-'));
+function hasTooltipOwner(node: Element): boolean {
+    // The extension sets a theme attribute on <html> for tokens across the page.
+    const pageRoot = node.ownerDocument.documentElement;
+    for (let element: Element | null = node; element && element !== pageRoot; element = element.parentElement) {
+        if (element.id.startsWith('aimd-') || element.hasAttribute('data-aimd-role')
+            || element.hasAttribute('data-aimd-theme')) return true;
+        if (Array.from(element.classList).some(cls => cls.startsWith('aimd-'))) return true;
+    }
+    return false;
 }
 
 function findTooltipTarget(node: EventTarget | null, boundary: ShadowRoot | Document | HTMLElement): TooltipTarget | null {
@@ -192,7 +197,7 @@ function findTooltipTarget(node: EventTarget | null, boundary: ShadowRoot | Docu
     if (!el) return null;
     const target = el.closest<HTMLElement>('[data-tooltip], [data-tooltip-title]');
     if (!target) return null;
-    if (boundary !== document && !boundary.contains(target)) return null;
+    if (boundary instanceof Document ? !hasTooltipOwner(target) : !boundary.contains(target)) return null;
     return target as TooltipTarget;
 }
 
@@ -202,9 +207,7 @@ export function upgradeTitleTooltips(root: ParentNode): void {
     root.querySelectorAll<HTMLElement>('[title]').forEach((el) => candidates.push(el));
 
     candidates.forEach((el) => {
-        if (!(root instanceof ShadowRoot) && !isOwnedTooltipNode(el) && !el.closest('[data-aimd-role], [data-aimd-theme], [id^="aimd-"], [class*="aimd-"]')) {
-            return;
-        }
+        if (!(root instanceof ShadowRoot) && !hasTooltipOwner(el)) return;
         const title = el.getAttribute('title');
         if (!title) return;
         if (!el.dataset.tooltip) el.dataset.tooltip = title;

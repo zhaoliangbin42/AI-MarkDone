@@ -1,6 +1,7 @@
 import type { Folder } from '../../../core/bookmarks/types';
 import { PathUtils } from '../../../core/bookmarks/path';
 import { normalizeBookmarkTitle, validateBookmarkTitle } from '../../../core/bookmarks/title';
+import { compareBookmarkText } from '../../../core/bookmarks/collation';
 import type {
     BookmarkSaveDraftAction,
     BookmarkSaveDraftState,
@@ -25,7 +26,7 @@ function pickFirstRootFolderPath(folders: Folder[]): string | null {
     const roots = folders.filter((f) => PathUtils.getParentPath(f.path) === null);
     const list = roots.length > 0 ? roots : folders;
 
-    const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const sorted = [...list].sort((a, b) => compareBookmarkText(a.name, b.name));
     return sorted[0]?.path ?? null;
 }
 

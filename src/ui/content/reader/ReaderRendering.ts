@@ -13,6 +13,8 @@ import {
 import type { ReaderPanelViewModel } from './ReaderViewModel';
 import type { RichContentImageV1 } from '../../../contracts/richContent';
 
+export { updateReaderLayout } from './readerPanelTemplate';
+
 export type ReaderLabelResolver = (key: string, fallback: string, substitutions?: string | string[]) => string;
 
 export type ReaderRenderResult = {

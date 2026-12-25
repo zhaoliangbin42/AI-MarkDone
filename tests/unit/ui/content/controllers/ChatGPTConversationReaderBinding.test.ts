@@ -88,7 +88,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [...currentItems]),
-            appendItem: vi.fn(),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(async (items: ReaderItem[]) => { currentItems = items; }),
             hide: vi.fn(),
         } as any;
@@ -106,7 +106,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         await Promise.resolve();
 
         expect(readerPanel.replaceItems).toHaveBeenCalledOnce();
-        expect(readerPanel.appendItem).not.toHaveBeenCalled();
+        expect(readerPanel.appendItems).not.toHaveBeenCalled();
         binding.dispose();
     });
 
@@ -121,7 +121,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [currentItem]),
-            appendItem: vi.fn(),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(async () => undefined),
             hide: vi.fn(),
         } as any;
@@ -145,14 +145,14 @@ describe('ChatGPTConversationReaderBinding', () => {
         binding.dispose();
     });
 
-    it('appends a completed canonical successor from subscription state without semantic acquisition', async () => {
+    it('appends a completed canonical successor from subscription state without semantic acquisition', () => {
         const source = createSource(buildState(1));
         const currentItems = [buildReaderItem(1)];
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [...currentItems]),
-            appendItem: vi.fn(async (item: ReaderItem) => {
-                currentItems.push(item);
+            appendItems: vi.fn((items: readonly ReaderItem[]) => {
+                currentItems.push(...items);
             }),
             replaceItems: vi.fn(async () => undefined),
             hide: vi.fn(),
@@ -166,12 +166,10 @@ describe('ChatGPTConversationReaderBinding', () => {
 
         binding.init();
         source.publish(buildState(2));
-        await vi.waitFor(() => expect(readerPanel.appendItem).toHaveBeenCalledTimes(1));
-
-        expect(readerPanel.appendItem).toHaveBeenCalledWith(expect.objectContaining({
+        expect(readerPanel.appendItems).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
             userPrompt: 'Prompt 2',
             content: 'Answer 2',
-        }));
+        })]);
         expect(readerPanel.replaceItems).not.toHaveBeenCalled();
         expect(source.ensureReady).not.toHaveBeenCalled();
         binding.dispose();
@@ -200,7 +198,7 @@ describe('ChatGPTConversationReaderBinding', () => {
             const readerPanel = {
                 isShowingConversationReader: vi.fn(() => true),
                 getItemsSnapshot: vi.fn(() => [...currentItems]),
-                appendItem: vi.fn(),
+                appendItems: vi.fn(),
                 replaceItems: vi.fn(async (items: ReaderItem[]) => { currentItems = items; }),
                 hide: vi.fn(),
             } as any;
@@ -220,7 +218,7 @@ describe('ChatGPTConversationReaderBinding', () => {
                 expect(currentItems[0]?.content).toBe(markdown);
                 expect(currentItems[0]?.richBlocks).toEqual(nextBlocks);
                 expect(readerPanel.replaceItems).toHaveBeenCalledWith(currentItems, { preserveCurrentIdentity: true });
-                expect(readerPanel.appendItem).not.toHaveBeenCalled();
+                expect(readerPanel.appendItems).not.toHaveBeenCalled();
             } finally {
                 binding.dispose();
             }
@@ -242,7 +240,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [{ ...buildReaderItem(1), richBlocks: initialBlocks }]),
-            appendItem: vi.fn(), replaceItems: vi.fn(), hide: vi.fn(),
+            appendItems: vi.fn(), replaceItems: vi.fn(), hide: vi.fn(),
         } as any;
         const binding = new ChatGPTConversationReaderBinding({
             adapter: { getPlatformId: () => 'chatgpt' } as any,
@@ -256,7 +254,7 @@ describe('ChatGPTConversationReaderBinding', () => {
             } });
             await Promise.resolve();
             expect(readerPanel.replaceItems).not.toHaveBeenCalled();
-            expect(readerPanel.appendItem).not.toHaveBeenCalled();
+            expect(readerPanel.appendItems).not.toHaveBeenCalled();
         } finally {
             binding.dispose();
         }
@@ -268,7 +266,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [...currentItems]),
-            appendItem: vi.fn(async () => undefined),
+            appendItems: vi.fn(async () => undefined),
             replaceItems: vi.fn(async () => undefined),
             hide: vi.fn(),
         } as any;
@@ -298,7 +296,7 @@ describe('ChatGPTConversationReaderBinding', () => {
             [expect.objectContaining({ content: 'Corrected answer' })],
             { preserveCurrentIdentity: true },
         );
-        expect(readerPanel.appendItem).not.toHaveBeenCalled();
+        expect(readerPanel.appendItems).not.toHaveBeenCalled();
         binding.dispose();
     });
 
@@ -308,7 +306,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => open),
             getItemsSnapshot: vi.fn(() => [buildReaderItem(1)]),
-            appendItem: vi.fn(),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(),
             hide: vi.fn(() => {
                 open = false;
@@ -336,14 +334,14 @@ describe('ChatGPTConversationReaderBinding', () => {
         binding.dispose();
     });
 
-    it('appends every canonical successor without consulting materialized DOM turns', async () => {
+    it('appends all canonical successors in one synchronous update without consulting materialized DOM turns', () => {
         const source = createSource(buildState(1));
         const currentItems = [buildReaderItem(1)];
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [...currentItems]),
-            appendItem: vi.fn(async (item: ReaderItem) => {
-                currentItems.push(item);
+            appendItems: vi.fn((items: readonly ReaderItem[]) => {
+                currentItems.push(...items);
             }),
             replaceItems: vi.fn(),
             hide: vi.fn(),
@@ -357,7 +355,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         binding.init();
 
         source.publish(buildState(3));
-        await vi.waitFor(() => expect(readerPanel.appendItem).toHaveBeenCalledTimes(2));
+        expect(readerPanel.appendItems).toHaveBeenCalledOnce();
 
         expect(currentItems.map((item) => item.meta?.position)).toEqual([1, 2, 3]);
         expect(readerPanel.replaceItems).not.toHaveBeenCalled();
@@ -370,7 +368,7 @@ describe('ChatGPTConversationReaderBinding', () => {
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => true),
             getItemsSnapshot: vi.fn(() => [buildReaderItem(1)]),
-            appendItem: vi.fn(),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(),
             hide: vi.fn(),
         } as any;
@@ -384,30 +382,18 @@ describe('ChatGPTConversationReaderBinding', () => {
         source.publish(buildState(1));
         await Promise.resolve();
 
-        expect(readerPanel.appendItem).not.toHaveBeenCalled();
+        expect(readerPanel.appendItems).not.toHaveBeenCalled();
         expect(readerPanel.replaceItems).not.toHaveBeenCalled();
         binding.dispose();
     });
 
-    it('stops a pending multi-item append after a route epoch is withdrawn', async () => {
+    it('discards a batch superseded by a route withdrawal during preparation', () => {
         const source = createSource(buildState(1));
-        const currentItems = [buildReaderItem(1)];
-        let finishFirstAppend!: () => void;
-        const firstAppend = new Promise<void>((resolve) => {
-            finishFirstAppend = resolve;
-        });
         let open = true;
         const readerPanel = {
             isShowingConversationReader: vi.fn(() => open),
-            getItemsSnapshot: vi.fn(() => [...currentItems]),
-            appendItem: vi.fn()
-                .mockImplementationOnce(async (item: ReaderItem) => {
-                    currentItems.push(item);
-                    await firstAppend;
-                })
-                .mockImplementation(async (item: ReaderItem) => {
-                    currentItems.push(item);
-                }),
+            getItemsSnapshot: vi.fn(() => [buildReaderItem(1)]),
+            appendItems: vi.fn(),
             replaceItems: vi.fn(),
             hide: vi.fn(() => {
                 open = false;
@@ -418,23 +404,16 @@ describe('ChatGPTConversationReaderBinding', () => {
             source: source.source,
             readerPanel,
             pageUrl: () => 'https://chatgpt.com/c/conv-1',
+            prepareItems: (items) => {
+                if (items.length > 1) source.publish({ kind: 'idle', document: null, snapshot: null });
+            },
         });
         binding.init();
 
         source.publish(buildState(3));
-        await vi.waitFor(() => expect(readerPanel.appendItem).toHaveBeenCalledOnce());
-        source.publish({
-            status: 'collecting',
-            routeEpoch: 2,
-            revision: 0,
-            conversationId: null,
-            snapshot: null,
-        });
-        finishFirstAppend();
-        await Promise.resolve();
 
         expect(readerPanel.hide).toHaveBeenCalledOnce();
-        expect(readerPanel.appendItem).toHaveBeenCalledOnce();
+        expect(readerPanel.appendItems).not.toHaveBeenCalled();
         binding.dispose();
     });
 });

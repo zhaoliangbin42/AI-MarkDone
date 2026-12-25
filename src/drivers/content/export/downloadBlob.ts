@@ -4,13 +4,15 @@ export type DownloadBlobArgs = {
 };
 
 export function downloadBlob(args: DownloadBlobArgs): void {
+    const anchor = document.createElement('a');
     const url = URL.createObjectURL(args.blob);
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = args.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    try {
+        anchor.href = url;
+        anchor.download = args.filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+    } finally {
+        anchor.remove();
+        URL.revokeObjectURL(url);
+    }
 }

@@ -5,7 +5,7 @@ import type { FormulaRenderOptions, FormulaSvgAsset } from '../../../../../servi
 import { searchLatexSnippets } from '../../../../../core/math/latexSnippets';
 import { createPageSelectionToolbar, getPageSelectionToolbarCss } from '../../../pageAnnotations/PageAnnotationOverlay';
 import { getAnnotationActionButtonCss } from '../../../pageAnnotations/annotationActionButtonCss';
-import { DEFAULT_SETTINGS, PAGE_CONTROL_ACTIONS, MESSAGE_CONTROL_ACTIONS, type AppSettings, type SettingsCategory, type PageControlAction } from '../../../../../core/settings/types';
+import { DEFAULT_SETTINGS, MESSAGE_CONTROL_ACTIONS, type AppSettings, type SettingsCategory, type PageControlAction } from '../../../../../core/settings/types';
 import { readPreferencePath, mergePortableSettings } from '../../../../../core/settings/portableSettings';
 import { MessageToolbar, type MessageToolbarAction } from '../../../MessageToolbar';
 import { ToolbarHoverActionPortal } from '../../../components/ToolbarHoverActionPortal';
@@ -30,9 +30,13 @@ type Row = {
 };
 const PIN = pinIcon;
 const CURSOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 2v17l5-5 4 7 3-2-4-7h7Z"/></svg>';
-const pageLabels = ['chatgptPageControlBookmark', 'chatgptPageControlSplitView', 'chatgptPageControlPrompts', 'settingsInputEnhancementControl', 'chatgptRefreshMessageNavigation'];
-const pageIcons = [bookmarkIcon, splitViewIcon, promptIcon, textCursorIcon, refreshCwIcon];
-const pageFields = ['showPageBookmarkControl', 'showDetachedReaderControl', 'showPromptControl', 'showInputEnhancementControl', 'showRefreshNavigationControl'];
+const drawerOptions = [
+    { action: 'annotation-panel', field: 'showAnnotationPanelControl', label: 'annotationPanelTitle', icon: highlighterIcon },
+    { action: 'toggle-page-bookmark', field: 'showPageBookmarkControl', label: 'chatgptPageControlBookmark', icon: bookmarkIcon },
+    { action: 'open-detached-reader', field: 'showDetachedReaderControl', label: 'chatgptPageControlSplitView', icon: splitViewIcon },
+    { action: 'open-prompts', field: 'showPromptControl', label: 'chatgptPageControlPrompts', icon: promptIcon },
+    { action: 'open-input-enhancement', field: 'showInputEnhancementControl', label: 'settingsInputEnhancementControl', icon: textCursorIcon },
+] as const satisfies ReadonlyArray<{ action: PageControlAction; field: keyof AppSettings['chatgptBehavior']; label: string; icon: string }>;
 const messageLabels = ['btnBookmark', 'btnCopy', 'btnCopyPromptReply', 'btnReader', 'btnExport'];
 const messageIcons = [bookmarkIcon, copyIcon, promptReplyIcon, bookOpenIcon, downloadIcon];
 const GROUPS = ['Page', 'Message', 'Formula', 'Selection', 'Directory'] as const;
@@ -97,13 +101,19 @@ export class ButtonsSettingsView {
     private rowSearchText(group: Group, row: Row): string {
         return `${t(GROUP_LABELS[group])} ${t(row.label)} ${row.pin ? t('settingsPin') + ' Pin' : ''}`.toLocaleLowerCase();
     }
-    search(query: string): void {
+    showGroup(group: Group): void {
+        this.active = group;
+        this.render();
+        this.navigation.querySelector<HTMLButtonElement>(`[data-group="${group}"]`)?.focus();
+    }
+    search(query: string): boolean {
         this.query = query.trim().toLocaleLowerCase();
         const terms = this.query.split(/\s+/u).filter(Boolean);
         const match = GROUPS.find(group => this.rows(group).some(row => terms.every(term => this.rowSearchText(group,row).includes(term))));
         if (terms.length && match)
             this.active = match;
         this.render();
+        return Boolean(match);
     }
     setReadOnly(value: boolean): void {
         if (this.readOnly === value)
@@ -124,7 +134,7 @@ export class ButtonsSettingsView {
     }
     private rows(group: Group): Row[] {
         if (group === 'Page')
-            return PAGE_CONTROL_ACTIONS.map((action, i) => ({ path: pageFields[i] ? `chatgptBehavior.${pageFields[i]}` : '', label: pageLabels[i], icon: pageIcons[i], pin: action, pinsPath: 'chatgptBehavior.pinnedPageControls' }));
+            return drawerOptions.map(({ action, field, label, icon }) => ({ path: `chatgptBehavior.${field}`, label, icon, pin: action, pinsPath: 'chatgptBehavior.pinnedPageControls' }));
         if (group === 'Message')
             return [
                 { path: 'behavior.showMessageToolbar', label: 'messageToolbarLabel', icon: moreHorizontalIcon },
@@ -142,9 +152,17 @@ export class ButtonsSettingsView {
         if (group === 'Formula')
             return ['copyPng', 'copySvg', 'copyMathml', 'savePng', 'saveSvg'].map((action, i) => ({ path: `formula.${this.formulaContext}.${action}`, label: ['settingsFormulaButtonCopyPng', 'settingsFormulaButtonCopySvg', 'settingsFormulaButtonCopyMathml', 'settingsFormulaButtonSavePng', 'settingsFormulaButtonSaveSvg'][i], icon: i < 3 ? copyIcon : downloadIcon }));
         if (group === 'Selection')
-            return [{ path: 'chatgptBehavior.showPageSelectionToolbar', label: 'chatgptShowPageSelectionToolbarLabel', icon: highlighterIcon }, ...['copy', 'annotation', 'highlight'].map((action, i) => ({ path: `reader.selectionToolbar.${action}`, label: ['settingsSelectionCopy', 'settingsSelectionAnnotation', 'settingsSelectionHighlight'][i], icon: [copyIcon, messageSquareTextIcon, highlighterIcon][i], parent: 'chatgptBehavior.showPageSelectionToolbar' }))];
+            return [
+                { path: 'chatgptBehavior.showPageSelectionToolbar', label: 'chatgptShowPageSelectionToolbarLabel', icon: highlighterIcon },
+                { path: 'reader.selectionToolbar.copy', label: 'settingsSelectionCopy', icon: copyIcon },
+                { path: 'reader.selectionToolbar.annotation', label: 'settingsSelectionAnnotation', icon: messageSquareTextIcon },
+                { path: 'reader.selectionToolbar.highlight', label: 'settingsSelectionHighlight', icon: highlighterIcon },
+            ];
         if (group === 'Directory')
-            return [{ path: 'chatgptBehavior.showMessageStepper', label: 'chatgptShowMessageStepperLabel', icon: chevronDownIcon }];
+            return [
+                { path: 'chatgptBehavior.showRefreshNavigationControl', label: 'chatgptRefreshMessageNavigation', icon: refreshCwIcon },
+                { path: 'chatgptBehavior.showMessageStepper', label: 'chatgptShowMessageStepperLabel', icon: chevronDownIcon },
+            ];
         return [];
     }
     private value(path: string): unknown {
@@ -214,7 +232,9 @@ export class ButtonsSettingsView {
         const hint = document.createElement('p');
         hint.className = 'hint';
         hint.textContent = t(({ Page: 'settingsButtonsPinHint', Message: 'settingsButtonsPinHint', Formula: this.formulaContext==='composerAssetActions'?'settingsButtonsTypingFormulaHint':'settingsButtonsFormulaHint', Selection: 'settingsButtonsSelectionHint', Directory: 'settingsButtonsDirectoryHint' })[this.active]);
-        this.content.append(hint);
+        if (this.active === 'Selection') rows.before(hint);
+        else if (this.active === 'Formula') this.content.append(hint);
+        else title.setAttribute('aria-description', hint.textContent ?? '');
     }
     private renderRow(row: Row): HTMLElement {
         const el = document.createElement('div');
@@ -327,7 +347,7 @@ export class ButtonsSettingsView {
         }
         if (this.active === 'Page') {
             const style = document.createElement('style');
-            style.textContent = getChatGPTPageControlsCss() + `.aimd-chatgpt-message-stepper {position:relative;inset:auto;z-index:auto;}  `;
+            style.textContent = getChatGPTPageControlsCss() + `.aimd-chatgpt-message-stepper {position:relative;inset:auto;z-index:auto;max-width:100%;}`;
             target.append(style);
             for (const expanded of [false, true]) {
                 const stage = document.createElement('div');
@@ -401,17 +421,71 @@ export class ButtonsSettingsView {
             return;
         }
     }
-    private renderTypingFormulaSample(target:HTMLElement):void {
-        const selector=document.createElement('select');selector.className='formula-example-select';selector.setAttribute('aria-label',t('settingsFormulaExample'));
-        for(const [value,key] of [['inline','settingsFormulaExampleInline'],['display','settingsFormulaExampleDisplay'],['completion','settingsFormulaExampleCompletion']] as const){const option=document.createElement('option');option.value=value;option.textContent=t(key);selector.append(option);}selector.value=this.sampleKind;selector.addEventListener('change',()=>{this.sampleKind=selector.value as typeof this.sampleKind;this.render();});target.append(selector);
-        const root=document.createElement('section');root.className='formula-assistant';root.style.maxWidth=getFormulaAssistantMaxWidth();root.setAttribute('role','region');target.append(root);
-        const effective=resolveChatGPTInputEnhancement(this.settings.chatgptBehavior.inputEnhancement);const revision=this.sampleRevision;
-        if(this.readOnly||(!effective.formulaPreview&&!effective.formulaSuggestions)){const note=document.createElement('p');note.className='hint';note.textContent=t(this.readOnly?'settingsFormulaSettingsUnavailable':'settingsFormulaPreviewDisabled');root.append(note);return;}
-        const source=this.sampleKind==='completion'?'\\sqrt{E=mc^2}':'E=mc^2';
-        let view:FormulaComposerAssistantView={anchorRect:new DOMRect(),mathKind:this.sampleKind==='display'?'display':'inline',preview:effective.formulaPreview?{status:'loading'}:null,suggestions:[],selectedIndex:0};
-        const paint=()=>{if(this.disposed||revision!==this.sampleRevision)return;renderFormulaAssistantView(root,view,{onSelect:()=>undefined,onExport:async()=>undefined,assetActions:this.settings.formula.composerAssetActions});};paint();
-        if(effective.formulaSuggestions&&this.sampleKind==='completion')void loadLatexSnippetCatalog().then(catalog=>{view={...view,suggestions:searchLatexSnippets(catalog,'sqrt')};paint();},()=>undefined);
-        if(effective.formulaPreview)void this.samplePipeline.request({source,displayMode:this.sampleKind==='display',fontSizePx:this.settings.formula.assetFontSizePx}).then(asset=>{view={...view,preview:{status:'ready',asset}};paint();},()=>{view={...view,preview:{status:'error'}};paint();});
+    private renderTypingFormulaSample(target: HTMLElement): void {
+        const { formulaPreview, formulaSuggestions } = resolveChatGPTInputEnhancement(this.settings.chatgptBehavior.inputEnhancement);
+        const revision = this.sampleRevision;
+        if (this.readOnly || !formulaPreview) {
+            const hint = document.createElement('p');
+            hint.className = 'hint';
+            hint.textContent = t(this.readOnly ? 'settingsFormulaSettingsUnavailable' : 'settingsFormulaPreviewDisabled');
+            target.append(hint);
+            if (this.readOnly || !formulaSuggestions) return;
+        }
+
+        const kind = !formulaPreview ? 'completion'
+            : this.sampleKind === 'completion' && !formulaSuggestions ? 'inline' : this.sampleKind;
+        if (formulaPreview) {
+            const selector = document.createElement('select');
+            selector.className = 'formula-example-select';
+            selector.setAttribute('aria-label', t('settingsFormulaExample'));
+            for (const [value, key] of [
+                ['inline', 'settingsFormulaExampleInline'], ['display', 'settingsFormulaExampleDisplay'],
+                ['completion', 'settingsFormulaExampleCompletion'],
+            ] as const) {
+                if (value === 'completion' && !formulaSuggestions) continue;
+                selector.append(new Option(t(key), value));
+            }
+            selector.value = kind;
+            selector.addEventListener('change', () => {
+                this.sampleKind = selector.value as typeof this.sampleKind;
+                this.render();
+                this.shadow.querySelector<HTMLSelectElement>('.formula-example-select')?.focus({ preventScroll: true });
+            });
+            target.append(selector);
+        }
+
+        const root = document.createElement('section');
+        root.className = 'formula-assistant';
+        root.style.maxWidth = getFormulaAssistantMaxWidth();
+        root.setAttribute('role', 'region');
+        let view: FormulaComposerAssistantView = {
+            anchorRect: new DOMRect(), mathKind: kind === 'display' ? 'display' : 'inline',
+            preview: formulaPreview ? {status: 'loading'} : null, suggestions: [], selectedIndex: 0,
+        };
+        const paint = () => {
+            if (this.disposed || revision !== this.sampleRevision || (!view.preview && !view.suggestions.length)) return;
+            if (!root.parentElement) target.append(root);
+            renderFormulaAssistantView(root, view, {
+                onSelect: () => undefined, onExport: async () => undefined, assetActions: this.settings.formula.composerAssetActions,
+            });
+        };
+        paint();
+        if (formulaSuggestions && kind === 'completion') {
+            void loadLatexSnippetCatalog().then(catalog => {
+                view = { ...view, suggestions: searchLatexSnippets(catalog, 'sqrt') };
+                paint();
+            }, () => undefined);
+        }
+        if (!formulaPreview) return;
+        const source = kind === 'completion' ? '\\sqrt{E=mc^2}' : kind === 'display' ? '\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}' : 'E=mc^2';
+        void this.samplePipeline.request({ source, displayMode: kind === 'display', fontSizePx: this.settings.formula.assetFontSizePx })
+            .then(asset => {
+                view = { ...view, preview: {status: 'ready', asset} };
+                paint();
+            }, () => {
+                view = { ...view, preview: {status: 'error'} };
+                paint();
+            });
     }
     private pageButton(icon: string, label: string): HTMLButtonElement {
         const button = document.createElement('button');
@@ -427,4 +501,66 @@ export class ButtonsSettingsView {
         return button;
     }
 }
-const CSS = `:host { container-type:inline-size; display:block; font-family:var(--aimd-font-family-sans); color:var(--aimd-text-primary); } * {box-sizing:border-box;} [hidden]{display:none;} .layout {display:grid;grid-template-columns:minmax(0,calc(var(--aimd-size-control-icon-toolbar)*5 + var(--aimd-space-3)*2)) minmax(0,1fr);gap:0;} .group-content{min-width:0;padding:var(--aimd-space-4) var(--aimd-space-5);} nav::-webkit-scrollbar{display:none;} nav{display:flex;flex-direction:column;scrollbar-width:none;gap:calc(var(--aimd-space-1)/2);align-self:stretch;padding:var(--aimd-space-4) var(--aimd-space-3) var(--aimd-space-4) var(--aimd-space-5);border-inline-end:1px solid var(--aimd-workspace-border);} button{font:inherit;cursor:pointer;} button:focus-visible{outline:2px solid var(--aimd-focus-ring);outline-offset:2px;} nav button{display:flex;align-items:center;gap:var(--aimd-space-2);border:0;background:transparent;color:var(--aimd-text-secondary);padding:var(--aimd-space-2) var(--aimd-space-3);border-radius:var(--aimd-radius-md);text-align:start;font-size:var(--aimd-text-sm);line-height:var(--aimd-leading-normal);} nav button:hover{background:var(--aimd-button-icon-hover);color:var(--aimd-text-primary);} .nav-icon{display:inline-flex;flex:none;color:var(--aimd-text-tertiary);} .nav-icon svg{width:var(--aimd-size-control-glyph-panel);height:var(--aimd-size-control-glyph-panel);} nav button[aria-pressed=true] .nav-icon{color:color-mix(in srgb,var(--aimd-interactive-primary) 60%,var(--aimd-text-primary));} nav button[aria-pressed=true]{background:var(--aimd-interactive-selected);color:color-mix(in srgb,var(--aimd-interactive-primary) 60%,var(--aimd-text-primary));font-weight:var(--aimd-font-semibold);} h3{font-size:var(--aimd-text-base);line-height:var(--aimd-leading-normal);margin:0 0 var(--aimd-space-4);} .formula-example-select{font:inherit;font-size:var(--aimd-text-xs);border:1px solid var(--aimd-workspace-border);border-radius:var(--aimd-radius-lg);background:var(--aimd-workspace-card);color:var(--aimd-text-primary);padding:var(--aimd-space-2);} .preview>.formula-assistant{width:100%;max-width:100%;} .preview{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--aimd-space-5);padding:var(--aimd-space-6);min-height:calc(var(--aimd-size-control-icon-toolbar)*5);background:var(--aimd-workspace-surface);border:1px solid var(--aimd-workspace-border);border-radius:var(--aimd-radius-xl);overflow:visible;margin-bottom:var(--aimd-space-4);} .stage{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--aimd-space-6);} .contexts{display:flex;align-self:center;gap:var(--aimd-space-1);padding:var(--aimd-space-1);background:var(--aimd-workspace-card);border:1px solid var(--aimd-workspace-border);border-radius:var(--aimd-radius-full);} .contexts button{font-size:var(--aimd-text-xs);border:0;border-radius:var(--aimd-radius-full);padding:var(--aimd-space-2) var(--aimd-space-3);color:var(--aimd-text-secondary);background:transparent;} .contexts button[aria-pressed=true]{background:var(--aimd-interactive-selected);color:var(--aimd-text-primary);} small,.hint,.notice{font-size:var(--aimd-text-xs);line-height:var(--aimd-leading-normal);color:var(--aimd-text-secondary);} .rows{display:flex;flex-direction:column;} .row{display:flex;align-items:center;gap:var(--aimd-space-3);padding:var(--aimd-space-3) 0;border-bottom:1px solid var(--aimd-workspace-border);} .row-label{display:flex;gap:var(--aimd-space-3);align-items:center;flex:1;font-size:var(--aimd-text-sm);} svg{width:var(--aimd-size-control-glyph-panel);height:var(--aimd-size-control-glyph-panel);}  .pin{display:inline-flex;align-items:center;justify-content:center;width:var(--aimd-size-control-icon-toolbar);height:var(--aimd-size-control-icon-toolbar);padding:var(--aimd-space-1);border:1px solid var(--aimd-workspace-border);background:var(--aimd-workspace-card);border-radius:var(--aimd-radius-full);color:var(--aimd-text-secondary);} .pin>span{display:flex;align-items:center;justify-content:center;line-height:0;} .pin svg{display:block;} .pin[aria-pressed=true]{color:var(--aimd-text-on-primary);background:var(--aimd-interactive-primary);border-color:var(--aimd-interactive-primary);} button:disabled{opacity:var(--aimd-opacity-disabled);cursor:default;} .switch{width:calc(var(--aimd-size-control-icon-toolbar)*1.25);height:calc(var(--aimd-size-control-icon-toolbar)*0.7);border:0;border-radius:var(--aimd-radius-full);padding:var(--aimd-space-1);background:var(--aimd-border-strong);display:flex;align-items:center;justify-content:start;} .switch[aria-checked=true]{background:var(--aimd-interactive-primary);justify-content:end;} .switch span{height:100%;aspect-ratio:1;border-radius:var(--aimd-radius-full);background:var(--aimd-text-on-primary);} .math-hover{position:relative;color:color-mix(in srgb,var(--aimd-interactive-primary),var(--aimd-text-primary) 25%);border:1px solid var(--aimd-interactive-primary);border-radius:var(--aimd-radius-sm);padding:var(--aimd-space-3) var(--aimd-space-5);font-size:calc(var(--aimd-text-xl)*1.5);} .cursor{position:absolute;top:calc(var(--aimd-space-3)*-1);right:calc(var(--aimd-space-3)*-1);} .selected-text{color:var(--aimd-text-primary);background:var(--aimd-interactive-selected);padding:var(--aimd-space-1) var(--aimd-space-3);} .directory-sample{display:flex;flex-direction:column;gap:var(--aimd-space-2);align-self:end;color:var(--aimd-text-secondary);} .sample-actions{display:flex;gap:var(--aimd-space-1);justify-content:end;width:100%;} .composer-sample{width:100%;border:1px solid var(--aimd-workspace-border);background:var(--aimd-workspace-card);border-radius:var(--aimd-radius-xl);padding:var(--aimd-space-4);color:var(--aimd-text-secondary);display:grid;gap:var(--aimd-space-4);} .notice:empty{display:none;} @container(max-width:560px){.layout{grid-template-columns:minmax(0,1fr);} nav{flex-direction:row;overflow-x:auto;padding:var(--aimd-space-4) var(--aimd-space-5);border-inline-end:0;padding-bottom:var(--aimd-space-2);border-bottom:1px solid var(--aimd-workspace-border);} nav button{white-space:nowrap;flex:none;} .stage{flex-direction:column;align-items:stretch;gap:var(--aimd-space-3);} .stage>.aimd-message-toolbar-host,.stage>.aimd-chatgpt-message-stepper{align-self:flex-end;} .preview{padding:var(--aimd-space-4);}} @media(max-width:560px){.layout{grid-template-columns:minmax(0,1fr);} nav{flex-direction:row;overflow-x:auto;padding:var(--aimd-space-4) var(--aimd-space-5);border-inline-end:0;padding-bottom:var(--aimd-space-2);border-bottom:1px solid var(--aimd-workspace-border);} nav button{white-space:nowrap;flex:none;} .preview{padding:var(--aimd-space-4);} }`;
+const CSS = `:host { container-type:inline-size; display:block; font-family:var(--aimd-font-family-sans); color:var(--aimd-text-primary); }
+* {box-sizing:border-box;}
+[hidden]{display:none;}
+.layout {display:grid;grid-template-columns:minmax(0,calc(var(--aimd-size-control-icon-panel)*6)) minmax(0,1fr);gap:0;font-size:var(--aimd-text-item);line-height:var(--aimd-leading-normal);overflow-wrap:anywhere;}
+.group-content{min-width:0;padding:var(--aimd-space-4) var(--aimd-space-5);}
+nav{display:flex;flex-direction:column;gap:calc(var(--aimd-space-1)/2);align-self:stretch;padding:var(--aimd-space-4) var(--aimd-space-3) var(--aimd-space-4) var(--aimd-space-5);border-inline-end:1px solid var(--aimd-workspace-border);}
+button{font:inherit;cursor:pointer;}
+button:focus-visible{outline:2px solid var(--aimd-focus-ring);outline-offset:2px;}
+nav button{display:flex;align-items:center;gap:var(--aimd-space-2);border:0;background:transparent;color:var(--aimd-text-secondary);padding:var(--aimd-space-2) var(--aimd-space-3);border-radius:var(--aimd-radius-md);text-align:start;font-size:var(--aimd-text-sm);line-height:var(--aimd-leading-normal);}
+nav button:hover{background:var(--aimd-button-icon-hover);color:var(--aimd-text-primary);}
+.nav-icon{display:inline-flex;flex:none;color:var(--aimd-text-tertiary);}
+.nav-icon svg{width:var(--aimd-size-control-glyph-panel);height:var(--aimd-size-control-glyph-panel);}
+nav button[aria-pressed=true] .nav-icon{color:var(--aimd-text-accent);}
+nav button[aria-pressed=true]{background:var(--aimd-interactive-selected);color:var(--aimd-text-primary);font-weight:var(--aimd-font-semibold);}
+h3{font-size:var(--aimd-text-lg);font-weight:var(--aimd-font-semibold);line-height:var(--aimd-leading-normal);margin:0 0 var(--aimd-space-4);}
+.formula-example-select{font:inherit;font-size:var(--aimd-text-xs);border:1px solid var(--aimd-workspace-border);border-radius:var(--aimd-radius-lg);background:var(--aimd-workspace-card);color:var(--aimd-text-primary);padding:var(--aimd-space-2);}
+.preview>.formula-assistant{width:100%;max-width:100%;}
+.preview{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--aimd-space-5);padding:var(--aimd-space-6);min-height:calc(var(--aimd-size-control-icon-toolbar)*5);background:var(--aimd-workspace-surface);border:1px solid var(--aimd-workspace-border);border-radius:var(--aimd-radius-xl);overflow:visible;margin-bottom:var(--aimd-space-4);}
+.stage{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--aimd-space-6);}
+.contexts{display:flex;align-self:center;gap:var(--aimd-space-1);padding:var(--aimd-space-1);background:var(--aimd-workspace-card);border:1px solid var(--aimd-workspace-border);border-radius:var(--aimd-radius-full);}
+.contexts button{font-size:var(--aimd-text-xs);border:0;border-radius:var(--aimd-radius-full);padding:var(--aimd-space-2) var(--aimd-space-3);color:var(--aimd-text-secondary);background:transparent;}
+.contexts button[aria-pressed=true]{background:var(--aimd-interactive-selected);color:var(--aimd-text-primary);}
+small,.hint,.notice{font-size:var(--aimd-text-sm);line-height:var(--aimd-leading-normal);color:var(--aimd-text-secondary);}
+.rows{display:flex;flex-direction:column;}
+.row{display:flex;align-items:center;gap:var(--aimd-space-3);padding:var(--aimd-space-3) 0;border-bottom:1px solid var(--aimd-workspace-border);}
+.row:last-child{border-bottom:0;}
+.row-label{display:flex;gap:var(--aimd-space-3);align-items:center;flex:1;min-width:0;font-size:var(--aimd-text-item);font-weight:var(--aimd-font-medium);}
+.row-label>.aimd-icon{display:inline-flex;flex:none;color:var(--aimd-text-secondary);}
+svg{width:var(--aimd-size-control-glyph-panel);height:var(--aimd-size-control-glyph-panel);}
+ .pin{display:inline-flex;align-items:center;justify-content:center;width:var(--aimd-size-control-icon-toolbar);height:var(--aimd-size-control-icon-toolbar);padding:var(--aimd-space-1);border:1px solid var(--aimd-workspace-border);background:var(--aimd-workspace-card);border-radius:var(--aimd-radius-full);color:var(--aimd-text-secondary);}
+.pin>span{display:flex;align-items:center;justify-content:center;line-height:0;}
+.pin svg{display:block;}
+.pin[aria-pressed=true]{color:var(--aimd-text-on-primary);background:var(--aimd-interactive-primary);border-color:var(--aimd-text-accent);}
+button:disabled{opacity:var(--aimd-opacity-disabled);cursor:default;}
+.switch{width:calc(var(--aimd-size-control-icon-toolbar)*1.25);height:calc(var(--aimd-size-control-icon-toolbar)*0.7);border:0;border-radius:var(--aimd-radius-full);padding:var(--aimd-space-1);background:var(--aimd-border-strong);display:flex;align-items:center;justify-content:start;}
+.switch[aria-checked=true]{background:var(--aimd-interactive-primary);justify-content:end;}
+.switch[aria-checked=true]:not(:focus-visible){outline:1px solid var(--aimd-text-accent);outline-offset:-1px;}
+.switch span{height:100%;aspect-ratio:1;border-radius:var(--aimd-radius-full);background:var(--aimd-color-white);}
+.switch[aria-checked=true] span{background:var(--aimd-text-on-primary);}
+.math-hover{position:relative;color:var(--aimd-text-accent);border:1px solid var(--aimd-text-accent);border-radius:var(--aimd-radius-sm);padding:var(--aimd-space-3) var(--aimd-space-5);font-size:calc(var(--aimd-text-xl)*1.5);}
+.cursor{position:absolute;top:calc(var(--aimd-space-3)*-1);right:calc(var(--aimd-space-3)*-1);}
+.selected-text{color:var(--aimd-text-primary);background:var(--aimd-interactive-selected);padding:var(--aimd-space-1) var(--aimd-space-3);}
+.notice:empty{display:none;}
+@container(max-width:560px){.layout{grid-template-columns:minmax(0,1fr);}
+nav{flex-direction:row;flex-wrap:wrap;padding:var(--aimd-space-4) var(--aimd-space-5);border-inline-end:0;padding-bottom:var(--aimd-space-2);border-bottom:1px solid var(--aimd-workspace-border);}
+nav button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.stage{flex-direction:column;align-items:stretch;gap:var(--aimd-space-3);}
+.stage>.aimd-message-toolbar-host,.stage>.aimd-chatgpt-message-stepper{align-self:flex-end;}
+.preview{padding:var(--aimd-space-4);}}
+@container(max-width:360px){
+  nav,.group-content{padding:var(--aimd-space-3);}
+  .row{flex-wrap:wrap;justify-content:flex-end;gap:var(--aimd-space-2);}
+  .row-label{flex-basis:100%;gap:var(--aimd-space-2);}
+  .preview{padding:var(--aimd-space-2);gap:var(--aimd-space-3);overflow:auto;}
+  .preview>*{max-width:100%;}
+  .preview>.reader-comment-action{flex-wrap:wrap;justify-content:center;}
+  .contexts{flex-wrap:wrap;border-radius:var(--aimd-radius-lg);}
+  .contexts button{flex:auto;overflow-wrap:anywhere;}
+}
+@container(max-width:240px){
+  .group-content{padding-inline:var(--aimd-space-2);}
+  .math-hover{padding:var(--aimd-space-2);font-size:var(--aimd-text-xl);}
+}`;

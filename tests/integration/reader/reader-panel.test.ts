@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReaderPanel } from '@/ui/content/reader/ReaderPanel';
+import { getSurfaceOpenDuration } from '@/ui/content/components/motionLifecycle';
 import { DEFAULT_SETTINGS } from '@/core/settings/types';
+import { createAppearanceSnapshot } from '@/style/appearance';
 
 function setClipboardMock() {
     const writeText = vi.fn(async () => undefined);
@@ -70,6 +72,40 @@ describe('ReaderPanel (MVP)', () => {
     afterEach(() => {
         document.querySelector('#aimd-reader-panel-host')?.remove();
         document.getElementById('aimd-toast-viewport')?.remove();
+    });
+
+    it.each([false, true])('runs opening focus only when the Reader selection has not started (pointer interaction: %s)', async (interacted) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const panel = new ReaderPanel();
+        const readSelection = vi.spyOn(window, 'getSelection');
+        try {
+            await panel.show([{ id: 'focus-1', content: 'Read **this phrase** immediately.' }], 0, 'light');
+            const shadow = document.querySelector<HTMLElement>('#aimd-reader-panel-host')!.shadowRoot!;
+            const surface = shadow.querySelector<HTMLElement>('.panel-window--reader')!;
+            const title = surface.querySelector<HTMLElement>('.panel-header__meta--reader[role="group"]')!;
+            expect(title.querySelector('h2')?.id).toBe(title.getAttribute('aria-labelledby'));
+
+            if (interacted) {
+                const markdown = surface.querySelector<HTMLElement>('.reader-markdown')!;
+                const phrase = markdown.querySelector('strong')!;
+                phrase.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+                const range = document.createRange();
+                range.selectNodeContents(phrase);
+                installSelectionLayout(range, markdown);
+                readSelection.mockReturnValue(createSelection(range));
+                phrase.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true }));
+                expect(surface.querySelector('[data-action="reader-selection-copy"]')).not.toBeNull();
+            }
+
+            await vi.advanceTimersByTimeAsync(getSurfaceOpenDuration(surface) + 1);
+
+            expect(shadow.activeElement).toBe(interacted ? null : title);
+            expect(shadow.activeElement).not.toBe(surface.querySelector('[data-action="reader-copy"]'));
+        } finally {
+            panel.hide();
+            readSelection.mockRestore();
+            vi.useRealTimers();
+        }
     });
 
     it('preserves Reader arrow navigation and applies live rebindings without stealing editor keys', async () => {
@@ -164,6 +200,11 @@ describe('ReaderPanel (MVP)', () => {
         expect(styles).toContain('.panel-window--reader');
 
         fullscreenBtn.click();
+        expect(shadow.querySelector<HTMLElement>('.panel-window--reader')?.dataset.fullscreen).toBe('1');
+
+        // Storage broadcasts all settings when only the interface appearance changes.
+        panel.setReaderSettings({ ...DEFAULT_SETTINGS.reader, defaultOpenMode: 'panel' });
+        panel.setAppearance(createAppearanceSnapshot('dark', { accentColor: '#2266cc' }));
         expect(shadow.querySelector<HTMLElement>('.panel-window--reader')?.dataset.fullscreen).toBe('1');
 
         shadow.querySelector<HTMLButtonElement>('[data-action="reader-fullscreen"]')!.click();

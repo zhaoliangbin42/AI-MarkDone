@@ -1,9 +1,10 @@
-import type { ChangelogNoticeReason, ChangelogNoticeState, ExtRequest, ExtResponse } from '../../../contracts/protocol';
+import type { BookmarksBulkItem, ChangelogNoticeReason, ChangelogNoticeState, ExtRequest, ExtResponse } from '../../../contracts/protocol';
 import { PROTOCOL_VERSION } from '../../../contracts/protocol';
 import type { ProtocolErrorCode } from '../../../contracts/protocol';
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS } from '../../../contracts/storage';
 import type { Bookmark, Folder } from '../../../core/bookmarks/types';
 import { getChatGPTConversationId } from '../../../contracts/chatgptConversationId';
+import { bookmarkSelectionKey, hashBookmarkSelection } from '../../../core/bookmarks/selection';
 import { checkQuota } from '../../../core/bookmarks/quota';
 import { buildBookmarkMessageStorageKey, buildBookmarkStorageKeyForBookmark, buildPageBookmarkStorageKey, normalizeUrlWithoutProtocol, rememberBookmarkStorageKey } from '../../../core/bookmarks/keys';
 import { PathUtils, PathValidationError } from '../../../core/bookmarks/path';
@@ -26,8 +27,7 @@ import { bookmarksIndexStore } from '../../../drivers/background/storage/bookmar
 import { folderIndexStore } from '../../../drivers/background/storage/folderIndexStore';
 import { journalStore } from '../../../drivers/background/storage/journalStore';
 import { quarantineStore } from '../../../drivers/background/storage/quarantineStore';
-import { isLibraryBackupPayload } from '../../../core/cloudBackup/library';
-import { applyLibraryExport, captureLibraryExport, type LibraryStorageReaders } from './libraryTransfer';
+import type { LibraryStorageReaders } from './libraryTransfer';
 
 type HandlerResult = { response: ExtResponse };
 
@@ -106,6 +106,48 @@ function normalizeBookmarkRef(item: unknown, bookmarks: Bookmark[], strictIdenti
     if (!selected) return null;
     const key = buildBookmarkStorageKeyForBookmark(selected);
     return { key, id: key };
+}
+
+/** New Library actions identify exact rows. Legacy requests retain their original resolution rules. */
+async function resolveBatchKeys(
+    payload: { items: BookmarksBulkItem[]; expectedSelectionHash?: string },
+    bookmarks: Bookmark[],
+    folderPaths: readonly string[] = [],
+    includesFolder?: (path: string) => boolean,
+): Promise<string[] | null> {
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    if (payload.expectedSelectionHash === undefined) {
+        const unique = new Map<string, string>();
+        for (const item of items) {
+            const ref = normalizeBookmarkRef(item, bookmarks);
+            if (ref) unique.set(ref.id, ref.key);
+        }
+        return [...unique.values()];
+    }
+
+    const wanted = new Set<string>();
+    for (const item of items) {
+        if (!item || typeof item.url !== 'string') return null;
+        wanted.add(bookmarkSelectionKey(item));
+    }
+    if (wanted.size !== items.length) return null;
+    const exact = new Map<string, Bookmark>();
+    for (const record of bookmarks) {
+        const key = bookmarkSelectionKey(record);
+        if (wanted.has(key)) {
+            if (exact.has(key)) return null;
+            exact.set(key, record);
+        } else if (includesFolder?.(record.folderPath)) {
+            // Recursive removal must not absorb a new or deselected descendant.
+            return null;
+        }
+    }
+    if (exact.size !== wanted.size || await hashBookmarkSelection([...exact.values()], folderPaths) !== payload.expectedSelectionHash) return null;
+    return [...wanted].map(key => buildBookmarkStorageKeyForBookmark(exact.get(key)!));
+}
+
+function selectionChanged(request: ExtRequest): HandlerResult {
+    return { response: err(request.id, request.type, 'CONFLICT', 'Bookmark selection changed. Review the selection again.') };
 }
 
 function getQuotaBytesFallback(): number {
@@ -197,11 +239,12 @@ function normalizeStoredBookmark(key: string, raw: unknown, now: number): Bookma
     const rec = raw as Record<string, unknown>;
 
     const url = typeof rec.url === 'string' ? rec.url : null;
+    if (typeof rec.timestamp !== 'number') return null;
+    // Epoch timestamps on legacy rows must stay identical across list and action reads.
+    const timestamp = Number.isFinite(rec.timestamp) ? rec.timestamp : now;
     const kind = rec.kind === 'page' || key.startsWith(`${LEGACY_STORAGE_KEYS.bookmarkKeyPrefix}page:`) ? 'page' : 'message';
     if (kind === 'page') {
         if (!url) return null;
-        const timestamp = typeof rec.timestamp === 'number' ? rec.timestamp : null;
-        if (timestamp === null) return null;
         const keyPrefix = `${LEGACY_STORAGE_KEYS.bookmarkKeyPrefix}page:`;
         const urlWithoutProtocol = typeof rec.urlWithoutProtocol === 'string'
             ? rec.urlWithoutProtocol
@@ -220,7 +263,7 @@ function normalizeStoredBookmark(key: string, raw: unknown, now: number): Bookma
             url,
             urlWithoutProtocol,
             pageKey: typeof rec.pageKey === 'string' && rec.pageKey.trim().length > 0 ? rec.pageKey : urlWithoutProtocol,
-            timestamp: timestamp || now,
+            timestamp,
             title,
             platform,
             folderPath,
@@ -232,9 +275,8 @@ function normalizeStoredBookmark(key: string, raw: unknown, now: number): Bookma
         ? rec.messageId
         : null;
     const userMessage = typeof rec.userMessage === 'string' ? rec.userMessage : null;
-    const timestamp = typeof rec.timestamp === 'number' ? rec.timestamp : null;
 
-    if (!url || position === null || !userMessage || timestamp === null) return null;
+    if (!url || position === null || !userMessage) return null;
 
     const urlWithoutProtocol = typeof rec.urlWithoutProtocol === 'string'
         ? rec.urlWithoutProtocol
@@ -271,7 +313,7 @@ function normalizeStoredBookmark(key: string, raw: unknown, now: number): Bookma
         messageId,
         userMessage,
         aiResponse,
-        timestamp: timestamp || now,
+        timestamp,
         title,
         platform,
         folderPath,
@@ -500,7 +542,10 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
             const preserve = request.payload?.preserveStructure !== false;
             if (preserve) {
                 try {
-                    const payload = await backgroundStorageQueue.enqueue(() => captureLibraryExport(now, libraryReaders));
+                    const payload = await backgroundStorageQueue.enqueue(async () => {
+                        const { captureLibraryExport } = await import('../backgroundFeatures');
+                        return captureLibraryExport(now, libraryReaders);
+                    });
                     return { response: ok(request.id, request.type, { payload }) };
                 } catch {
                     return { response: err(request.id, request.type, 'SNAPSHOT_CORRUPTED', 'Could not export the complete Library') };
@@ -510,48 +555,34 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
             return { response: ok(request.id, request.type, exportBookmarks({ bookmarks, preserveStructure: false })) };
         }
         case 'bookmarks:exportSelected': {
-            const items = Array.isArray(request.payload.items) ? request.payload.items : [];
-            const allBookmarks = await loadAllBookmarksForBackground(now);
-            const unique = new Map<string, { key: string; id: string }>();
-            for (const it of items) {
-                const ref = normalizeBookmarkRef(it, allBookmarks);
-                if (ref) unique.set(ref.id, ref);
-            }
-            const selected = Array.from(unique.values());
-            if (selected.length === 0) {
-                const preserve = request.payload.preserveStructure !== false;
-                const result = exportBookmarks({ bookmarks: [], preserveStructure: preserve });
+            return backgroundStorageQueue.enqueue(async () => {
+                const allBookmarks = await loadAllBookmarksForBackground(now);
+                const keys = await resolveBatchKeys(request.payload, allBookmarks);
+                if (!keys) return selectionChanged(request);
+                const byKey = new Map(allBookmarks.map(record => [buildBookmarkStorageKeyForBookmark(record), record]));
+                const bookmarks = keys.map(key => byKey.get(key)).filter((record): record is Bookmark => !!record);
+                const result = exportBookmarks({ bookmarks, preserveStructure: request.payload.preserveStructure !== false });
                 return { response: ok(request.id, request.type, result) };
-            }
-
-            const keys = selected.map((it) => it.key);
-            const raw = await localStoragePort.get(keys);
-            const bookmarks: Bookmark[] = [];
-            for (const key of keys) {
-                const normalized = normalizeStoredBookmark(key, raw[key], now);
-                if (normalized) bookmarks.push(normalized);
-            }
-            const preserve = request.payload.preserveStructure !== false;
-            const result = exportBookmarks({ bookmarks, preserveStructure: preserve });
-            return { response: ok(request.id, request.type, result) };
+            });
         }
         case 'bookmarks:save': {
             return backgroundStorageQueue.enqueue(async () => {
-                if (getChatGPTConversationId(request.payload.url) && !request.payload.messageId?.trim()) {
+                const { expectedSelectionHash } = request.payload;
+                if (getChatGPTConversationId(request.payload.url) && !request.payload.messageId?.trim() && !expectedSelectionHash) {
                     return { response: err(request.id, request.type, 'INVALID_REQUEST', 'A stable message ID is required') };
                 }
                 const index = await bookmarksIndexStore.buildIndexIfMissing(now);
                 const existing = await loadAllBookmarksForBackground(now);
-                const updateRef = request.payload.options?.updateExisting
-                    ? normalizeBookmarkRef(request.payload, existing)
-                    : null;
-                if (request.payload.options?.updateExisting && !updateRef) {
+                const updateKey = expectedSelectionHash !== undefined
+                    ? (await resolveBatchKeys({ items: [request.payload], expectedSelectionHash }, existing))?.[0]
+                    : request.payload.options?.updateExisting ? normalizeBookmarkRef(request.payload, existing)?.key : null;
+                if ((expectedSelectionHash !== undefined || request.payload.options?.updateExisting) && !updateKey) {
                     return { response: err(request.id, request.type, 'CONFLICT', 'Bookmark record could not be identified') };
                 }
                 const identityKey = request.payload.messageId
                     ? buildBookmarkMessageStorageKey(request.payload.url, request.payload.messageId)
                     : null;
-                if (!updateRef && identityKey && existing.some((bookmark) => bookmark.kind !== 'page'
+                if (!updateKey && identityKey && existing.some((bookmark) => bookmark.kind !== 'page'
                     && bookmark.messageId
                     && buildBookmarkMessageStorageKey(bookmark.url, bookmark.messageId) === identityKey)) {
                     return { response: ok(request.id, request.type, { warnings: [] }) };
@@ -570,8 +601,8 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                     return { response: err(request.id, request.type, 'QUOTA_EXCEEDED', plan.quota.message || 'Storage quota exceeded') };
                 }
 
-                const patch: Record<string, unknown> = updateRef
-                    ? { [updateRef.key]: Object.values(plan.setPatch)[0], [STORAGE_KEYS.bookmarksIndexV1]: index }
+                const patch: Record<string, unknown> = updateKey
+                    ? { [updateKey]: Object.values(plan.setPatch)[0], [STORAGE_KEYS.bookmarksIndexV1]: index }
                     : { ...plan.setPatch, [STORAGE_KEYS.bookmarksIndexV1]: plan.updatedIndex };
                 await localStoragePort.set(patch);
                 return { response: ok(request.id, request.type, { warnings: plan.warnings }) };
@@ -603,6 +634,14 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
         case 'bookmarks:page:save': {
             return backgroundStorageQueue.enqueue(async () => {
                 const index = await bookmarksIndexStore.buildIndexIfMissing(now);
+                const { url, expectedSelectionHash } = request.payload;
+                if (expectedSelectionHash !== undefined) {
+                    const key = buildPageBookmarkStorageKey(url);
+                    const record = normalizeStoredBookmark(key, (await localStoragePort.get(key))[key], now);
+                    if (!record || !index.includes(key) || await hashBookmarkSelection([record]) !== expectedSelectionHash) {
+                        return selectionChanged(request);
+                    }
+                }
                 const usedBytes = await localStoragePort.getBytesInUse(null);
                 const plan = planSavePageBookmark({
                     input: request.payload,
@@ -632,14 +671,7 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
         }
         case 'bookmarks:bulkRemove': {
             return backgroundStorageQueue.enqueue(async () => {
-                const items = Array.isArray(request.payload.items) ? request.payload.items : [];
                 const bookmarks = await loadAllBookmarksForBackground(now);
-                const unique = new Map<string, { key: string; id: string }>();
-                for (const it of items) {
-                    const ref = normalizeBookmarkRef(it, bookmarks);
-                    if (ref) unique.set(ref.id, ref);
-                }
-                const toRemove = Array.from(unique.values());
                 const requestedFolderPaths = Array.isArray(request.payload.folderPaths)
                     ? Array.from(new Set(
                         request.payload.folderPaths
@@ -654,23 +686,21 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                             .filter((path): path is string => Boolean(path)),
                     ))
                     : [];
+                const matchesRequestedFolder = requestedFolderPaths.length ? PathUtils.createScopeMatcher(requestedFolderPaths) : undefined;
+                const folderPaths = matchesRequestedFolder ? (await loadAllFoldersForBackground()).folderPaths : [];
+                const affectedFolderPaths = matchesRequestedFolder ? folderPaths.filter(matchesRequestedFolder) : [];
+                const toRemove = await resolveBatchKeys(request.payload, bookmarks, affectedFolderPaths, matchesRequestedFolder);
+                if (!toRemove) return selectionChanged(request);
                 if (toRemove.length === 0 && requestedFolderPaths.length === 0) {
                     return { response: ok(request.id, request.type, { removed: 0 }) };
                 }
 
                 const index = await bookmarksIndexStore.buildIndexIfMissing(now);
-                const removeSet = new Set(toRemove.map((it) => it.key));
+                const removeSet = new Set(toRemove);
                 let nextFolderPaths: string[] | null = null;
 
-                if (requestedFolderPaths.length > 0) {
-                    const [{ folderPaths }, bookmarks, lastSelected] = await Promise.all([
-                        loadAllFoldersForBackground(),
-                        loadAllBookmarksForBackground(now),
-                        readLastSelectedFolderPath(),
-                    ]);
-
-                    const matchesRequestedFolder = PathUtils.createScopeMatcher(requestedFolderPaths);
-                    const affectedFolderPaths = folderPaths.filter(matchesRequestedFolder);
+                if (matchesRequestedFolder) {
+                    const lastSelected = await readLastSelectedFolderPath();
                     const affectedFolderPathSet = new Set(affectedFolderPaths);
 
                     for (const bookmark of bookmarks) {
@@ -714,15 +744,10 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
         }
         case 'bookmarks:bulkMove': {
             return backgroundStorageQueue.enqueue(async () => {
-                const items = Array.isArray(request.payload.items) ? request.payload.items : [];
                 const bookmarks = await loadAllBookmarksForBackground(now);
-                const unique = new Map<string, { key: string; id: string }>();
-                for (const it of items) {
-                    const ref = normalizeBookmarkRef(it, bookmarks);
-                    if (ref) unique.set(ref.id, ref);
-                }
-                const toMove = Array.from(unique.values());
-                if (toMove.length === 0) return { response: ok(request.id, request.type, { moved: 0, missing: 0 }) };
+                const keys = await resolveBatchKeys(request.payload, bookmarks);
+                if (!keys) return selectionChanged(request);
+                if (keys.length === 0) return { response: ok(request.id, request.type, { moved: 0, missing: 0 }) };
 
                 const targetFolderPath = String(request.payload.targetFolderPath ?? '').trim();
                 const normalizedTarget = targetFolderPath && targetFolderPath !== '/'
@@ -747,7 +772,6 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                     });
                 }
 
-                const keys = toMove.map((it) => it.key);
                 const existing = await localStoragePort.get(keys);
                 const patch: Record<string, unknown> = {};
                 let moved = 0;
@@ -797,6 +821,7 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                 const candidate = source && typeof source === 'object' && !Array.isArray(source) ? source as Record<string, unknown> : null;
                 const libraryFile = candidate && (candidate.version === '4.0' || 'highlights' in candidate || 'annotations' in candidate || 'markCatalog' in candidate);
                 if (libraryFile) {
+                    const { isLibraryBackupPayload, applyLibraryExport } = await import('../backgroundFeatures');
                     if (!isLibraryBackupPayload(candidate)) {
                         return { response: err(request.id, request.type, 'SNAPSHOT_CORRUPTED', 'Library export is invalid') };
                     }
@@ -821,6 +846,8 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                     jsonText: request.payload.jsonText,
                     existing,
                     existingIndex,
+                    occupiedKeys: Object.keys(await localStoragePort.get(null))
+                        .filter(key => key.startsWith(LEGACY_STORAGE_KEYS.bookmarkKeyPrefix)),
                     now,
                     usedBytes,
                     quotaBytes,
@@ -829,15 +856,6 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                 if (!plan.quota.canImport) {
                     return { response: err(request.id, request.type, 'QUOTA_EXCEEDED', plan.quota.message || 'Not enough storage space') };
                 }
-
-                const occupiedKeys = new Set(Object.keys(await localStoragePort.get(null))
-                    .filter(key => key.startsWith(LEGACY_STORAGE_KEYS.bookmarkKeyPrefix)));
-                let storageConflicts = 0;
-                const safeBookmarks = plan.bookmarksToUpsert.filter((bookmark) => {
-                    if (!occupiedKeys.has(buildBookmarkStorageKeyForBookmark(bookmark))) return true;
-                    storageConflicts++;
-                    return false;
-                });
 
                 const { folderPaths, folders } = await loadAllFoldersForBackground();
                 const ensure = await ensureFolderRecordsExistForBackground({
@@ -848,7 +866,7 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                 });
 
                 // If some folders fail to create, force affected bookmarks into Import to avoid hidden entries.
-                let bookmarksToUpsert = safeBookmarks;
+                let bookmarksToUpsert = plan.bookmarksToUpsert;
                 if (ensure.failedPaths.length > 0) {
                     const matchesFailedFolder = PathUtils.createScopeMatcher(ensure.failedPaths);
                     bookmarksToUpsert = bookmarksToUpsert.map((b) => {
@@ -879,7 +897,7 @@ export async function handleBookmarksRequest(request: ExtRequest): Promise<Handl
                     response: ok(request.id, request.type, {
                         imported: bookmarksToUpsert.length,
                         skippedDuplicates: plan.skippedDuplicates,
-                        conflicts: storageConflicts,
+                        conflicts: plan.storageConflicts,
                         renamed: plan.renamedTitles.length,
                         warnings: plan.warnings,
                         folderCreateFailures: ensure.failedPaths.length,

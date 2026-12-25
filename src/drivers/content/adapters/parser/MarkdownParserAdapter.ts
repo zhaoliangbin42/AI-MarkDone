@@ -11,5 +11,7 @@ export interface MarkdownParserAdapter {
     extractLatex(mathNode: HTMLElement): LatexResult | null;
     getCodeLanguage(codeBlock: HTMLElement): string;
     isBlockMath(mathNode: HTMLElement): boolean;
+    getImageMarkdownSource?(image: HTMLImageElement): string | undefined;
+    getTaskListItemChecked?(item: Element): boolean | undefined;
     cleanText?(text: string): string;
 }

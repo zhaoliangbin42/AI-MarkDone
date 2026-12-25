@@ -1,0 +1,1617 @@
+{
+  "date": "2026-11-12",
+  "branch": "codex/performance-investigation-20261111",
+  "head": "af9fc7be3e8233c5d3ffec6094f047d1815061dd",
+  "scope": "HEAD plus existing uncommitted work; before and after built extension artifacts on the same synthetic fixtures",
+  "baselineArtifactSha256": "70a98cb8c1de4e14a35a8663a3385ca1c4a7d73a41236e9b2e4b4ff138de1513",
+  "finalArtifactSha256": "a92d9c4c7a5c60e6dfe7507f015c287dc52cd7bf1605c4cd6bb0109993fa782c",
+  "environmentNote": "The Mac was locked during the final paired benchmark. Both before and after ran under the same state. This is isolated Chromium automation, not physical scrolling acceptance.",
+  "cases": {
+    "legacy-before": {
+      "capturedAt": "2026-11-11T16:24:00.860Z",
+      "platform": "darwin-arm64",
+      "rounds": 200,
+      "mutations": 200,
+      "runs": 3,
+      "mode": "legacy-dom-local",
+      "extensionPath": "/private/tmp/aimd-performance-baseline-20261111/dist-chrome",
+      "bundle": {
+        "contentBytes": 1645962,
+        "contentGzipBytes": 451618
+      },
+      "control": {
+        "drag": {
+          "frameDurationsMs": [
+            0,
+            0,
+            0
+          ],
+          "frameP95Ms": 0.09999990463256836,
+          "frameMaxMs": 0.09999990463256836,
+          "locateCalls": 0,
+          "materializeCalls": 0,
+          "markdownProjectionCalls": 0,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 0
+        }
+      },
+      "runtime": {
+        "toolbarReadyMs": 655.7999997138977,
+        "toolbarRecoveryMs": 100,
+        "featureLoadMs": 129.2000002861023,
+        "featureModuleRequestCount": 6,
+        "exportRendererRequestCount": 0,
+        "toolbarCount": 200,
+        "duplicateActionRows": 0,
+        "shadowRootCount": 203,
+        "shadowDescendantCount": 7617,
+        "usedJsHeapBytes": 9344167,
+        "cold": {
+          "durationMs": 2209.199999809265,
+          "longTaskCount": 3,
+          "longTaskTotalMs": 581,
+          "maxLongTaskMs": 305,
+          "mutationRecords": 6905,
+          "mutationBreakdown": {
+            "childList": 5136,
+            "characterData": 1,
+            "attributes:data-aimd-appearance-fingerprint": 4,
+            "attributes:data-aimd-theme": 2,
+            "attributes:data-expanded": 1,
+            "attributes:aria-expanded": 1,
+            "attributes:hidden": 490,
+            "attributes:data-has-pins": 68,
+            "attributes:aria-hidden": 68,
+            "attributes:inert": 1,
+            "attributes:aria-pressed": 25,
+            "attributes:data-active": 51,
+            "attributes:aria-label": 79,
+            "attributes:data-tooltip": 87,
+            "attributes:aria-description": 8,
+            "attributes:data-pending": 21,
+            "attributes:data-bookmark-state": 21,
+            "attributes:data-visible": 11,
+            "attributes:data-aimd-placement": 400,
+            "attributes:data-bookmarked": 400,
+            "attributes:data-open": 26,
+            "attributes:style": 1,
+            "attributes:data-mode": 2,
+            "attributes:lang": 1
+          }
+        },
+        "idle": {
+          "durationMs": 2004.9000000953674,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          }
+        },
+        "selection": {
+          "durationMs": 450.40000009536743,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 54,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 4,
+            "attributes:data-expanded": 4,
+            "attributes:aria-expanded": 4,
+            "attributes:hidden": 28,
+            "attributes:data-has-pins": 4,
+            "attributes:aria-hidden": 4,
+            "attributes:style": 3,
+            "attributes:data-open": 1,
+            "childList": 1,
+            "attributes:data-aimd-page-atomic-state": 1
+          }
+        },
+        "drag": {
+          "frameDurationsMs": [
+            0.5,
+            0.39999961853027344,
+            0.19999980926513672,
+            0.09999990463256836
+          ],
+          "frameP95Ms": 0.5,
+          "frameMaxMs": 0.5,
+          "locateCalls": 4,
+          "materializeCalls": 1,
+          "markdownProjectionCalls": 1,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 3
+        },
+        "streaming": {
+          "durationMs": 4122.60000038147,
+          "longTaskCount": 4,
+          "longTaskTotalMs": 233,
+          "maxLongTaskMs": 60,
+          "mutationRecords": 203,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 202
+          }
+        },
+        "recovery": {
+          "durationMs": 604.3000001907349,
+          "longTaskCount": 1,
+          "longTaskTotalMs": 93,
+          "maxLongTaskMs": 93,
+          "mutationRecords": 126,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 41,
+            "attributes:data-aimd-placement": 20,
+            "attributes:data-bookmarked": 20,
+            "attributes:data-visible": 1,
+            "attributes:data-pending": 1,
+            "attributes:data-active": 3,
+            "attributes:data-bookmark-state": 1,
+            "attributes:aria-pressed": 3,
+            "attributes:aria-label": 3,
+            "attributes:data-tooltip": 3,
+            "attributes:hidden": 22,
+            "attributes:data-has-pins": 3,
+            "attributes:aria-hidden": 3,
+            "attributes:data-open": 1
+          }
+        }
+      },
+      "selectionBudget": {
+        "p95DeltaMs": 0.40000009536743164,
+        "maxDeltaMs": 0.40000009536743164
+      }
+    },
+    "legacy-after": {
+      "capturedAt": "2026-11-11T16:24:33.041Z",
+      "platform": "darwin-arm64",
+      "rounds": 200,
+      "mutations": 200,
+      "runs": 3,
+      "mode": "legacy-dom-local",
+      "extensionPath": "/Users/benko/Projects/AI-MarkDone/dist-chrome",
+      "bundle": {
+        "contentBytes": 1146747,
+        "contentGzipBytes": 302032
+      },
+      "control": {
+        "drag": {
+          "frameDurationsMs": [
+            0,
+            0,
+            0
+          ],
+          "frameP95Ms": 0,
+          "frameMaxMs": 0,
+          "locateCalls": 0,
+          "materializeCalls": 0,
+          "markdownProjectionCalls": 0,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 0
+        }
+      },
+      "runtime": {
+        "toolbarReadyMs": 341.2000002861023,
+        "toolbarRecoveryMs": 77.5,
+        "featureLoadMs": 138.80000019073486,
+        "featureModuleRequestCount": 6,
+        "exportRendererRequestCount": 0,
+        "toolbarCount": 200,
+        "duplicateActionRows": 0,
+        "shadowRootCount": 203,
+        "shadowDescendantCount": 7617,
+        "usedJsHeapBytes": 7022562,
+        "cold": {
+          "durationMs": 1878.7000002861023,
+          "longTaskCount": 1,
+          "longTaskTotalMs": 250,
+          "maxLongTaskMs": 250,
+          "mutationRecords": 6060,
+          "mutationBreakdown": {
+            "childList": 4735,
+            "characterData": 1,
+            "attributes:data-aimd-appearance-fingerprint": 4,
+            "attributes:data-aimd-theme": 2,
+            "attributes:data-expanded": 1,
+            "attributes:aria-expanded": 1,
+            "attributes:hidden": 467,
+            "attributes:data-has-pins": 65,
+            "attributes:aria-hidden": 65,
+            "attributes:inert": 1,
+            "attributes:aria-pressed": 22,
+            "attributes:data-active": 48,
+            "attributes:aria-label": 76,
+            "attributes:data-tooltip": 84,
+            "attributes:aria-description": 8,
+            "attributes:data-pending": 20,
+            "attributes:data-bookmark-state": 20,
+            "attributes:data-visible": 10,
+            "attributes:data-aimd-placement": 200,
+            "attributes:data-bookmarked": 200,
+            "attributes:data-open": 26,
+            "attributes:style": 1,
+            "attributes:data-mode": 2,
+            "attributes:lang": 1
+          }
+        },
+        "idle": {
+          "durationMs": 2004.9000000953674,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          }
+        },
+        "selection": {
+          "durationMs": 459.30000019073486,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 58,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 4,
+            "childList": 2,
+            "attributes:data-placement": 2,
+            "attributes:data-open": 2,
+            "attributes:data-expanded": 4,
+            "attributes:aria-expanded": 4,
+            "attributes:hidden": 28,
+            "attributes:data-has-pins": 4,
+            "attributes:aria-hidden": 4,
+            "attributes:style": 3,
+            "attributes:data-aimd-page-atomic-state": 1
+          }
+        },
+        "drag": {
+          "frameDurationsMs": [
+            0.40000009536743164,
+            0.10000038146972656,
+            0.19999980926513672,
+            0.09999990463256836
+          ],
+          "frameP95Ms": 0.40000009536743164,
+          "frameMaxMs": 0.40000009536743164,
+          "locateCalls": 4,
+          "materializeCalls": 1,
+          "markdownProjectionCalls": 1,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 3
+        },
+        "streaming": {
+          "durationMs": 3997.5999999046326,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 203,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 202
+          }
+        },
+        "recovery": {
+          "durationMs": 582.0999999046326,
+          "longTaskCount": 1,
+          "longTaskTotalMs": 70,
+          "maxLongTaskMs": 70,
+          "mutationRecords": 125,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 41,
+            "attributes:data-aimd-placement": 20,
+            "attributes:data-bookmarked": 20,
+            "attributes:data-visible": 1,
+            "attributes:data-pending": 1,
+            "attributes:data-active": 3,
+            "attributes:data-bookmark-state": 1,
+            "attributes:aria-pressed": 3,
+            "attributes:aria-label": 3,
+            "attributes:data-tooltip": 3,
+            "attributes:hidden": 21,
+            "attributes:data-has-pins": 3,
+            "attributes:aria-hidden": 3,
+            "attributes:data-open": 1
+          }
+        }
+      },
+      "selectionBudget": {
+        "p95DeltaMs": 0.40000009536743164,
+        "maxDeltaMs": 0.40000009536743164
+      }
+    },
+    "obtained-before": {
+      "capturedAt": "2026-11-11T16:25:24.876Z",
+      "platform": "darwin-arm64",
+      "rounds": 200,
+      "mutations": 200,
+      "runs": 3,
+      "mode": "obtained-outline",
+      "extensionPath": "/private/tmp/aimd-performance-baseline-20261111/dist-chrome",
+      "bundle": {
+        "contentBytes": 1645962,
+        "contentGzipBytes": 451618
+      },
+      "control": {
+        "drag": {
+          "frameDurationsMs": [
+            0,
+            0,
+            0
+          ],
+          "frameP95Ms": 0,
+          "frameMaxMs": 0,
+          "locateCalls": 0,
+          "materializeCalls": 0,
+          "markdownProjectionCalls": 0,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 0
+        },
+        "scroll": {
+          "durationMs": 2093,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          },
+          "frameP95Ms": 18.299999999999955,
+          "frameMaxMs": 18.699999999999818,
+          "frameCount": 125,
+          "distancePx": 4800,
+          "geometryEvidence": "settled-main-thread-only",
+          "settledGeometry": []
+        }
+      },
+      "runtime": {
+        "toolbarReadyMs": 438.59999990463257,
+        "toolbarRecoveryMs": 104.80000019073486,
+        "featureLoadMs": 124.40000009536743,
+        "featureModuleRequestCount": 11,
+        "exportRendererRequestCount": 0,
+        "toolbarCount": 200,
+        "duplicateActionRows": 0,
+        "shadowRootCount": 203,
+        "shadowDescendantCount": 8221,
+        "usedJsHeapBytes": 14002322,
+        "cold": {
+          "durationMs": 2940.4000000953674,
+          "longTaskCount": 4,
+          "longTaskTotalMs": 1000,
+          "maxLongTaskMs": 384,
+          "mutationRecords": 8186,
+          "mutationBreakdown": {
+            "childList": 6345,
+            "characterData": 1,
+            "attributes:data-aimd-appearance-fingerprint": 4,
+            "attributes:data-aimd-theme": 2,
+            "attributes:data-expanded": 1,
+            "attributes:aria-expanded": 1,
+            "attributes:hidden": 526,
+            "attributes:data-has-pins": 73,
+            "attributes:aria-hidden": 73,
+            "attributes:inert": 1,
+            "attributes:aria-pressed": 28,
+            "attributes:data-active": 54,
+            "attributes:aria-label": 82,
+            "attributes:data-tooltip": 90,
+            "attributes:aria-description": 8,
+            "attributes:data-pending": 22,
+            "attributes:data-bookmark-state": 22,
+            "attributes:data-visible": 12,
+            "attributes:data-aimd-placement": 400,
+            "attributes:data-bookmarked": 400,
+            "attributes:data-open": 27,
+            "attributes:style": 9,
+            "attributes:data-mode": 2,
+            "attributes:lang": 2,
+            "attributes:data-history-status": 1
+          }
+        },
+        "idle": {
+          "durationMs": 2004.0999999046326,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          }
+        },
+        "selection": {
+          "durationMs": 453.7999997138977,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 49,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 4,
+            "attributes:data-expanded": 4,
+            "attributes:aria-expanded": 4,
+            "attributes:hidden": 28,
+            "attributes:data-has-pins": 4,
+            "attributes:aria-hidden": 4,
+            "attributes:data-aimd-page-atomic-state": 1
+          }
+        },
+        "drag": {
+          "frameDurationsMs": [
+            0.5999999046325684,
+            0.2999997138977051,
+            0.20000028610229492,
+            0.09999990463256836
+          ],
+          "frameP95Ms": 0.5999999046325684,
+          "frameMaxMs": 0.5999999046325684,
+          "locateCalls": 4,
+          "materializeCalls": 1,
+          "markdownProjectionCalls": 1,
+          "materializeFormulaScans": 1,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 3
+        },
+        "streaming": {
+          "durationMs": 4690.299999713898,
+          "longTaskCount": 3,
+          "longTaskTotalMs": 582,
+          "maxLongTaskMs": 208,
+          "mutationRecords": 378,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 206,
+            "attributes:data-visible": 4,
+            "attributes:data-pending": 4,
+            "attributes:data-active": 12,
+            "attributes:data-bookmark-state": 4,
+            "attributes:aria-pressed": 12,
+            "attributes:aria-label": 12,
+            "attributes:data-tooltip": 12,
+            "attributes:hidden": 84,
+            "attributes:data-has-pins": 12,
+            "attributes:aria-hidden": 12,
+            "attributes:data-open": 3
+          }
+        },
+        "recovery": {
+          "durationMs": 608.3000001907349,
+          "longTaskCount": 1,
+          "longTaskTotalMs": 98,
+          "maxLongTaskMs": 98,
+          "mutationRecords": 124,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 41,
+            "attributes:data-aimd-placement": 20,
+            "attributes:data-bookmarked": 20,
+            "attributes:data-visible": 1,
+            "attributes:data-pending": 1,
+            "attributes:data-active": 3,
+            "attributes:data-bookmark-state": 1,
+            "attributes:aria-pressed": 3,
+            "attributes:aria-label": 3,
+            "attributes:data-tooltip": 3,
+            "attributes:hidden": 21,
+            "attributes:data-has-pins": 3,
+            "attributes:aria-hidden": 3,
+            "attributes:data-open": 0
+          }
+        },
+        "poolTurnCount": 200,
+        "poolReadyMs": 1444.7000002861023,
+        "scroll": {
+          "durationMs": 2356.5999999046326,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 119,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "attributes:style": 28,
+            "attributes:hidden": 70,
+            "attributes:data-has-pins": 10,
+            "attributes:aria-hidden": 10
+          },
+          "frameP95Ms": 18.100000000000364,
+          "frameMaxMs": 18.600000000000364,
+          "frameCount": 141,
+          "distancePx": 4800,
+          "geometryEvidence": "settled-main-thread-only",
+          "settledGeometry": [
+            {
+              "phase": "entering",
+              "replyId": "turn-1",
+              "expectedTop": 197.4375,
+              "actualTop": 197.4375,
+              "errorPx": 0
+            },
+            {
+              "phase": "docked",
+              "replyId": "turn-1",
+              "expectedTop": 80,
+              "actualTop": 80,
+              "errorPx": 0
+            },
+            {
+              "phase": "bottom-push",
+              "replyId": "turn-1",
+              "expectedTop": 51.4375,
+              "actualTop": 51.4375,
+              "errorPx": 0
+            },
+            {
+              "phase": "handoff",
+              "replyId": "turn-2",
+              "expectedTop": 80,
+              "actualTop": 80,
+              "errorPx": 0
+            }
+          ]
+        }
+      },
+      "selectionBudget": {
+        "p95DeltaMs": 0.5999999046325684,
+        "maxDeltaMs": 0.5999999046325684
+      }
+    },
+    "obtained-after": {
+      "capturedAt": "2026-11-11T16:26:14.226Z",
+      "platform": "darwin-arm64",
+      "rounds": 200,
+      "mutations": 200,
+      "runs": 3,
+      "mode": "obtained-outline",
+      "extensionPath": "/Users/benko/Projects/AI-MarkDone/dist-chrome",
+      "bundle": {
+        "contentBytes": 1146747,
+        "contentGzipBytes": 302032
+      },
+      "control": {
+        "drag": {
+          "frameDurationsMs": [
+            0,
+            0,
+            0
+          ],
+          "frameP95Ms": 0,
+          "frameMaxMs": 0,
+          "locateCalls": 0,
+          "materializeCalls": 0,
+          "markdownProjectionCalls": 0,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 0
+        },
+        "scroll": {
+          "durationMs": 2092.2000002861023,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          },
+          "frameP95Ms": 18.199999999999818,
+          "frameMaxMs": 18.69999999999999,
+          "frameCount": 125,
+          "distancePx": 4800,
+          "geometryEvidence": "settled-main-thread-only",
+          "settledGeometry": []
+        }
+      },
+      "runtime": {
+        "toolbarReadyMs": 408,
+        "toolbarRecoveryMs": 33.60000038146973,
+        "featureLoadMs": 119.90000009536743,
+        "featureModuleRequestCount": 11,
+        "exportRendererRequestCount": 0,
+        "toolbarCount": 200,
+        "duplicateActionRows": 0,
+        "shadowRootCount": 203,
+        "shadowDescendantCount": 8221,
+        "usedJsHeapBytes": 12129736,
+        "cold": {
+          "durationMs": 2604,
+          "longTaskCount": 2,
+          "longTaskTotalMs": 558,
+          "maxLongTaskMs": 314,
+          "mutationRecords": 7341,
+          "mutationBreakdown": {
+            "childList": 5944,
+            "characterData": 1,
+            "attributes:data-aimd-appearance-fingerprint": 4,
+            "attributes:data-aimd-theme": 2,
+            "attributes:data-expanded": 1,
+            "attributes:aria-expanded": 1,
+            "attributes:hidden": 503,
+            "attributes:data-has-pins": 70,
+            "attributes:aria-hidden": 70,
+            "attributes:inert": 1,
+            "attributes:aria-pressed": 25,
+            "attributes:data-active": 51,
+            "attributes:aria-label": 79,
+            "attributes:data-tooltip": 87,
+            "attributes:aria-description": 8,
+            "attributes:data-pending": 21,
+            "attributes:data-bookmark-state": 21,
+            "attributes:data-visible": 11,
+            "attributes:data-aimd-placement": 200,
+            "attributes:data-bookmarked": 200,
+            "attributes:data-open": 27,
+            "attributes:style": 9,
+            "attributes:data-mode": 2,
+            "attributes:lang": 2,
+            "attributes:data-history-status": 1
+          }
+        },
+        "idle": {
+          "durationMs": 2005.5999999046326,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          }
+        },
+        "selection": {
+          "durationMs": 467.6000003814697,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 49,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 4,
+            "attributes:data-expanded": 4,
+            "attributes:aria-expanded": 4,
+            "attributes:hidden": 28,
+            "attributes:data-has-pins": 4,
+            "attributes:aria-hidden": 4,
+            "attributes:data-aimd-page-atomic-state": 1
+          }
+        },
+        "drag": {
+          "frameDurationsMs": [
+            0.5999999046325684,
+            0.2999997138977051,
+            0.2999997138977051,
+            0.09999990463256836
+          ],
+          "frameP95Ms": 0.5999999046325684,
+          "frameMaxMs": 0.5999999046325684,
+          "locateCalls": 4,
+          "materializeCalls": 1,
+          "markdownProjectionCalls": 1,
+          "materializeFormulaScans": 1,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 3
+        },
+        "streaming": {
+          "durationMs": 4311.89999961853,
+          "longTaskCount": 4,
+          "longTaskTotalMs": 375,
+          "maxLongTaskMs": 106,
+          "mutationRecords": 379,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 206,
+            "attributes:data-visible": 4,
+            "attributes:data-pending": 4,
+            "attributes:data-active": 12,
+            "attributes:data-bookmark-state": 4,
+            "attributes:aria-pressed": 12,
+            "attributes:aria-label": 12,
+            "attributes:data-tooltip": 12,
+            "attributes:hidden": 84,
+            "attributes:data-has-pins": 12,
+            "attributes:aria-hidden": 12,
+            "attributes:data-open": 4
+          }
+        },
+        "recovery": {
+          "durationMs": 538,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 124,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 41,
+            "attributes:data-aimd-placement": 20,
+            "attributes:data-bookmarked": 20,
+            "attributes:data-visible": 1,
+            "attributes:data-pending": 1,
+            "attributes:data-active": 3,
+            "attributes:data-bookmark-state": 1,
+            "attributes:aria-pressed": 3,
+            "attributes:aria-label": 3,
+            "attributes:data-tooltip": 3,
+            "attributes:hidden": 21,
+            "attributes:data-has-pins": 3,
+            "attributes:aria-hidden": 3
+          }
+        },
+        "poolTurnCount": 200,
+        "poolReadyMs": 1106.5999999046326,
+        "scroll": {
+          "durationMs": 2359.9000000953674,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 119,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "attributes:style": 28,
+            "attributes:hidden": 70,
+            "attributes:data-has-pins": 10,
+            "attributes:aria-hidden": 10
+          },
+          "frameP95Ms": 18.30000000000109,
+          "frameMaxMs": 18.600000000000364,
+          "frameCount": 141,
+          "distancePx": 4800,
+          "geometryEvidence": "settled-main-thread-only",
+          "settledGeometry": [
+            {
+              "phase": "entering",
+              "replyId": "turn-1",
+              "expectedTop": 197.4375,
+              "actualTop": 197.4375,
+              "errorPx": 0
+            },
+            {
+              "phase": "docked",
+              "replyId": "turn-1",
+              "expectedTop": 80,
+              "actualTop": 80,
+              "errorPx": 0
+            },
+            {
+              "phase": "bottom-push",
+              "replyId": "turn-1",
+              "expectedTop": 51.4375,
+              "actualTop": 51.4375,
+              "errorPx": 0
+            },
+            {
+              "phase": "handoff",
+              "replyId": "turn-2",
+              "expectedTop": 80,
+              "actualTop": 80,
+              "errorPx": 0
+            }
+          ]
+        }
+      },
+      "selectionBudget": {
+        "p95DeltaMs": 0.5999999046325684,
+        "maxDeltaMs": 0.5999999046325684
+      }
+    }
+  },
+  "componentQa": {
+    "outline": {
+      "date": "2026-11-12",
+      "browserRouting": "Browser plugin not available; isolated repository Playwright. No user browser or profile accessed.",
+      "baseline": "Old source extracted from /private/tmp/aimd-performance-baseline-20261111/workspace-changes.tar; current shared dependencies for both.",
+      "counts": {
+        "fixture": "20 mounted replies x 20 headings; scroll inside first reply",
+        "samplesPerVersion": 537,
+        "replyRectsPerFrame": {
+          "before": 20,
+          "after": 1
+        },
+        "domMutationsPerFrameMedian": {
+          "before": 24,
+          "after": 0
+        },
+        "domMutationsPer179Updates": {
+          "before": 4301,
+          "after": 20
+        },
+        "headingGeometryReadsPerFrame": {
+          "before": 20,
+          "after": 20
+        }
+      },
+      "cpuDiagnostic": {
+        "beforeRunTotalsMs": [
+          22.2,
+          24.2,
+          20.6
+        ],
+        "afterRunTotalsMs": [
+          11.5,
+          11.8,
+          12.7
+        ],
+        "warning": "Includes rect-count wrapper overhead; ~0.1ms timing quantization; not an uninstrumented performance percentage or whole-page result."
+      },
+      "geometryParity": [
+        {
+          "browser": "chromium",
+          "width": 1600,
+          "phase": "approach",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 1600,
+          "phase": "sticky",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 1600,
+          "phase": "pushout",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 1600,
+          "phase": "handoff",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 390,
+          "phase": "approach",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 390,
+          "phase": "sticky",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 390,
+          "phase": "pushout",
+          "differences": []
+        },
+        {
+          "browser": "chromium",
+          "width": 390,
+          "phase": "handoff",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 1600,
+          "phase": "approach",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 1600,
+          "phase": "sticky",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 1600,
+          "phase": "pushout",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 1600,
+          "phase": "handoff",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 390,
+          "phase": "approach",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 390,
+          "phase": "sticky",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 390,
+          "phase": "pushout",
+          "differences": []
+        },
+        {
+          "browser": "firefox",
+          "width": 390,
+          "phase": "handoff",
+          "differences": []
+        }
+      ],
+      "readerMatrix": [
+        {
+          "browser": "chromium",
+          "version": "previous",
+          "width": 1600,
+          "ok": true,
+          "landingOffsetPx": 15.953125,
+          "errors": []
+        },
+        {
+          "browser": "chromium",
+          "version": "current",
+          "width": 1600,
+          "ok": true,
+          "landingOffsetPx": 15.953125,
+          "errors": []
+        },
+        {
+          "browser": "chromium",
+          "version": "previous",
+          "width": 390,
+          "ok": true,
+          "landingOffsetPx": 16.203125,
+          "errors": []
+        },
+        {
+          "browser": "chromium",
+          "version": "current",
+          "width": 390,
+          "ok": true,
+          "landingOffsetPx": 16.203125,
+          "errors": []
+        },
+        {
+          "browser": "firefox",
+          "version": "previous",
+          "width": 1600,
+          "ok": true,
+          "landingOffsetPx": 18.116668701171875,
+          "errors": []
+        },
+        {
+          "browser": "firefox",
+          "version": "current",
+          "width": 1600,
+          "ok": true,
+          "landingOffsetPx": 17.116668701171875,
+          "errors": []
+        },
+        {
+          "browser": "firefox",
+          "version": "previous",
+          "width": 390,
+          "ok": true,
+          "landingOffsetPx": 17.51666259765625,
+          "errors": []
+        },
+        {
+          "browser": "firefox",
+          "version": "current",
+          "width": 390,
+          "ok": true,
+          "landingOffsetPx": 17.51666259765625,
+          "errors": []
+        }
+      ],
+      "limitations": [
+        "Isolated synthetic UI fixture, not installed extension on live ChatGPT.",
+        "No compositor/physical-touchpad lag sign-off; no 120Hz-device sign-off.",
+        "20→1 reply-rect result applies when first source-order reply contains the reference line; later replies may require earlier entries to be measured.",
+        "Initial Reader 400ms check preceded smooth-scroll completion; final checks await verified landing plus two rAFs.",
+        "Initial Firefox asset MIME error was caused by absent temporary fixture vendor mount; corrected using existing dist asset."
+      ]
+    },
+    "annotationPanel": {
+      "environment": {
+        "url": "http://127.0.0.1:4176/mocks/components/annotation-panel/index.html",
+        "browser": "Chromium",
+        "viewports": [
+          "1440x1000",
+          "390x844"
+        ],
+        "kind": "local mock, no installed extension"
+      },
+      "checks": [
+        "Normal load: identity, meaningful content, no overlay, renderer not requested before open",
+        "First open: complete formatted selection, formula, table, all paragraphs; notes excluded",
+        "Real more-menu recolor: red persisted in mock data; same card and formatted quote nodes retained",
+        "Filter, close and reopen preserve full formatting, colors and retained cards",
+        "390x844: panel stays inside viewport with reachable header controls",
+        "Delayed renderer: first open shows no transient plain excerpt; second toggle cancels; later open succeeds after load",
+        "Injected renderer fetch failure: panel still opens with complete readable fallback and every other item",
+        "No normal/delayed-case console warnings/errors or uncaught exceptions; only injected module-fetch failure expected"
+      ],
+      "console": [
+        {
+          "case": "injected-renderer-fetch-failure",
+          "level": "error",
+          "text": "Failed to load resource: net::ERR_FAILED"
+        }
+      ],
+      "screenshots": [
+        "/tmp/aimd-annotation-panel-qa/desktop-first-open.png",
+        "/tmp/aimd-annotation-panel-qa/desktop-recolored-reopened.png",
+        "/tmp/aimd-annotation-panel-qa/narrow-open.png",
+        "/tmp/aimd-annotation-panel-qa/delayed-cancel-reopened.png",
+        "/tmp/aimd-annotation-panel-qa/renderer-failure-fallback.png"
+      ]
+    },
+    "annotationPanelFirstOpen": [
+      {
+        "label": "old",
+        "run": 1,
+        "selection": "synthetic fixed highlight seeded through isolated content-world background protocol; actual page-control click",
+        "selected": "synthetic fixed rich highlight",
+        "sourceMarkdown": "**Before** $\\frac{x}{y}$ after.\n\n| Name | Value |\n| --- | --- |\n| Alpha | 42 |",
+        "cold": {
+          "kind": "first",
+          "readyMs": 23,
+          "followingFrameMs": 24.09999990463257,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 0,
+          "newFeatureRequests": []
+        },
+        "reopen": {
+          "kind": "reopen",
+          "readyMs": 7.599999904632568,
+          "followingFrameMs": 22,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 0,
+          "newFeatureRequests": []
+        },
+        "errors": [
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME"
+        ],
+        "failedRequests": [
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "https://chatgpt.com/favicon.ico",
+            "error": "net::ERR_ABORTED",
+            "type": "Other"
+          }
+        ]
+      },
+      {
+        "label": "new",
+        "run": 1,
+        "selection": "synthetic fixed highlight seeded through isolated content-world background protocol; actual page-control click",
+        "selected": "synthetic fixed rich highlight",
+        "sourceMarkdown": "**Before** $\\frac{x}{y}$ after.\n\n| Name | Value |\n| --- | --- |\n| Alpha | 42 |",
+        "cold": {
+          "kind": "first",
+          "readyMs": 78.30000019073486,
+          "followingFrameMs": 79.2000002861023,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 6,
+          "newFeatureRequests": [
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-features.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/renderFormulaDomAsset-DEN8oROG.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaAssetActions-D0HVvj9N.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/markdownTheme-BFzieNfL.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaSourceFormat-CXTjIuWC.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaSourceFormat-CXTjIuWC.js"
+          ]
+        },
+        "reopen": {
+          "kind": "reopen",
+          "readyMs": 3.9000000953674316,
+          "followingFrameMs": 20,
+          "featureRequestsBefore": 6,
+          "featureRequestsAfter": 6,
+          "newFeatureRequests": []
+        },
+        "errors": [
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME"
+        ],
+        "failedRequests": [
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "https://chatgpt.com/favicon.ico",
+            "error": "net::ERR_ABORTED",
+            "type": "Other"
+          }
+        ]
+      },
+      {
+        "label": "old",
+        "run": 2,
+        "selection": "synthetic fixed highlight seeded through isolated content-world background protocol; actual page-control click",
+        "selected": "synthetic fixed rich highlight",
+        "sourceMarkdown": "**Before** $\\frac{x}{y}$ after.\n\n| Name | Value |\n| --- | --- |\n| Alpha | 42 |",
+        "cold": {
+          "kind": "first",
+          "readyMs": 20.199999809265137,
+          "followingFrameMs": 21.09999990463257,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 0,
+          "newFeatureRequests": []
+        },
+        "reopen": {
+          "kind": "reopen",
+          "readyMs": 8.800000190734863,
+          "followingFrameMs": 22.800000190734863,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 0,
+          "newFeatureRequests": []
+        },
+        "errors": [
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME"
+        ],
+        "failedRequests": [
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "https://chatgpt.com/favicon.ico",
+            "error": "net::ERR_ABORTED",
+            "type": "Other"
+          }
+        ]
+      },
+      {
+        "label": "new",
+        "run": 2,
+        "selection": "synthetic fixed highlight seeded through isolated content-world background protocol; actual page-control click",
+        "selected": "synthetic fixed rich highlight",
+        "sourceMarkdown": "**Before** $\\frac{x}{y}$ after.\n\n| Name | Value |\n| --- | --- |\n| Alpha | 42 |",
+        "cold": {
+          "kind": "first",
+          "readyMs": 79.40000009536743,
+          "followingFrameMs": 98,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 6,
+          "newFeatureRequests": [
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-features.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/renderFormulaDomAsset-DEN8oROG.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaAssetActions-D0HVvj9N.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/markdownTheme-BFzieNfL.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaSourceFormat-CXTjIuWC.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaSourceFormat-CXTjIuWC.js"
+          ]
+        },
+        "reopen": {
+          "kind": "reopen",
+          "readyMs": 6,
+          "followingFrameMs": 19.200000286102295,
+          "featureRequestsBefore": 6,
+          "featureRequestsAfter": 6,
+          "newFeatureRequests": []
+        },
+        "errors": [
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME"
+        ],
+        "failedRequests": [
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "https://chatgpt.com/favicon.ico",
+            "error": "net::ERR_ABORTED",
+            "type": "Other"
+          }
+        ]
+      },
+      {
+        "label": "old",
+        "run": 3,
+        "selection": "synthetic fixed highlight seeded through isolated content-world background protocol; actual page-control click",
+        "selected": "synthetic fixed rich highlight",
+        "sourceMarkdown": "**Before** $\\frac{x}{y}$ after.\n\n| Name | Value |\n| --- | --- |\n| Alpha | 42 |",
+        "cold": {
+          "kind": "first",
+          "readyMs": 22.600000381469727,
+          "followingFrameMs": 23.700000286102295,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 0,
+          "newFeatureRequests": []
+        },
+        "reopen": {
+          "kind": "reopen",
+          "readyMs": 8,
+          "followingFrameMs": 23,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 0,
+          "newFeatureRequests": []
+        },
+        "errors": [
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME"
+        ],
+        "failedRequests": [
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "https://chatgpt.com/favicon.ico",
+            "error": "net::ERR_ABORTED",
+            "type": "Other"
+          }
+        ]
+      },
+      {
+        "label": "new",
+        "run": 3,
+        "selection": "synthetic fixed highlight seeded through isolated content-world background protocol; actual page-control click",
+        "selected": "synthetic fixed rich highlight",
+        "sourceMarkdown": "**Before** $\\frac{x}{y}$ after.\n\n| Name | Value |\n| --- | --- |\n| Alpha | 42 |",
+        "cold": {
+          "kind": "first",
+          "readyMs": 77.90000009536743,
+          "followingFrameMs": 78.69999980926514,
+          "featureRequestsBefore": 0,
+          "featureRequestsAfter": 6,
+          "newFeatureRequests": [
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-features.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/renderFormulaDomAsset-DEN8oROG.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaAssetActions-D0HVvj9N.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/markdownTheme-BFzieNfL.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaSourceFormat-CXTjIuWC.js",
+            "chrome-extension://bmdhdihdbhjbkfaaainidcjbgidkbeoh/content-feature-chunks/formulaSourceFormat-CXTjIuWC.js"
+          ]
+        },
+        "reopen": {
+          "kind": "reopen",
+          "readyMs": 4.099999904632568,
+          "followingFrameMs": 18.700000286102295,
+          "featureRequestsBefore": 6,
+          "featureRequestsAfter": 6,
+          "newFeatureRequests": []
+        },
+        "errors": [
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME",
+          "error: Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME"
+        ],
+        "failedRequests": [
+          {
+            "url": "aimd-rich:rich-1-075c7b796c249155",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "aimd-rich:rich-2-9a2314fd73edb499",
+            "error": "net::ERR_UNKNOWN_URL_SCHEME",
+            "type": "Image"
+          },
+          {
+            "url": "https://chatgpt.com/favicon.ico",
+            "error": "net::ERR_ABORTED",
+            "type": "Other"
+          }
+        ]
+      }
+    ]
+  },
+  "postNavigationValidation": {
+    "artifactSha256": "3f103304f43d373d48c103cd93b595a86c5f30eb56f326f10138db79926fd876",
+    "note": "Three-run obtained-outline fixture after seek and alignment changes; browser state differs from earlier locked-screen paired baseline.",
+    "result": {
+      "capturedAt": "2026-11-12T02:00:13.980Z",
+      "platform": "darwin-arm64",
+      "rounds": 200,
+      "mutations": 200,
+      "runs": 3,
+      "mode": "obtained-outline",
+      "extensionPath": "/Users/benko/Projects/AI-MarkDone/dist-chrome",
+      "bundle": {
+        "contentBytes": 1146935,
+        "contentGzipBytes": 302083
+      },
+      "control": {
+        "drag": {
+          "frameDurationsMs": [
+            0,
+            0,
+            0
+          ],
+          "frameP95Ms": 0,
+          "frameMaxMs": 0,
+          "locateCalls": 0,
+          "materializeCalls": 0,
+          "markdownProjectionCalls": 0,
+          "materializeFormulaScans": 0,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 0
+        },
+        "scroll": {
+          "durationMs": 2088.800000190735,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          },
+          "frameP95Ms": 17.600000000000023,
+          "frameMaxMs": 17.700000000000045,
+          "frameCount": 125,
+          "distancePx": 4800,
+          "geometryEvidence": "settled-main-thread-only",
+          "settledGeometry": []
+        }
+      },
+      "runtime": {
+        "toolbarReadyMs": 460.09999990463257,
+        "toolbarRecoveryMs": 38.40000009536743,
+        "featureLoadMs": 124.10000038146973,
+        "featureModuleRequestCount": 11,
+        "exportRendererRequestCount": 0,
+        "toolbarCount": 200,
+        "duplicateActionRows": 0,
+        "shadowRootCount": 203,
+        "shadowDescendantCount": 8221,
+        "usedJsHeapBytes": 12120624,
+        "cold": {
+          "durationMs": 2644.7999997138977,
+          "longTaskCount": 2,
+          "longTaskTotalMs": 582,
+          "maxLongTaskMs": 345,
+          "mutationRecords": 7341,
+          "mutationBreakdown": {
+            "childList": 5944,
+            "characterData": 1,
+            "attributes:data-aimd-appearance-fingerprint": 4,
+            "attributes:data-aimd-theme": 2,
+            "attributes:data-expanded": 1,
+            "attributes:aria-expanded": 1,
+            "attributes:hidden": 503,
+            "attributes:data-has-pins": 70,
+            "attributes:aria-hidden": 70,
+            "attributes:inert": 1,
+            "attributes:aria-pressed": 25,
+            "attributes:data-active": 51,
+            "attributes:aria-label": 79,
+            "attributes:data-tooltip": 87,
+            "attributes:aria-description": 8,
+            "attributes:data-pending": 21,
+            "attributes:data-bookmark-state": 21,
+            "attributes:data-visible": 11,
+            "attributes:data-aimd-placement": 200,
+            "attributes:data-bookmarked": 200,
+            "attributes:data-open": 27,
+            "attributes:style": 9,
+            "attributes:data-mode": 2,
+            "attributes:lang": 2,
+            "attributes:data-history-status": 1
+          }
+        },
+        "idle": {
+          "durationMs": 2001.5,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 1,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1
+          }
+        },
+        "selection": {
+          "durationMs": 472.59999990463257,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 49,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 4,
+            "attributes:data-expanded": 4,
+            "attributes:aria-expanded": 4,
+            "attributes:hidden": 28,
+            "attributes:data-has-pins": 4,
+            "attributes:aria-hidden": 4,
+            "attributes:data-aimd-page-atomic-state": 1
+          }
+        },
+        "drag": {
+          "frameDurationsMs": [
+            0.6999998092651367,
+            0.3000001907348633,
+            0.39999961853027344,
+            0.09999990463256836
+          ],
+          "frameP95Ms": 0.6999998092651367,
+          "frameMaxMs": 0.6999998092651367,
+          "locateCalls": 4,
+          "materializeCalls": 1,
+          "markdownProjectionCalls": 1,
+          "materializeFormulaScans": 1,
+          "rangeToStringCalls": 0,
+          "formulaFullTreeQueries": 0,
+          "materializeRangeToStringCalls": 3
+        },
+        "streaming": {
+          "durationMs": 4137.199999809265,
+          "longTaskCount": 4,
+          "longTaskTotalMs": 352,
+          "maxLongTaskMs": 104,
+          "mutationRecords": 379,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 206,
+            "attributes:data-visible": 4,
+            "attributes:data-pending": 4,
+            "attributes:data-active": 12,
+            "attributes:data-bookmark-state": 4,
+            "attributes:aria-pressed": 12,
+            "attributes:aria-label": 12,
+            "attributes:data-tooltip": 12,
+            "attributes:hidden": 84,
+            "attributes:data-has-pins": 12,
+            "attributes:aria-hidden": 12,
+            "attributes:data-open": 4,
+            "attributes:style": 0
+          }
+        },
+        "recovery": {
+          "durationMs": 540.9000000953674,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 124,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "childList": 41,
+            "attributes:data-aimd-placement": 20,
+            "attributes:data-bookmarked": 20,
+            "attributes:data-visible": 1,
+            "attributes:data-pending": 1,
+            "attributes:data-active": 3,
+            "attributes:data-bookmark-state": 1,
+            "attributes:aria-pressed": 3,
+            "attributes:aria-label": 3,
+            "attributes:data-tooltip": 3,
+            "attributes:hidden": 21,
+            "attributes:data-has-pins": 3,
+            "attributes:aria-hidden": 3
+          }
+        },
+        "poolTurnCount": 200,
+        "poolReadyMs": 1179.4000000953674,
+        "scroll": {
+          "durationMs": 2367.5,
+          "longTaskCount": 0,
+          "longTaskTotalMs": 0,
+          "maxLongTaskMs": 0,
+          "mutationRecords": 119,
+          "mutationBreakdown": {
+            "attributes:data-aimd-perf-phase": 1,
+            "attributes:style": 28,
+            "attributes:hidden": 70,
+            "attributes:data-has-pins": 10,
+            "attributes:aria-hidden": 10
+          },
+          "frameP95Ms": 17.600000000000364,
+          "frameMaxMs": 17.700000000000728,
+          "frameCount": 141,
+          "distancePx": 4800,
+          "geometryEvidence": "settled-main-thread-only",
+          "settledGeometry": [
+            {
+              "phase": "entering",
+              "replyId": "turn-1",
+              "expectedTop": 197.4375,
+              "actualTop": 197.4375,
+              "errorPx": 0
+            },
+            {
+              "phase": "docked",
+              "replyId": "turn-1",
+              "expectedTop": 80,
+              "actualTop": 80,
+              "errorPx": 0
+            },
+            {
+              "phase": "bottom-push",
+              "replyId": "turn-1",
+              "expectedTop": 51.4375,
+              "actualTop": 51.4375,
+              "errorPx": 0
+            },
+            {
+              "phase": "handoff",
+              "replyId": "turn-2",
+              "expectedTop": 80,
+              "actualTop": 80,
+              "errorPx": 0
+            }
+          ]
+        }
+      },
+      "selectionBudget": {
+        "p95DeltaMs": 0.6999998092651367,
+        "maxDeltaMs": 0.6999998092651367
+      }
+    }
+  }
+}

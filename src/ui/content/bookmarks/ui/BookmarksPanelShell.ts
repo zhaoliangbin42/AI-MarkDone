@@ -2,7 +2,7 @@ import { createIcon } from '../../components/Icon';
 import { createIconButton } from '../../components/IconButton';
 import { finishSurfaceMotionOpening } from '../../components/motionLifecycle';
 import { t } from '../../components/i18n';
-import { createBrandIcon, maximizeIcon, minimizeIcon } from '../../../../assets/icons';
+import { createBrandIcon, maximizeIcon, minimizeIcon, panelLeftIcon } from '../../../../assets/icons';
 import { bookMarkedIcon, settingsIcon, chevronDownIcon } from '../../../../assets/workspaceIcons';
 
 export type BookmarksPanelTabSpec = {
@@ -29,6 +29,8 @@ export type BookmarksPanelShellRefs = {
     closeBtn: HTMLButtonElement;
     fullscreenBtn: HTMLButtonElement;
     setFullscreen(fullscreen: boolean): void;
+    closeNavigation(): boolean;
+    dispose(): void;
     tabs: BookmarksPanelTabs;
 };
 
@@ -104,6 +106,56 @@ export function createBookmarksPanelShell(params: {
 
     const sidebar = document.createElement('nav');
     sidebar.className = 'bookmarks-sidebar';
+    sidebar.id = 'aimd-workspace-sidebar';
+    const navigationButton = createIconButton({
+        icon: panelLeftIcon,
+        label: t('workspaceNavigation'),
+        onClick: () => {
+            if (closeNavigation()) return;
+            navigationButton.setAttribute('aria-expanded', 'true');
+            shell.dataset.navigationOpen = '1';
+            const current = sidebar.querySelector<HTMLElement>('.library-module-content:not([inert]) [aria-pressed="true"], .library-info-featured[aria-pressed="true"]');
+            (current ?? buttons.get(active))?.focus();
+        },
+    });
+    navigationButton.classList.add('workspace-navigation-toggle');
+    navigationButton.dataset.action = 'workspace-navigation';
+    navigationButton.setAttribute('aria-expanded', 'false');
+    navigationButton.setAttribute('aria-controls', sidebar.id);
+    navigationButton.append(t('workspaceNavigation'));
+
+    const compact = window.matchMedia?.('(max-width: 640px)');
+    const syncNavigation = () => {
+        if (!compact?.matches) {
+            if (shell.dataset.navigationOpen === '1') {
+                delete shell.dataset.navigationOpen;
+                navigationButton.setAttribute('aria-expanded', 'false');
+            }
+            return;
+        }
+        if (sidebar.matches(':focus-within')) navigationButton.focus({ preventScroll: true });
+    };
+    compact?.addEventListener('change', syncNavigation);
+
+    function closeNavigation(): boolean {
+        if (shell.dataset.navigationOpen !== '1') return false;
+        delete shell.dataset.navigationOpen;
+        navigationButton.setAttribute('aria-expanded', 'false');
+        navigationButton.focus({ preventScroll: true });
+        return true;
+    }
+
+    // Module headers expand their lists. Only choosing a destination returns to the content.
+    // Folder buttons handle their own click and stop propagation.
+    sidebar.addEventListener('click', event => {
+        if (event.target instanceof Element && event.target.closest('.library-folder-label')) closeNavigation();
+    }, true);
+    sidebar.addEventListener('click', event => {
+        const target = event.composedPath().find(item => item instanceof HTMLButtonElement);
+        if (target instanceof HTMLButtonElement && target.matches(
+            '.library-type-button, .library-folder-scope, .tab-btn:not(.library-module-button)',
+        )) closeNavigation();
+    });
     sidebar.setAttribute('aria-label', params.titleText);
     const brand = document.createElement('div'); brand.className = 'workspace-brand';
     const brandLogo = createBrandIcon();
@@ -224,7 +276,7 @@ export function createBookmarksPanelShell(params: {
     sidebar.append(modules, featuredNav);
     shell.append(sidebar, body);
     body.prepend(header);
-    panel.append(shell, headerActions);
+    panel.append(navigationButton, shell, headerActions);
     setActive(params.defaultTabId);
 
     return {
@@ -236,6 +288,8 @@ export function createBookmarksPanelShell(params: {
         closeBtn,
         fullscreenBtn,
         setFullscreen,
+        closeNavigation,
+        dispose: () => compact?.removeEventListener('change', syncNavigation),
         tabs: {
             getElement: () => shell,
             getActive: () => active,

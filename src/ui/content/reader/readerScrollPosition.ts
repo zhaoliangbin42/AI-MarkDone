@@ -42,3 +42,36 @@ export function restoreReaderScrollProgress(
     container.scrollTop = clampProgress(progress) * scrollableHeight;
     return true;
 }
+
+/** Keep the block at the top of the viewport when the same text reflows.
+ * Measure only on layout changes. Never retain DOM nodes in the per-item history.
+ */
+export function captureReaderReflow(body: HTMLElement, markdown: HTMLElement): () => void {
+    if (body.scrollTop <= 0 || !body.clientHeight) return () => {};
+    const progress = readReaderScrollProgress(body);
+    if (body.scrollHeight - body.clientHeight - body.scrollTop <= 1) {
+        return () => { body.scrollTop = body.scrollHeight - body.clientHeight; };
+    }
+
+    const top = body.getBoundingClientRect().top;
+    const blocks = markdown.children;
+    let low = 0, high = blocks.length;
+    while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (blocks[mid]!.getBoundingClientRect().bottom <= top) low = mid + 1;
+        else high = mid;
+    }
+    const block = blocks[low];
+    const rect = block?.getBoundingClientRect();
+    if (!block || !rect?.height || rect.top >= top + body.clientHeight) {
+        return () => { restoreReaderScrollProgress(body, progress); };
+    }
+    // Preserve the gap before a paragraph, or the fraction already read within a long block.
+    const offset = rect.top - top;
+    return () => {
+        if (!markdown.contains(block)) return;
+        const next = block.getBoundingClientRect();
+        const expected = offset < 0 ? offset * next.height / rect.height : offset;
+        body.scrollTop += next.top - body.getBoundingClientRect().top - expected;
+    };
+}

@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
-    const controllerEnable = vi.fn();
+    const controllerObserveSemanticRoot = vi.fn();
     const controllerObserveContainers = vi.fn();
     const controllerDisable = vi.fn();
     const controllerSetFormulaSettings = vi.fn();
     const controllerSetAppearance = vi.fn();
     const controllerCtor = vi.fn(function () {
         return {
-            enable: controllerEnable,
+            observeSemanticRoot: controllerObserveSemanticRoot,
             observeContainers: controllerObserveContainers,
             disable: controllerDisable,
             setFormulaSettings: controllerSetFormulaSettings,
@@ -62,7 +62,7 @@ const mocks = vi.hoisted(() => {
     const setLocale = vi.fn(async () => undefined);
 
     return {
-        controllerEnable,
+        controllerObserveSemanticRoot,
         controllerObserveContainers,
         controllerDisable,
         controllerSetFormulaSettings,
@@ -480,7 +480,7 @@ describe('formula-only content runtime', () => {
 
         expect(mocks.controllerSetFormulaSettings).toHaveBeenCalledWith(disabledFormulaSettings());
         expect(mocks.controllerDisable).toHaveBeenCalledTimes(1);
-        expect(mocks.controllerEnable).not.toHaveBeenCalled();
+        expect(mocks.controllerObserveSemanticRoot).not.toHaveBeenCalled();
     });
 
     it('does not enable formula containers when the formula-only platform toggle is disabled', () => {
@@ -500,7 +500,7 @@ describe('formula-only content runtime', () => {
 
         expect(mocks.controllerSetFormulaSettings).toHaveBeenCalledWith(enabledFormulaSettings());
         expect(mocks.controllerDisable).toHaveBeenCalledTimes(1);
-        expect(mocks.controllerEnable).not.toHaveBeenCalled();
+        expect(mocks.controllerObserveSemanticRoot).not.toHaveBeenCalled();
     });
 
     it('delegates future formula-content discovery to the shared controller', () => {
@@ -522,7 +522,7 @@ describe('formula-only content runtime', () => {
         runtime.dispose();
     });
 
-    it('enables direct formula elements when a platform content root selector does not match', () => {
+    it('delegates formulas outside recognized content containers to the semantic host root', () => {
         mocks.settingsCached = { formula: enabledFormulaSettings() };
         document.body.innerHTML = `
             <main>
@@ -534,7 +534,7 @@ describe('formula-only content runtime', () => {
 
         startFormulaOnlyRuntime(getFormulaOnlyPlatformProfile('https://gemini.google.com/app')!);
 
-        expect(mocks.controllerEnable).toHaveBeenCalledWith(document.querySelector('mjx-container'));
+        expect(mocks.controllerObserveSemanticRoot).toHaveBeenCalledExactlyOnceWith(document.querySelector('main'));
     });
 
     it('keeps DeepSeek think-content formulas outside the formula-only roots', () => {
@@ -563,10 +563,11 @@ describe('formula-only content runtime', () => {
         expect(document.querySelector('.ds-think-content .ds-markdown')?.matches(selector)).toBe(false);
     });
 
-    it('does not observe newly added DeepSeek think-content formulas', async () => {
+    it('leaves newly added DeepSeek think-content formulas outside parser ownership', () => {
         mocks.settingsCached = { formula: enabledFormulaSettings() };
         document.body.innerHTML = '<main></main>';
-        const runtime = startFormulaOnlyRuntime(getFormulaOnlyPlatformProfile('https://chat.deepseek.com/a/chat/s/mock')!);
+        const profile = getFormulaOnlyPlatformProfile('https://chat.deepseek.com/a/chat/s/mock')!;
+        const runtime = startFormulaOnlyRuntime(profile);
 
         const message = document.createElement('div');
         message.className = 'ds-message';
@@ -578,9 +579,9 @@ describe('formula-only content runtime', () => {
             </div>
         `;
         document.querySelector('main')!.appendChild(message);
-        await Promise.resolve();
 
-        expect(mocks.controllerEnable).not.toHaveBeenCalled();
+        expect(mocks.controllerObserveSemanticRoot).toHaveBeenCalledExactlyOnceWith(document.querySelector('main'));
+        expect(profile.parserAdapter.isMathNode(message.querySelector('.katex')!)).toBe(false);
         runtime.dispose();
     });
 
@@ -594,7 +595,7 @@ describe('formula-only content runtime', () => {
         const profile = getFormulaOnlyPlatformProfile('https://claude.ai/chat/mock')!;
         const runtime = startFormulaOnlyRuntime(profile);
 
-        expect(mocks.controllerEnable).not.toHaveBeenCalled();
+        expect(mocks.controllerObserveSemanticRoot).not.toHaveBeenCalled();
         expect(mocks.settingsSubscriber).toBeTypeOf('function');
 
         mocks.settingsSubscriber!({ settings: { formula: enabledFormulaSettings() } });

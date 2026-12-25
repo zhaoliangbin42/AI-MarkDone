@@ -93,6 +93,31 @@ function createRoot(widthCssPx: number): HTMLElement {
     return root;
 }
 
+declare const __AIMD_IMAGE_EXPORT_REFERENCE_CJK_FONT__: string | null;
+
+async function applyReferenceCjkFont(root: HTMLElement, rootClass: string): Promise<void> {
+    if (typeof __AIMD_IMAGE_EXPORT_REFERENCE_CJK_FONT__ === 'undefined'
+        || !__AIMD_IMAGE_EXPORT_REFERENCE_CJK_FONT__) return;
+    const card = root.querySelector<HTMLElement>(`.${rootClass}`);
+    if (!card) throw new Error('The PNG fixture has no message card.');
+
+    // The rasterizer clones this rule into its foreignObject along with KaTeX.
+    // Only the isolated test build supplies this face. The production profile uses its normal native font stack.
+    const family = '"AI-MarkDone PNG Reference CJK"';
+    const fallback = getComputedStyle(card).fontFamily;
+    const style = document.createElement('style');
+    style.textContent = `@font-face {
+        font-family: ${family};
+        src: url("${__AIMD_IMAGE_EXPORT_REFERENCE_CJK_FONT__}") format("opentype");
+        unicode-range: U+3000-303F, U+3400-9FFF, U+FF00-FFEF;
+    }`;
+    root.prepend(style);
+    card.style.fontFamily = `${family}, ${fallback}`;
+    if (!(await document.fonts.load(`16px ${family}`, '中')).length) {
+        throw new Error('The PNG fixture could not load its reference CJK face.');
+    }
+}
+
 async function waitForFonts(): Promise<void> {
     try {
         await (document as Document & { fonts?: { ready?: Promise<unknown> } }).fonts?.ready;
@@ -346,6 +371,7 @@ export async function renderMessagePngCapability(
     removeNonVisualPngMarkup(root);
 
     try {
+        await applyReferenceCjkFont(root, rendered.rootClass);
         const fontEmbed = await getKatexCssWithEmbeddedFonts(rendered.html);
         if (fontEmbed.css) {
             const katexStyle = document.createElement('style');

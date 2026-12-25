@@ -12,6 +12,10 @@ export function getWorkflowDialogChromeCss(): string {
   min-height: 0;
 }
 
+.workflow-dialog > .panel-header .panel-header__meta h2 {
+  font-size: var(--aimd-modal-title-size);
+}
+
 .workflow-dialog > .panel-header,
 .workflow-dialog > .panel-footer {
   flex: 0 0 auto;
@@ -27,8 +31,8 @@ export function getWorkflowDialogChromeCss(): string {
 
 .workflow-dialog__status {
   min-width: 0;
-  font-size: var(--aimd-text-xs);
-  line-height: 1.4;
+  font-size: var(--aimd-text-sm);
+  line-height: var(--aimd-leading-normal);
   overflow-wrap: anywhere;
 }
 

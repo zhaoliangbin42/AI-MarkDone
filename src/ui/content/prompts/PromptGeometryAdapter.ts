@@ -25,7 +25,7 @@ const MANAGER_ROW_HEIGHT_PX = 64;
 const MANAGER_STATUS_HEIGHT_PX = 36;
 const MANAGER_MAX_HEIGHT_PX = 630;
 const EDITOR_FALLBACK_HEIGHT_PX = 560;
-const POPOVER_MIN_MAX_HEIGHT_PX = 180;
+const CANDIDATE_HINT_MIN_HEIGHT_PX = 180;
 const TEXTAREA_CARET_MARKER = '\u200b';
 
 type ViewportFrame = {
@@ -155,6 +155,7 @@ export class PromptGeometryAdapter {
         const desiredHeight = Math.min(geometry.maxHeight, measuredHeight > 0 ? measuredHeight : AUTOCOMPLETE_FALLBACK_HEIGHT_PX);
         const above = aboveSpace >= desiredHeight || (belowSpace < desiredHeight && aboveSpace >= belowSpace);
         const maxHeight = Math.min(geometry.maxHeight, above ? aboveSpace : belowSpace);
+        layout.root.toggleAttribute('data-compact-candidates', maxHeight < CANDIDATE_HINT_MIN_HEIGHT_PX);
         layout.host.style.setProperty('--_prompt-popover-max-height', `${maxHeight}px`);
         const height = Math.min(maxHeight, layout.root.getBoundingClientRect().height || desiredHeight);
         const maxLeft = Math.max(minLeft, viewport.right - geometry.width - gutterX);
@@ -197,9 +198,7 @@ export class PromptGeometryAdapter {
         const preferredWidth = layout.mode === 'autocomplete' ? AUTOCOMPLETE_WIDTH_PX : MANAGER_WIDTH_PX;
         const availableWidth = Math.max(0, viewport.width - (POPOVER_MARGIN_PX * 2));
         const width = Math.min(preferredWidth, availableWidth);
-        const viewportMaxHeight = layout.mode === 'autocomplete'
-            ? Math.max(0, viewport.height - (POPOVER_MARGIN_PX * 2))
-            : Math.max(POPOVER_MIN_MAX_HEIGHT_PX, viewport.height - (POPOVER_MARGIN_PX * 2));
+        const viewportMaxHeight = Math.max(0, viewport.height - (POPOVER_MARGIN_PX * 2));
         const maxHeight = layout.mode === 'autocomplete'
             ? viewportMaxHeight
             : Math.min(MANAGER_MAX_HEIGHT_PX, viewportMaxHeight);

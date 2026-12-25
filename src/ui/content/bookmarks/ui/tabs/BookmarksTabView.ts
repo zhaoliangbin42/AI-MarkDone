@@ -1,12 +1,14 @@
 import { createWorkspaceNavigationButton } from '../components/WorkspaceNavigationButton';
+import { exportLibrary } from '../../workflows/exportLibrary';
 import { flattenTree } from '../../../../../core/bookmarks/tree';
-import { buildBookmarkDedupeKey } from '../../../../../core/bookmarks/keys';
+import { getBookmarkIdentityKey } from '../../bookmarksPanelControllerHelpers';
 import type { Bookmark, BookmarksKindFilter } from '../../../../../core/bookmarks/types';
 import type { BookmarksPanelController, BookmarksPanelSnapshot } from '../../BookmarksPanelController';
 import { createIcon } from '../../../components/Icon';
 import { t } from '../../../components/i18n';
 import { getRuntimeFailurePresentation } from '../../../components/runtimeFailurePresentation';
 import { LibraryBookmarkPresentation } from '../LibraryBookmarkPresentation';
+import { bindLibrarySearch } from '../librarySearch';
 import { LibraryMarksView, type LibraryMarkType } from '../LibraryMarksView';
 import type { LibraryAnnotationPort } from '../../BookmarksPanelPort';
 import type { ModalHost } from '../../../components/ModalHost';
@@ -28,7 +30,6 @@ import {
     sortTimeAscIcon,
     sortTimeIcon,
     trashIcon,
-    uploadIcon,
 } from '../../../../../assets/workspaceIcons';
 
 type Refs = {
@@ -44,20 +45,6 @@ type Refs = {
 function tr(key: string, fallback: string): string {
     const translated = t(key);
     return !translated || translated === key ? fallback : translated;
-}
-
-function downloadJson(filename: string, data: unknown): void {
-    try {
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 500);
-    } catch {
-        // ignore
-    }
 }
 
 export class BookmarksTabView {
@@ -119,16 +106,10 @@ export class BookmarksTabView {
         query.className = 'aimd-field-control';
         query.dataset.role = 'bookmark-query';
         query.placeholder = t('searchBookmarksPlaceholder');
-        query.addEventListener('input', (event) => {
-            event.stopPropagation();
-            const value = query.value;
-            this.controller.clearSelection();
-            this.controller.setQuery(value);
-        });
         search.appendChild(query);
 
         const kind = document.createElement('div');
-        kind.className = 'bookmark-kind-filter';
+        kind.className = 'bookmark-kind-filter aimd-material-segmented';
         kind.dataset.role = 'bookmark-kind-filter';
         kind.setAttribute('role', 'group');
         kind.setAttribute('aria-label', t('bookmarkTypeFilterLabel'));
@@ -140,7 +121,7 @@ export class BookmarksTabView {
         ] as Array<{ value: BookmarksKindFilter; label: string }>) {
             const el = document.createElement('button');
             el.type = 'button';
-            el.className = 'bookmark-kind-filter__button';
+            el.className = 'bookmark-kind-filter__button aimd-material-choice';
             el.dataset.value = option.value;
             el.textContent = option.label;
             el.setAttribute('aria-pressed', 'false');
@@ -174,24 +155,17 @@ export class BookmarksTabView {
             onClick: () => void this.createFolder(),
         });
 
-        const importBtn = this.makeIconButton({
-            icon: uploadIcon,
-            label: t('importBookmarks'),
-            action: 'import-bookmarks',
-            onClick: () => this.refs.importFile.click(),
-        });
         const importFile = document.createElement('input');
         importFile.type = 'file';
         importFile.accept = 'application/json';
         importFile.style.display = 'none';
         importFile.dataset.role = 'import-file';
 
-        const exportBtn = this.makeIconButton({
-            icon: downloadIcon,
-            label: t('exportAllBookmarksLabel'),
-            action: 'export-all-bookmarks',
-            onClick: () => void this.exportAll(),
-        });
+        const transferMenu = this.treeViewport.createMoreMenu([
+            [t('importBookmarks'), () => importFile.click(), 'import-bookmarks'],
+            [t('exportAllBookmarksLabel'), () => exportLibrary(this.controller, this.actions.alertError), 'export-all-bookmarks'],
+        ]);
+        transferMenu.classList.add('library-toolbar-menu');
         importFile.addEventListener('change', (event) => void this.importFromFile(event));
 
         const sortGroup = document.createElement('div');
@@ -200,11 +174,7 @@ export class BookmarksTabView {
 
         const actionsGroup = document.createElement('div');
         actionsGroup.className = 'toolbar-actions library-bookmark-actions';
-        actionsGroup.append(
-            folderCreateBtn,
-            importBtn,
-            exportBtn
-        );
+        actionsGroup.append(folderCreateBtn, transferMenu);
 
         const toolbarRight = document.createElement('div');
         toolbarRight.className = 'toolbar-actions library-bookmark-toolbar-actions';
@@ -222,16 +192,17 @@ export class BookmarksTabView {
         heading.append(this.heading, toolbarRight);
         toolbar.append(search);
         this.root.append(heading);
-        const all = createWorkspaceNavigationButton(t('tabBookmarks'), bookmarkIcon, () => {
-            this.showMarks(null);
-            this.controller.clearSelection(); this.controller.setQuery(''); this.controller.selectFolder(null);
-        });
+        const all = createWorkspaceNavigationButton(t('tabBookmarks'), bookmarkIcon, () => this.showMarks(null));
         all.dataset.action = 'library-bookmarks';
         this.navigation.className = 'library-navigation';
         this.navigation.append(all, this.treeViewport.getNavigationElement());
 
         const batch = document.createElement('div');
         batch.className = 'batch-bar library-selection-bar';
+        bindLibrarySearch(query, value => {
+            this.controller.clearSelection();
+            this.controller.setQuery(value);
+        }, [this.treeViewport.getElement(), batch, this.navigation, toolbarRight]);
 
         const runtimeNotice = document.createElement('div');
         runtimeNotice.className = 'bookmarks-runtime-notice';
@@ -265,10 +236,26 @@ export class BookmarksTabView {
 
     private showMarks(type: LibraryMarkType | null): void {
         if (this.marks?.isBusy()) return;
+        if (this.activeMarkType === type && type) return;
+        this.afterEdit(() => this.switchLibraryType(type));
+    }
+
+    afterEdit(leave: () => void): void {
+        if (this.marks) this.marks.afterEdit(leave);
+        else leave();
+    }
+
+    hasOpenEditor(): boolean { return !!this.marks?.hasOpenEditor(); }
+
+    private switchLibraryType(type: LibraryMarkType | null): void {
         this.activeMarkType = type; this.controller.clearSelection(); this.managing = false; this.treeViewport.setManagementMode(false); this.treeViewport.closeDetail();
         if (this.bookmarkBody) this.bookmarkBody.hidden = !!type;
         this.treeViewport.getNavigationElement().hidden = !!type;
         this.marks?.activate(type);
+        if (!type) {
+            this.controller.setQuery('');
+            this.controller.selectFolder(null);
+        }
         if (this.snapshot) this.update(this.snapshot);
     }
 
@@ -300,6 +287,7 @@ export class BookmarksTabView {
     }
 
     dismissTransientUi(): void {
+        this.root.querySelector('.library-toolbar-menu[open]')?.removeAttribute('open');
         this.treeViewport.dismissTransientUi();
     }
 
@@ -311,8 +299,13 @@ export class BookmarksTabView {
     update(snap: BookmarksPanelSnapshot): void {
         this.snapshot = snap;
         this.heading.textContent = snap.vm.selectedFolderPath?.split('/').pop() || t('tabBookmarks');
-        this.navigation.querySelector<HTMLElement>('[data-action="library-bookmarks"]')?.setAttribute('data-active', String(!this.activeMarkType));
-        for (const type of ['annotations','highlights']) this.navigation.querySelector(`[data-action="library-${type}"]`)?.setAttribute('data-active', String(this.activeMarkType === type));
+        for (const type of ['bookmarks', 'annotations', 'highlights']) {
+            const button = this.navigation.querySelector<HTMLElement>(`[data-action="library-${type}"]`);
+            if (!button) continue;
+            const active = (this.activeMarkType ?? 'bookmarks') === type;
+            button.dataset.active = String(active);
+            button.setAttribute('aria-pressed', String(active));
+        }
         this.refs.query.placeholder = t('searchBookmarksPlaceholder');
 
         // In Shadow DOM the document's active element is the host, not this input.
@@ -371,9 +364,10 @@ export class BookmarksTabView {
             label: t('moveSelected'),
             action: 'batch-move',
             onClick: async () => {
+                const reviewed = this.controller.captureBatchSelection();
                 await this.actions.pickFolder(this.controller.getDefaultFolderPath(), this.controller.getTheme(), {
                     onSubmit: this.mutationSubmit(
-                        (target) => this.controller.batchMove(target),
+                        (target) => this.controller.batchMove(target, reviewed),
                         (target, data) => { this.treeViewport.closeDetail(); this.controller.setPanelStatus(data?.missing ? t('libraryPartialMove', [String(data.moved), String(data.missing)]) : t('libraryMovedTo', target)); },
                     ),
                 });
@@ -387,20 +381,21 @@ export class BookmarksTabView {
             kind: 'danger',
             action: 'batch-delete',
             onClick: async () => {
-                const before = this.controller.getSnapshot();
-                const selectedFolders = [...before.selectedKeys].filter(key => key.startsWith('folder:')).map(key => key.slice(7));
-                const inSelectedFolder = (path: string) => selectedFolders.some(parent => path === parent || path.startsWith(parent + '/'));
-                const records = flattenTree(before.vm.folderTree).flatMap(node => node.bookmarks);
-                const keys = new Set(records.filter(record => inSelectedFolder(record.folderPath) || before.selectedKeys.has(`bm:${buildBookmarkDedupeKey(record)}`)).map(buildBookmarkDedupeKey));
-                const folders = before.folders.filter(folder => inSelectedFolder(folder.path));
-                if (!await this.actions.confirmDeleteSelected({ bookmarks: keys.size, folders: folders.length })) return;
-                const result = await this.controller.batchDelete();
-                if (!result.ok) { this.controller.setPanelStatus(result.message); return; }
+                const reviewed = this.controller.captureBatchSelection();
+                const keys = new Set(reviewed.records.map(getBookmarkIdentityKey));
+                const folders = reviewed.folderPaths;
+                if (!await this.actions.confirmDeleteSelected({ bookmarks: reviewed.records.length, folders: folders.length })) return;
+                const result = await this.controller.batchDelete(reviewed);
+                if (!result.ok) {
+                    this.controller.setPanelStatus(result.message);
+                    await this.actions.alertError(t('deleteSelected'), result.message);
+                    return;
+                }
                 const after = this.controller.getSnapshot();
                 if (after.dataState.kind !== 'ready') { this.controller.setPanelStatus(t('librarySavedRefreshFailed')); return; }
-                const remaining = new Set(flattenTree(after.vm.folderTree).flatMap(node => node.bookmarks).map(buildBookmarkDedupeKey));
+                const remaining = new Set(flattenTree(after.vm.folderTree).flatMap(node => node.bookmarks).map(getBookmarkIdentityKey));
                 const removed = [...keys].filter(key => !remaining.has(key)).length;
-                const removedFolders = folders.filter(folder => !after.folderPaths.includes(folder.path)).length;
+                const removedFolders = folders.filter(path => !after.folderPaths.includes(path)).length;
                 this.controller.setPanelStatus(t('libraryDeletedSummary', [String(removed), String(removedFolders)]));
             },
         });
@@ -410,7 +405,7 @@ export class BookmarksTabView {
             icon: downloadIcon,
             label: t('exportSelected'),
             action: 'batch-export',
-            onClick: async () => void this.exportSelected(),
+            onClick: () => void exportLibrary(this.controller, this.actions.alertError, true),
         });
         exportBtn.disabled = selectedBookmarkCount === 0;
 
@@ -423,12 +418,12 @@ export class BookmarksTabView {
                 disabled: matchingBookmarks.length === 0,
             },
             selectAll: {
-                action: 'select-all-results', label: t('librarySelectAllBookmarks'),
+                action: 'select-all-results', label: t('librarySelectAllResults'),
                 onClick: () => this.controller.selectBookmarks(matchingBookmarks),
                 disabled: matchingBookmarks.length === 0,
             },
             invert: {
-                action: 'invert-selection', label: t('libraryInvertBookmarks'),
+                action: 'invert-selection', label: t('libraryInvertResults'),
                 onClick: () => this.controller.invertBookmarkSelection(matchingBookmarks),
                 disabled: matchingBookmarks.length === 0,
             },
@@ -468,26 +463,6 @@ export class BookmarksTabView {
         const mode = this.snapshot?.vm.sortMode ?? 'alpha-asc';
         if (mode === 'alpha-asc') this.controller.setSortMode('alpha-desc');
         else this.controller.setSortMode('alpha-asc');
-    }
-
-    private async exportAll(): Promise<void> {
-        const res = await this.controller.exportAll(true);
-        if (!res.ok) {
-            await this.actions.alertError(t('exportBookmarks'), res.message);
-            return;
-        }
-        downloadJson('ai-markdone-library.json', res.data.payload);
-        this.controller.setPanelStatus(t('exportedStatus'));
-    }
-
-    private async exportSelected(): Promise<void> {
-        const res = await this.controller.exportSelected(true);
-        if (!res.ok) {
-            await this.actions.alertError(t('exportSelected'), res.message);
-            return;
-        }
-        downloadJson('ai-markdone-bookmarks-selected.json', res.data.payload);
-        this.controller.setPanelStatus(t('exportedStatus'));
     }
 
     /** Keeps the editor open on failure; once written, retry only refreshes the projection. */
@@ -545,7 +520,7 @@ export class BookmarksTabView {
     }
 
     private async moveBookmark(bookmark: Bookmark): Promise<void> {
-        await this.actions.pickFolder(bookmark.folderPath || this.controller.getDefaultFolderPath(), this.controller.getTheme(), {
+        await this.actions.pickFolder(bookmark.folderPath || null, this.controller.getTheme(), {
             excludeCurrent: true,
             onSubmit: this.mutationSubmit(
                 (target) => this.controller.moveBookmark(bookmark, target),
@@ -581,7 +556,8 @@ export class BookmarksTabView {
     private async deleteBookmark(b: Bookmark): Promise<void> {
         const ok = await this.actions.confirmDeleteBookmark();
         if (!ok) return;
-        await this.controller.deleteBookmark(b);
+        const result = await this.controller.deleteBookmark(b);
+        if (!result.ok) { await this.actions.alertError(t('btnDelete'), result.message); return; }
         if (this.controller.getSnapshot().dataState.kind !== 'ready') this.controller.setPanelStatus(t('librarySavedRefreshFailed'));
     }
 

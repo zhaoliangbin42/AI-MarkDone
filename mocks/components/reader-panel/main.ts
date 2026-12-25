@@ -319,7 +319,10 @@ async function applyVariant(next: VisualHarnessVariant): Promise<void> {
         ? '真实工具栏与页面控制按钮会打开生产环境中的阅读器。'
         : 'The production toolbar and page control open the production Reader panel.';
 
-    panel.setAppearance(createAppearanceSnapshot(next.theme));
+    panel.setAppearance(createAppearanceSnapshot(next.theme, {
+        accentColor: fixtureParams.get('accent') ?? undefined,
+        baseFontScale: Number(fixtureParams.get('scale') || '1'),
+    }));
     panel.setReaderSettings({
         ...DEFAULT_SETTINGS.reader,
         defaultOpenMode: 'panel',
@@ -370,3 +373,22 @@ window.addEventListener('pagehide', () => {
     stepper?.dispose();
     panel.hide();
 }, { once: true });
+
+// Record real frame geometry during navigation, including the async loading render.
+if (fixtureParams.has('footer-geometry')) {
+    const report = document.createElement('output');
+    report.id = 'footer-geometry'; report.hidden = true; document.body.append(report);
+    document.addEventListener('click', event => {
+        if (!event.composedPath().some(node => node instanceof HTMLElement && ['reader-next','reader-prev','reader-jump'].includes(node.dataset.action ?? ''))) return;
+        const samples: number[][] = [];
+        const sample = () => {
+            const shadow = document.querySelector('#aimd-reader-panel-host')?.shadowRoot;
+            const footer = shadow?.querySelector('.reader-footer')?.getBoundingClientRect();
+            const center = shadow?.querySelector('.reader-footer__center')?.getBoundingClientRect();
+            if (footer && center) samples.push([footer.top, footer.height, center.top, center.height]);
+            report.textContent = JSON.stringify(samples);
+            if (samples.length < 30) requestAnimationFrame(sample);
+        };
+        sample();
+    }, true);
+}

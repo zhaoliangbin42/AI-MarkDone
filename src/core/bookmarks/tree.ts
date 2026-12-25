@@ -1,10 +1,7 @@
 import type { Bookmark, BookmarksKindFilter, BookmarksSortMode, Folder, FolderTreeNode } from './types';
 import { getBookmarkKind } from './types';
 import { PathUtils } from './path';
-
-function compareCaseInsensitive(a: string, b: string): number {
-    return a.localeCompare(b, undefined, { sensitivity: 'base' });
-}
+import { compareBookmarkText } from './collation';
 
 export function sortBookmarks(bookmarks: Bookmark[], sortMode: BookmarksSortMode): Bookmark[] {
     const items = [...bookmarks];
@@ -14,10 +11,10 @@ export function sortBookmarks(bookmarks: Bookmark[], sortMode: BookmarksSortMode
         case 'time-asc':
             return items.sort((a, b) => a.timestamp - b.timestamp);
         case 'alpha-desc':
-            return items.sort((a, b) => compareCaseInsensitive(b.title, a.title));
+            return items.sort((a, b) => compareBookmarkText(b.title, a.title));
         case 'alpha-asc':
         default:
-            return items.sort((a, b) => compareCaseInsensitive(a.title, b.title));
+            return items.sort((a, b) => compareBookmarkText(a.title, b.title));
     }
 }
 
@@ -38,11 +35,7 @@ export function buildFolderTree(params: {
         list.push(b);
         bookmarksByFolder.set(b.folderPath, list);
     }
-    for (const [folderPath, list] of bookmarksByFolder) {
-        bookmarksByFolder.set(folderPath, sortBookmarks(list, sortMode));
-    }
-
-    const sortedFolders = [...params.folders].sort((a, b) => compareCaseInsensitive(a.path, b.path));
+    const sortedFolders = [...params.folders].sort((a, b) => compareBookmarkText(a.path, b.path));
 
     const rootNodes: FolderTreeNode[] = [];
     const nodeMap = new Map<string, FolderTreeNode>();
@@ -70,7 +63,7 @@ export function buildFolderTree(params: {
 }
 
 function sortTreeNodes(nodes: FolderTreeNode[], sortMode: BookmarksSortMode): void {
-    nodes.sort((a, b) => compareCaseInsensitive(a.folder.name, b.folder.name));
+    nodes.sort((a, b) => compareBookmarkText(a.folder.name, b.folder.name));
     for (const node of nodes) {
         if (node.children.length > 0) sortTreeNodes(node.children, sortMode);
         if (node.bookmarks.length > 0) node.bookmarks = sortBookmarks(node.bookmarks, sortMode);

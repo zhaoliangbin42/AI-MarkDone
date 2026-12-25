@@ -112,6 +112,10 @@ export class CloudBackupSettingsPanel {
         if (!this.actionsEl) return;
         const configured = this.currentStatus?.configured !== false;
         const connected = Boolean(this.currentStatus?.connected);
+        // A nested dialog returns focus to the original gear after status refresh.
+        const mode = !configured ? 'unavailable' : connected ? 'connected' : 'disconnected';
+        if (this.actionsEl.dataset.mode === mode) return;
+        this.actionsEl.dataset.mode = mode;
         const controls: HTMLElement[] = [];
 
         if (!configured) {
@@ -122,7 +126,7 @@ export class CloudBackupSettingsPanel {
 
         if (connected) {
             controls.push(
-                this.createTextButton(uploadIcon, t('cloudBackupBackupNow'), 'cloud-backup-google-drive-backup-now', 'primary', () => this.actions.backupNow?.('googleDrive')),
+                this.createTextButton(uploadIcon, t('cloudBackupBackupNow'), 'cloud-backup-google-drive-backup-now', 'primary', () => this.runAndRefresh(() => this.actions.backupNow?.('googleDrive'))),
                 this.createTextButton(downloadIcon, t('cloudBackupRestore'), 'cloud-backup-google-drive-restore', 'secondary', () => this.actions.restore?.('googleDrive')),
                 this.createTextButton('', t('cloudBackupLogoutGoogleDrive'), 'cloud-backup-google-drive-disconnect', 'secondary', () => this.runAndRefresh(() => this.actions.disconnect?.('googleDrive'))),
                 this.createIconButton(settingsIcon, t('cloudBackupSettings'), 'cloud-backup-google-drive-settings', () => this.actions.openSettings?.()),

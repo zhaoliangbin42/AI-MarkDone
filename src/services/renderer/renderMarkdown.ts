@@ -6,6 +6,7 @@ import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeKatex from 'rehype-katex';
+import 'katex/contrib/mhchem';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import { getRichBlockIdFromUrl, type RichBlockV1 } from '../../contracts/richContent';
@@ -80,7 +81,7 @@ const markdownSanitizeSchema: any = {
     },
 };
 
-function isLocalRichImage(url: string, mimeType: string): boolean {
+export function isLocalRichImage(url: string, mimeType: string): boolean {
     if (!['image/png', 'image/svg+xml', 'image/jpeg', 'image/webp'].includes(mimeType)) return false;
     if (!url.startsWith('blob:') || typeof location === 'undefined') return false;
     try {

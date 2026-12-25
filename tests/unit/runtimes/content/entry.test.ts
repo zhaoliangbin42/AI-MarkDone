@@ -2,6 +2,7 @@ vi.mock('@/ui/content/controllers/ChatGPTReplyOutlineController', () => ({ ChatG
 vi.mock('@/ui/content/controllers/ChatGPTConversationSearchController', () => ({ ChatGPTConversationSearchController: class { open() {} setAppearance() {} dispose() {} } }));
 vi.mock('@/ui/content/components/InputEnhancementPopover', () => ({ InputEnhancementPopover: class { updateSettings = vi.fn(); setAppearance = vi.fn(); close = vi.fn(); toggle = vi.fn(); } }));
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ConversationSurfaceFrameV1 } from '@/contracts/conversationSurface';
 import type { ConversationNavigationCoordinatorOptionsV1 } from '@/services/content/ConversationNavigationCoordinator';
 
 const ensurePageTokens = vi.fn();
@@ -116,9 +117,15 @@ const bookmarksHide = vi.fn();
 const bookmarksPanelCtor = vi.fn(function () {
     return { toggle: bookmarksToggle, show: bookmarksShow, hide: bookmarksHide };
 });
-const bookmarkSaveDialogOpen = vi.fn(async () => ({ ok: true, title: 'Saved page title', folderPath: 'Saved/Pages' }));
+const submitPageBookmark = async (params?: Parameters<import('@/ui/content/bookmarks/save/BookmarkSaveDialog').BookmarkSaveDialog['open']>[0]) => {
+    const draft = { title: 'Saved page title', folderPath: 'Saved/Pages' };
+    expect(await params?.onSave?.(draft)).toBeNull();
+    return { ok: true, ...draft };
+};
+const bookmarkSaveDialogOpen = vi.fn(submitPageBookmark);
 const bookmarkSaveDialogSetAppearance = vi.fn();
 const saveMessagesDialogSetAppearance = vi.fn();
+const saveMessagesDialogClose = vi.fn();
 const messageToolbarsInit = vi.fn();
 const messageToolbarsSetAppearance = vi.fn();
 const messageToolbarsSetBehaviorFlags = vi.fn();
@@ -142,6 +149,7 @@ const directorySetRightInsetPx = vi.fn();
 const directorySetPreviewMaxChars = vi.fn();
 const directorySetPreviewFontSizePx = vi.fn();
 const directorySetPreviewActionsFactory = vi.fn();
+const directorySetPreviewToolbarFactory = vi.fn();
 const directorySetAppearance = vi.fn();
 const directorySetNavigationControls = vi.fn();
 const directoryDispose = vi.fn();
@@ -155,6 +163,7 @@ const directoryCtor = vi.fn(function () {
         setPreviewMaxChars: directorySetPreviewMaxChars,
         setPreviewFontSizePx: directorySetPreviewFontSizePx,
         setPreviewActionsFactory: directorySetPreviewActionsFactory,
+        setPreviewToolbarFactory: directorySetPreviewToolbarFactory,
         setAppearance: directorySetAppearance,
         setNavigationControls: directorySetNavigationControls,
         dispose: directoryDispose,
@@ -243,6 +252,7 @@ const promptAutocompleteOpenManager = vi.fn(async () => undefined);
 const promptAutocompleteSetAppearance = vi.fn();
 const promptAutocompleteSetEnabled = vi.fn();
 const promptAutocompleteSetFormulaAuthoringEnabled = vi.fn();
+const promptAutocompleteSetAnnotationComposer = vi.fn();
 const promptAutocompleteCtor = vi.fn(function () {
     return {
         init: promptAutocompleteInit,
@@ -251,6 +261,7 @@ const promptAutocompleteCtor = vi.fn(function () {
         setAppearance: promptAutocompleteSetAppearance,
         setEnabled: promptAutocompleteSetEnabled,
         setFormulaAuthoringEnabled: promptAutocompleteSetFormulaAuthoringEnabled,
+        setAnnotationComposer: promptAutocompleteSetAnnotationComposer,
     };
 });
 const pageWidthInit = vi.fn();
@@ -273,6 +284,7 @@ const atomicSelectionCtor = vi.fn(function () {
         setMarkdownCopyShortcut: atomicSelectionSetMarkdownCopyShortcut,
     };
 });
+const pageAnnotationTogglePanel = vi.fn();
 const pageAnnotationInit = vi.fn();
 const pageAnnotationDispose = vi.fn();
 const pageAnnotationSetAppearance = vi.fn();
@@ -282,6 +294,7 @@ const pageAnnotationSetSelectionToolbarEnabled = vi.fn();
 const pageAnnotationCtor = vi.fn(function () {
     return {
         init: pageAnnotationInit,
+        toggleAnnotationPanel: pageAnnotationTogglePanel,
         dispose: pageAnnotationDispose,
         setAppearance: pageAnnotationSetAppearance,
         setReaderSettings: pageAnnotationSetReaderSettings,
@@ -291,6 +304,7 @@ const pageAnnotationCtor = vi.fn(function () {
     };
 });
 const contentRuntimeInit = vi.fn();
+const contentRuntimeSuspend = vi.fn();
 const contentRuntimeDispose = vi.fn();
 const contentRuntimeSource = {
     read: vi.fn(() => ({
@@ -310,12 +324,17 @@ const contentRuntimeMaterialization = {
     resolveElement: vi.fn(() => null),
     locate: vi.fn(async () => 'unavailable' as const),
 };
+const unsubscribeContentRuntimeSurface = vi.fn();
+const subscribeContentRuntimeSurface = vi.fn((_listener: (frame: ConversationSurfaceFrameV1) => void) => unsubscribeContentRuntimeSurface);
 const contentRuntimeCtor = vi.fn(function () {
     return {
         init: contentRuntimeInit,
+        suspend: contentRuntimeSuspend,
         dispose: contentRuntimeDispose,
+        setNavigationPort: vi.fn(),
         source: contentRuntimeSource,
         materialization: contentRuntimeMaterialization,
+        surface: { subscribeFrame: subscribeContentRuntimeSurface },
     };
 });
 const setLocale = vi.fn(async () => {});
@@ -336,6 +355,8 @@ const conversationNavigationCtor = vi.fn(function (_options: ConversationNavigat
     };
 });
 const readComposer = vi.fn(() => ({ ok: true as const, kind: 'contenteditable' as const, text: 'source draft' }));
+const isComposerStreaming = vi.fn(() => false);
+const refreshDirectory = vi.fn();
 const writeComposer = vi.fn(async () => ({ ok: true as const, kind: 'contenteditable' as const }));
 const sendText = vi.fn(async () => ({ ok: true as const }));
 const armChatGPTSendPositionRestore = vi.fn();
@@ -355,9 +376,11 @@ const buildReaderSessionSnapshot = vi.fn(async (input: any) => ({
 let modalConfirmResult = true;
 const modalConfirm = vi.fn(async () => modalConfirmResult);
 const overlayUnmount = vi.fn();
+const noticeSetAppearance = vi.fn();
 const overlaySessionCtor = vi.fn(function () {
     return {
         modalHost: { confirm: modalConfirm },
+        setAppearance: noticeSetAppearance,
         unmount: overlayUnmount,
     };
 });
@@ -384,6 +407,8 @@ vi.mock('@/drivers/content/adapters/registry', () => ({
             getMessageSelector: () => '[data-testid="message"]',
             getObserverContainer: () => document.body,
             getMarkdownParserAdapter: () => markdownParserAdapter,
+            isComposerStreaming,
+            dispose: vi.fn(),
         }),
 }));
 
@@ -450,11 +475,13 @@ vi.mock('@/ui/content/bookmarks/BookmarksPanel', () => ({
 }));
 
 vi.mock('@/runtimes/content/lazyContentFeatures', () => ({
+    createLazyAnnotationPanelRendererLoader: vi.fn(() => vi.fn(async () => (markdown: string) => markdown)),
     createLazyReaderRichAssetSessions: vi.fn(() => ({ prepare: readerRichAssetsPrepare, release: readerRichAssetsRelease, dispose: readerRichAssetsDispose })),
     createLazyReaderPanel: readerPanelCtor,
     createLazyBookmarksPanel: bookmarksPanelCtor,
     createLazySaveMessagesDialog: vi.fn(() => ({
         open: vi.fn(async () => undefined),
+        close: saveMessagesDialogClose,
         setAppearance: saveMessagesDialogSetAppearance,
         setExportSettings: vi.fn(),
         setContentCleanupSettings: vi.fn(),
@@ -551,6 +578,10 @@ vi.mock('@/runtimes/content/ChatGPTConversationContentRuntime', () => ({
     ChatGPTConversationContentRuntime: contentRuntimeCtor,
 }));
 
+vi.mock('@/runtimes/content/chatgptDirectoryRefresh', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@/runtimes/content/chatgptDirectoryRefresh')>(),
+    refreshChatGPTMessageDirectory: refreshDirectory,
+}));
 
 vi.mock('@/ui/content/sending/SendController', () => ({
     SendController: sendControllerCtor,
@@ -613,7 +644,7 @@ afterEach(() => {
     bookmarksControllerReadPageBookmarkStatus.mockImplementation(async () => ({ ok: true, data: { saved: false } }));
     bookmarksControllerIsCurrentPageBookmarked.mockReturnValue(false);
     bookmarksControllerGetDefaultFolderPath.mockReturnValue('Import');
-    bookmarkSaveDialogOpen.mockImplementation(async () => ({ ok: true, title: 'Saved page title', folderPath: 'Saved/Pages' }));
+    bookmarkSaveDialogOpen.mockImplementation(submitPageBookmark);
     collectFreshReaderContent.mockImplementation(async () => ({
         items: [{ id: 'reader-item-1', userPrompt: 'Prompt', content: 'Answer' }],
         startIndex: 0,
@@ -644,6 +675,115 @@ afterEach(() => {
 });
 
 describe('content runtime entry', () => {
+    it('does not refresh an open conversation when settings arrive', async () => {
+        const originalUrl = window.location.href;
+        window.history.replaceState({}, '', '/c/auto-directory-initial');
+        vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
+        readComposer.mockReturnValue({ ok: true, kind: 'contenteditable', text: '' });
+        try {
+            vi.resetModules();
+            const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+            await import('@/runtimes/content/entry');
+            expect(refreshDirectory).not.toHaveBeenCalled();
+            settingsSubscriber!({ settings: DEFAULT_SETTINGS });
+            settingsSubscriber!({ settings: DEFAULT_SETTINGS });
+            expect(refreshDirectory).not.toHaveBeenCalled();
+        } finally {
+            window.dispatchEvent(new Event('pagehide'));
+            window.history.replaceState({}, '', originalUrl);
+        }
+    });
+
+    it('does not refresh on a new chat or a saved conversation link', async () => {
+        const originalUrl = window.location.href;
+        window.history.replaceState({}, '', '/');
+        vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete');
+        readComposer.mockReturnValue({ ok: true, kind: 'contenteditable', text: '' });
+        try {
+            vi.resetModules();
+            const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+            await import('@/runtimes/content/entry');
+            settingsSubscriber!({ settings: DEFAULT_SETTINGS });
+            const listeners = subscribeContentRuntimeSurface.mock.calls.map(([listener]) => listener);
+            const publishConversation = (conversationId: string, obtained = true) => listeners.forEach(publish => publish({
+                document: { conversationId },
+                snapshot: obtained ? {} : null,
+                obtainedTurns: [],
+            } as ConversationSurfaceFrameV1));
+
+            window.history.replaceState({}, '', '/c/newly-sent-chat');
+            publishConversation('newly-sent-chat');
+            expect(refreshDirectory).not.toHaveBeenCalled();
+
+            const link = document.createElement('a');
+            link.href = '/c/saved-conversation';
+            link.addEventListener('click', event => event.preventDefault());
+            document.body.append(link);
+            link.click();
+            window.history.pushState({}, '', link.href);
+            publishConversation('newly-sent-chat');
+            publishConversation('saved-conversation', false);
+            expect(refreshDirectory).not.toHaveBeenCalled();
+
+            publishConversation('saved-conversation');
+            publishConversation('saved-conversation');
+            expect(refreshDirectory).not.toHaveBeenCalled();
+        } finally {
+            window.dispatchEvent(new Event('pagehide'));
+            window.history.replaceState({}, '', originalUrl);
+        }
+    });
+
+    it('keeps the directory and preview toolbar stable on unrelated settings notifications', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const factory = directorySetPreviewToolbarFactory.mock.calls.at(-1)?.[0];
+        expect(factory).toBeTypeOf('function');
+        directorySetPreviewToolbarFactory.mockClear();
+        directorySetPromptLabelMode.mockClear();
+
+        const unrelated = { ...settings, appearance: { ...settings.appearance, fontSizePx: 18 } };
+        settingsSubscriber!({ settings: unrelated });
+        settingsSubscriber!({ settings: structuredClone(unrelated) });
+        expect(directorySetPromptLabelMode).not.toHaveBeenCalled();
+        expect(directorySetPreviewToolbarFactory).not.toHaveBeenCalled();
+
+        settingsSubscriber!({ settings: {
+            ...unrelated,
+            chatgptDirectory: { ...settings.chatgptDirectory, promptLabelMode: 'headTail' },
+            behavior: { ...settings.behavior, showWordCount: !settings.behavior.showWordCount },
+        } });
+        expect(directorySetPromptLabelMode).toHaveBeenCalledExactlyOnceWith('headTail');
+        expect(directorySetPreviewToolbarFactory).toHaveBeenCalledOnce();
+    });
+
+    it('skips unchanged host controls on unrelated broadcasts but reapplies them after suspension', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const consumers = [
+            messageStepperSetVisible, messageStepperSetPageBookmarkControlVisible,
+            messageStepperSetDetachedReaderControlVisible, messageStepperSetPromptControlVisible,
+            composerInputEnhancementSetSettings,
+        ];
+        for (const consumer of consumers) consumer.mockClear();
+        settings.appearance.fontSizePx = 18;
+        settingsSubscriber!({ settings });
+        settingsSubscriber!({ settings: structuredClone(settings) });
+        for (const consumer of consumers) expect(consumer).not.toHaveBeenCalled();
+
+        settings.platforms.chatgpt = false;
+        settingsSubscriber!({ settings });
+        settings.platforms.chatgpt = true;
+        settingsSubscriber!({ settings });
+        for (const consumer of consumers) expect(consumer).toHaveBeenCalledOnce();
+    });
+
     it('passes the navigation origin to the shared driver without widening page-control recovery', async () => {
         adapterPlatformId = 'chatgpt';
         vi.resetModules();
@@ -679,10 +819,7 @@ describe('content runtime entry', () => {
         await controller.onChange({ showOutlineInReader: false });
 
         expect(settingsGetCategoryResult).toHaveBeenCalledWith('reader');
-        expect(settingsSetCategoryResult).toHaveBeenCalledWith('reader', {
-            ...canonicalReader,
-            showOutlineInReader: false,
-        });
+        expect(settingsSetCategoryResult).toHaveBeenCalledWith('reader', { showOutlineInReader: false });
     });
 
     it('rolls Reader preview back when the canonical settings write is not confirmed', async () => {
@@ -718,7 +855,7 @@ describe('content runtime entry', () => {
         expect(reader?.setReaderSettings).toHaveBeenCalledWith(settings.reader);
     });
 
-    it('serializes Reader settings writes and composes each patch from the latest confirmed settings', async () => {
+    it('serializes only changed Reader fields and never replaces a newer broadcast with an old write result', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         const settings = structuredClone(DEFAULT_SETTINGS);
         settingsGetCached.mockReturnValue(settings);
@@ -740,14 +877,17 @@ describe('content runtime entry', () => {
         await Promise.resolve();
         expect(settingsSetCategoryResult).toHaveBeenCalledTimes(1);
 
+        const latest = structuredClone(settings);
+        latest.reader.bodyFontSizePx = 18;
+        latest.reader.readingStyle = 'book';
+        latest.reader.showOutlineInReader = false;
+        settingsSubscriber!({ settings: latest });
         resolveFirstWrite?.({ ok: true, data: { category: 'reader' } });
         await Promise.all([firstWrite, secondWrite]);
 
-        expect(settingsSetCategoryResult).toHaveBeenNthCalledWith(2, 'reader', {
-            ...settings.reader,
-            bodyFontSizePx: 22,
-            showOutlineInReader: false,
-        });
+        expect(settingsSetCategoryResult).toHaveBeenNthCalledWith(1, 'reader', { bodyFontSizePx: 22 });
+        expect(settingsSetCategoryResult).toHaveBeenNthCalledWith(2, 'reader', { showOutlineInReader: false });
+        expect(reader.setReaderSettings).toHaveBeenLastCalledWith(latest.reader);
     });
 
     it('keeps atomic selection active while switching the Markdown copy shortcut live', async () => {
@@ -910,6 +1050,50 @@ describe('content runtime entry', () => {
         expect(messageStepperInit).not.toHaveBeenCalled();
     });
 
+    it('keeps host layout suspended across settings broadcasts and applies the latest snapshot once on resume', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        settings.platforms.chatgpt = false;
+        settingsSubscriber!({ settings });
+        expect(pageWidthDispose).toHaveBeenCalledOnce();
+        expect(officialNavigationDispose).toHaveBeenCalledOnce();
+
+        pageWidthSetScale.mockClear();
+        officialNavigationSetEnabled.mockClear();
+        composerInputEnhancementSetSettings.mockClear();
+        settings.chatgptBehavior.pageWidthScale = 150;
+        settings.chatgptDirectory.hideOfficialNavigation = true;
+        settingsSubscriber!({ settings });
+        settingsSubscriber!({ settings: structuredClone(settings) });
+        expect(pageWidthSetScale).not.toHaveBeenCalled();
+        expect(officialNavigationSetEnabled).not.toHaveBeenCalled();
+        expect(composerInputEnhancementSetSettings).not.toHaveBeenCalled();
+
+        settings.platforms.chatgpt = true;
+        settingsSubscriber!({ settings });
+        expect(pageWidthSetScale).toHaveBeenCalledExactlyOnceWith(150);
+        expect(officialNavigationSetEnabled).toHaveBeenCalledExactlyOnceWith(true);
+        expect(composerInputEnhancementSetSettings).toHaveBeenCalledOnce();
+    });
+
+    it('restores the annotation prompt action when autocomplete restarts', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        expect(promptAutocompleteSetAnnotationComposer).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+        settings.platforms.chatgpt = false;
+        settingsSubscriber!({ settings });
+        expect(promptAutocompleteDispose).toHaveBeenCalledOnce();
+        promptAutocompleteSetAnnotationComposer.mockClear();
+        settings.platforms.chatgpt = true;
+        settingsSubscriber!({ settings });
+        expect(promptAutocompleteSetAnnotationComposer).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+    });
+
     it('receives input enhancement settings without installing a composer configuration callback', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         adapterPlatformId = 'chatgpt';
@@ -984,6 +1168,43 @@ describe('content runtime entry', () => {
         expect(messageToolbarsSetAppearance).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'light' }));
         settingsSubscriber!({ settings: { ...settings, appearance: { ...settings.appearance, themeMode: 'auto' } } });
         expect(messageToolbarsSetAppearance).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'dark' }));
+    });
+
+    it('keeps page tokens and open surfaces on the effective theme through host changes and accent reset', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.appearance = { themeMode: 'dark', accentColor: '#BB4488', fontSizePx: 20 };
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        expect.soft(document.documentElement.dataset.aimdTheme).toBe('dark');
+        document.documentElement.dataset.aimdTheme = 'dark';
+        themeListener?.('dark');
+        document.documentElement.dataset.aimdTheme = 'light';
+        themeListener?.('light');
+        expect.soft(document.documentElement.dataset.aimdTheme).toBe('dark');
+        for (const consumer of appearanceConsumers()) {
+            expect(consumer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+                theme: 'dark', overrides: { accentColor: '#bb4488', baseFontScale: 1.25 },
+            }));
+        }
+        settingsSubscriber!({ settings: { ...settings, appearance: DEFAULT_SETTINGS.appearance } });
+        expect(document.documentElement.dataset.aimdTheme).toBe('light');
+        for (const consumer of appearanceConsumers()) {
+            expect(consumer).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'light', overrides: { baseFontScale: 1 } }));
+        }
+    });
+
+    it('records the host theme from the detached Reader trigger so auto can be restored later', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.reader.detachedNoticeConfirmed = true;
+        settings.appearance.themeMode = 'dark';
+        settingsGetCached.mockReturnValue(settings);
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        await messageStepperCtor.mock.calls[0]?.[1]?.onOpenDetachedReader();
+        expect(buildReaderSessionSnapshot).toHaveBeenCalledWith(expect.objectContaining({ theme: 'light' }));
     });
 
     it('distributes one complete appearance snapshot to every top-level consumer', async () => {
@@ -1218,8 +1439,9 @@ describe('content runtime entry', () => {
 
         const previous = document.createElement('button');
         const next = document.createElement('button');
-        messageStepperCtor.mock.calls[0]?.[1]?.onNavigationControlsReady?.(previous, next);
-        expect(directorySetNavigationControls).toHaveBeenCalledWith(previous, next);
+        const refresh = document.createElement('button');
+        messageStepperCtor.mock.calls[0]?.[1]?.onNavigationControlsReady?.(previous, next, refresh);
+        expect(directorySetNavigationControls).toHaveBeenCalledWith(previous, next, refresh);
 
         const settingsAnchor = document.createElement('button');
         const onOpenPromptManager = bookmarksPanelCtor.mock.calls[0]?.[2]?.onOpenPromptManager;
@@ -1344,7 +1566,7 @@ describe('content runtime entry', () => {
         expect(scrollToBookmarkTargetWithRetry).not.toHaveBeenCalled();
     });
 
-    it('syncs optional ChatGPT directory settings and disposes the surface with the runtime', async () => {
+    it('syncs optional ChatGPT directory settings and suspends the surface with the runtime', async () => {
         adapterPlatformId = 'chatgpt';
         document.body.innerHTML = '<div data-testid="message"></div><div data-testid="message"></div>';
         vi.resetModules();
@@ -1395,7 +1617,8 @@ describe('content runtime entry', () => {
         expect(directoryCtor).toHaveBeenCalledTimes(1);
         expect(directoryDispose).toHaveBeenCalledTimes(1);
         expect(officialNavigationDispose).toHaveBeenCalledTimes(1);
-        expect(contentRuntimeDispose).toHaveBeenCalledTimes(1);
+        expect(contentRuntimeSuspend).toHaveBeenCalledTimes(1);
+        expect(contentRuntimeDispose).not.toHaveBeenCalled();
         expect(mathClickDisable).toHaveBeenCalledTimes(1);
         expect(mathClickSetFormulaSettings).toHaveBeenLastCalledWith({
             composerAssetActions: { copyPng: true, copySvg: false, copyMathml: false, savePng: true, saveSvg: false },
@@ -1462,7 +1685,7 @@ describe('content runtime entry', () => {
         expect(directoryCtor).toHaveBeenCalledTimes(1);
         expect(directoryInit).toHaveBeenCalledTimes(2);
         expect(directorySetEnabled).toHaveBeenLastCalledWith(true);
-        expect(directorySetDisplayMode).toHaveBeenLastCalledWith('preview');
+        expect(directorySetDisplayMode).toHaveBeenLastCalledWith('grouped');
         expect(directorySetPromptLabelMode).toHaveBeenLastCalledWith('head');
         expect(directorySetPreviewMaxChars).toHaveBeenLastCalledWith(600);
         expect(officialNavigationSetEnabled).toHaveBeenLastCalledWith(true);
@@ -1562,6 +1785,8 @@ describe('content runtime entry', () => {
         runtimeMessageListener!({ v: 1, id: 'toggle_1', type: 'ui:toggle_toolbar' });
 
         expect(messageToolbarsDispose).toHaveBeenCalledTimes(1);
+        expect(readerPanelHide).toHaveBeenCalledTimes(1);
+        expect(saveMessagesDialogClose).toHaveBeenCalledTimes(1);
         expect(bookmarksToggle).toHaveBeenCalledTimes(1);
         expect(bookmarksHide).not.toHaveBeenCalled();
     });
@@ -1691,6 +1916,45 @@ describe('content runtime entry', () => {
         expect(officialNavigationSetEnabled).toHaveBeenLastCalledWith(false);
     });
 
+    it('updates the active directory to Grouped and back to Expanded from confirmed settings', async () => {
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+
+        settingsSubscriber?.({ settings: { ...DEFAULT_SETTINGS, chatgptDirectory: { ...DEFAULT_SETTINGS.chatgptDirectory, mode: 'grouped' } } });
+        expect(directorySetDisplayMode).toHaveBeenLastCalledWith('grouped');
+
+        settingsSubscriber?.({ settings: { ...DEFAULT_SETTINGS, chatgptDirectory: { ...DEFAULT_SETTINGS.chatgptDirectory, mode: 'expanded' } } });
+        expect(directorySetDisplayMode).toHaveBeenLastCalledWith('expanded');
+    });
+
+    it('routes the page drawer annotation control to the current annotation owner', async () => {
+        vi.resetModules(); await import('@/runtimes/content/entry');
+        messageStepperCtor.mock.calls[0]?.[1]?.onToggleAnnotationPanel?.();
+        expect(pageAnnotationTogglePanel).toHaveBeenCalledOnce();
+    });
+
+    it('updates the detached Reader notice from live settings only until dismissal', async () => {
+        const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.reader.detachedNoticeConfirmed = false;
+        settingsGetCached.mockReturnValue(settings);
+        let dismiss!: () => void;
+        modalConfirm.mockImplementationOnce(() => new Promise(resolve => { dismiss = () => resolve(false); }));
+        vi.resetModules();
+        await import('@/runtimes/content/entry');
+        const opening = messageStepperCtor.mock.calls[0][1].onOpenDetachedReader();
+        const changed = { ...settings, appearance: { themeMode: 'dark', accentColor: '#2266cc', fontSizePx: 20 } };
+        settingsSubscriber!({ settings: changed });
+        dismiss();
+        await opening;
+        settingsSubscriber!({ settings });
+        expect(noticeSetAppearance).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            theme: 'dark', overrides: { accentColor: '#2266cc', baseFontScale: 1.25 },
+        }));
+        expect(overlayUnmount).toHaveBeenCalledOnce();
+    });
+
     it('does not create a detached reader session when the experimental notice is cancelled', async () => {
         const { DEFAULT_SETTINGS } = await import('@/core/settings/types');
         modalConfirmResult = false;
@@ -1725,7 +1989,6 @@ describe('content runtime entry', () => {
         });
         document.title = 'Research Notes - ChatGPT';
         bookmarksControllerIsCurrentPageBookmarked.mockReturnValue(false);
-        bookmarkSaveDialogOpen.mockResolvedValueOnce({ ok: true, title: 'Saved page title', folderPath: 'Saved/Pages' });
 
         vi.resetModules();
         await import('@/runtimes/content/entry');

@@ -11,7 +11,7 @@ export function getInputFieldCss(): string {
 }
 
 .aimd-field-shell:focus-within {
-  border-color: color-mix(in srgb, var(--aimd-interactive-primary) 28%, var(--aimd-border-default));
+  border-color: var(--aimd-focus-ring);
   box-shadow: var(--aimd-shadow-focus);
 }
 
@@ -34,8 +34,13 @@ export function getInputFieldCss(): string {
 
 .aimd-field-control--standalone:focus,
 .aimd-field-control--standalone:focus-visible {
-  border-color: color-mix(in srgb, var(--aimd-interactive-primary) 28%, var(--aimd-border-default));
+  border-color: var(--aimd-focus-ring);
   box-shadow: var(--aimd-shadow-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aimd-field-shell, .aimd-field-control, .aimd-field-control--standalone,
+  :is(.aimd-field-control, .aimd-field-control--standalone)::placeholder { transition: none; }
 }
 `;
 }

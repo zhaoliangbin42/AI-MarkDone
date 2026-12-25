@@ -32,6 +32,8 @@ describe('PageAnnotationMarkers', () => {
         expect(shadow.querySelectorAll('.reader-comment-highlight')).toHaveLength(1);
         expect(shadow.querySelectorAll('.reader-comment-anchor')).toHaveLength(1);
         const anchor = shadow.querySelector<HTMLButtonElement>('.reader-comment-anchor');
+        expect(shadow.textContent).toMatch(/\.reader-comment-anchor[^}]*color:\s*var\(--aimd-text-accent\)/);
+        expect(shadow.textContent).toContain('background: var(--aimd-highlight-blue)');
         expect(anchor?.getAttribute('aria-label')).toBe('Open annotation');
         expect(anchor?.getAttribute('title')).toBe('Open annotation');
         markers.dispose();

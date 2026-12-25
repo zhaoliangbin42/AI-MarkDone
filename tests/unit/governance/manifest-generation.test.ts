@@ -5,7 +5,8 @@ import { extensionMeta } from '../../../config/extension/meta';
 import { extensionTargets } from '../../../config/extension/targets';
 import { GOOGLE_DRIVE_CHROME_EXTENSION_CLIENT_ID, GOOGLE_DRIVE_WEB_AUTH_CLIENT_ID, cloudBackupTargets } from '../../../config/extension/cloudBackup';
 import { CHROME_WEB_STORE_EXTENSION_ID, CHROME_WEB_STORE_PUBLIC_KEY } from '../../../config/extension/chromeWebStore';
-import { buildManifest, deriveChromeExtensionIdFromManifestKey, isExtensionTarget } from '../../../scripts/generate-manifest';
+import { isExtensionTarget } from '../../../config/extension/targets';
+import { buildManifest, deriveChromeExtensionIdFromManifestKey } from '../../../scripts/generate-manifest';
 
 function readJson<T>(file: string): T {
     return JSON.parse(readFileSync(resolve(process.cwd(), file), 'utf-8')) as T;
@@ -77,6 +78,8 @@ describe('extension manifest generation', () => {
             expect(cloudBackupTargets.chrome.googleDrive.chromeExtensionClientId).toBe(GOOGLE_DRIVE_CHROME_EXTENSION_CLIENT_ID);
             expect(cloudBackupTargets.chrome.googleDrive.webAuthClientId).toBe(GOOGLE_DRIVE_WEB_AUTH_CLIENT_ID);
             expect(chrome.permissions).toContain('identity');
+            expect(chrome.permissions).not.toContain('alarms');
+            expect(firefox.permissions).not.toContain('alarms');
             expect(chrome.permissions).not.toContain('identity.email');
             expect(chrome.host_permissions).toContain('https://www.googleapis.com/*');
             expect(chrome.host_permissions).toContain('https://oauth2.googleapis.com/*');

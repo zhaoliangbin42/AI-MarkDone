@@ -35,6 +35,29 @@ function pointerClick(button: HTMLElement): void {
 }
 
 describe('Keyboard settings background failure recovery', () => {
+    it('retains sibling Reader actions after changing one selection preference with the page toolbar off', async () => {
+        const settings = structuredClone(DEFAULT_SETTINGS);
+        settings.chatgptBehavior.showPageSelectionToolbar = false;
+        vi.mocked(settingsClientRpc.getAll).mockResolvedValue({ ok: true, data: { settings, capabilities: { appVersion: version, settingsVersion: DEFAULT_SETTINGS.version, settingsFileFormatVersion: 1, buttonsPreferences: true } } } as any);
+        vi.mocked(settingsClientRpc.setCategory).mockResolvedValue({ ok: true, data: { category: 'reader' } } as any);
+        panel = new BookmarksPanel(controller(), { show: vi.fn(), hide: vi.fn() } as any);
+        await panel.show({ tab: 'settings' });
+        const root = document.getElementById('aimd-bookmarks-panel-host')!.shadowRoot!;
+        pointerClick(root.querySelector<HTMLElement>('[data-category="controls"]')!);
+        const shadow = root.querySelector('[data-role="settings-buttons"]')!.shadowRoot!;
+        pointerClick(shadow.querySelector<HTMLElement>('[data-group="Selection"]')!);
+        const action = (id: string) => shadow.querySelector<HTMLButtonElement>(`[data-path="reader.selectionToolbar.${id}"] [role="switch"]`)!;
+        pointerClick(action('copy'));
+        await vi.waitFor(() => expect(action('copy').getAttribute('aria-checked')).toBe('false'));
+        expect(settingsClientRpc.setCategory).toHaveBeenCalledWith('reader', { selectionToolbar: { copy: false } });
+        expect(action('annotation').getAttribute('aria-checked')).toBe('true');
+        expect(action('highlight').getAttribute('aria-checked')).toBe('true');
+        pointerClick(action('annotation'));
+        await vi.waitFor(() => expect(action('annotation').getAttribute('aria-checked')).toBe('false'));
+        expect(action('copy').getAttribute('aria-checked')).toBe('false');
+        expect(action('highlight').getAttribute('aria-checked')).toBe('true');
+    });
+
     it('keeps owned keyboard controls mounted through pointerdown, pointerup and click', async () => {
         vi.mocked(settingsClientRpc.getAll).mockResolvedValue({ ok: true, data: { settings: structuredClone(DEFAULT_SETTINGS), capabilities: { appVersion: version, settingsVersion: DEFAULT_SETTINGS.version, settingsFileFormatVersion: 1, buttonsPreferences: true } } } as any);
         vi.mocked(settingsClientRpc.setCategory).mockResolvedValue({ ok: true, data: { category: 'shortcuts' } } as any);
@@ -50,9 +73,14 @@ describe('Keyboard settings background failure recovery', () => {
         expect(keyboard.querySelector('[data-role="keyboard-capture"]')).toBeTruthy();
         pointerClick(keyboard.querySelector<HTMLElement>('[data-action="cancel-record"]')!);
         expect(keyboard.querySelector('[data-role="keyboard-capture"]')).toBeNull();
-        pointerClick(keyboard.querySelector<HTMLElement>('[data-action="toggle-auto"]')!);
+        pointerClick(keyboard.querySelector<HTMLElement>('[data-action="open-automatic-settings"]')!);
+        expect(settingsClientRpc.setCategory).not.toHaveBeenCalled();
+        expect(shadow.querySelector('[data-category="input"][aria-pressed="true"]')).toBeTruthy();
+        const input = shadow.querySelector<HTMLInputElement>('[data-role="settings-chatgpt-prompt-autocomplete"]')!;
+        expect(shadow.activeElement).toBe(input);
+        pointerClick(input);
         await vi.waitFor(() => expect(settingsClientRpc.setCategory).toHaveBeenCalledWith('chatgptBehavior', { promptAutocomplete: false }));
-        await vi.waitFor(() => expect(keyboard.querySelector('[data-action="toggle-auto"]')?.getAttribute('aria-checked')).toBe('false'));
+        await vi.waitFor(() => expect(input.checked).toBe(false));
     });
 
     it('preserves a recorded candidate through a real Panel RPC failure, retry, and acknowledged save', async () => {

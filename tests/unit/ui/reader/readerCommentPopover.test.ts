@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ReaderCommentPopover } from '@/ui/content/reader/ReaderCommentPopover';
 import { createAppearanceSnapshot } from '@/style/appearance';
-import { annotationDraftsClient } from '@/drivers/shared/clients/annotationDraftsClient';
+import { browser } from '@/drivers/shared/browser';
 
 function createHost(): { host: HTMLElement; shadow: ShadowRoot; container: HTMLElement } {
     const host = document.createElement('div');
@@ -30,12 +30,9 @@ function createHost(): { host: HTMLElement; shadow: ShadowRoot; container: HTMLE
 describe('ReaderCommentPopover', () => {
     it('does not read or write recovery drafts while typing, blurring, or leaving the page', async () => {
         vi.useFakeTimers();
-        const read = vi.spyOn(annotationDraftsClient, 'read').mockResolvedValue({ ok: true, data: { draft: null, revision: 0 } });
-        const write = vi.spyOn(annotationDraftsClient, 'write').mockResolvedValue({ ok: true, data: { revision: 1 } });
-        const remove = vi.spyOn(annotationDraftsClient, 'remove').mockResolvedValue({ ok: true, data: { revision: 0 } });
+        const sendMessage = vi.spyOn(browser.runtime, 'sendMessage');
         const { shadow, container } = createHost(); const popover = new ReaderCommentPopover(); const onSave = vi.fn();
         const params = { shadow, container, appearance: createAppearanceSnapshot('light'), mode: 'create' as const, selectedSource: 'Quote',
-            draftIdentity: { documentKey: 'chatgpt:conversation:manual-save', assistantMessageId: 'assistant', selectionKey: 'selection' },
             anchorRect: { left: 180, top: 320, width: 120, height: 22, right: 300, bottom: 342 }, onSave };
         popover.open(params);
         const input = shadow.querySelector<HTMLTextAreaElement>('[data-role="input"]')!;
@@ -45,13 +42,14 @@ describe('ReaderCommentPopover', () => {
         window.dispatchEvent(new Event('pagehide'));
         await vi.advanceTimersByTimeAsync(1000);
         expect(popover.isOpen()).toBe(true); expect(input.value).toBe('尚未保存的注释');
-        expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled(); expect(onSave).not.toHaveBeenCalled();
+        expect(sendMessage).not.toHaveBeenCalled(); expect(onSave).not.toHaveBeenCalled();
         shadow.querySelector<HTMLButtonElement>('[data-action="save"]')!.click();
         await vi.advanceTimersByTimeAsync(1000);
         expect(onSave).toHaveBeenCalledExactlyOnceWith('尚未保存的注释');
         expect(popover.isOpen()).toBe(false);
         popover.destroy();
-        expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
+        expect(sendMessage).not.toHaveBeenCalled();
+        sendMessage.mockRestore();
         vi.useRealTimers();
     });
 

@@ -35,14 +35,14 @@ Refresh ChatGPT after installation. Chrome and Firefox are supported.
 
 | Feature | What you can do |
 | --- | --- |
-| [Message directory](https://zhaoliangbin42.github.io/ai-markdone/en/manual/message-navigation/) | Find replies by question, preview them on hover and move between messages. |
+| [Message directory](https://zhaoliangbin42.github.io/ai-markdone/en/manual/message-navigation/) | Find replies by question, preview and act on messages, or search questions and replies already obtained in the current conversation. |
 | [Reader](https://zhaoliangbin42.github.io/ai-markdone/en/manual/reader/) | Read long answers, tables, code and formulas, jump by heading, or use a separate tab. |
 | [Markdown copy](https://zhaoliangbin42.github.io/ai-markdone/en/manual/partial-copy/) | Copy a reply or selection with its Markdown structure; partial code selections keep just the selected text. |
 | [Formula tools](https://zhaoliangbin42.github.io/ai-markdone/en/manual/formulas/) | Click to copy LaTeX, preview formulas while typing, save PNG/SVG images or copy MathML. |
-| [Annotations and highlights](https://zhaoliangbin42.github.io/ai-markdone/en/manual/annotations/) | Write beside the original passage, mark important text and turn your notes into a follow-up question. |
+| [Annotations and highlights](https://zhaoliangbin42.github.io/ai-markdone/en/manual/annotations/) | Annotate passages and view or locate current-conversation highlights in the Sticky panel. |
 | [Bookmarks and Library](https://zhaoliangbin42.github.io/ai-markdone/en/manual/bookmarks/) | Keep conversation links or questions and replies; organize them with folders, search and batch actions. |
 | [Message exports](https://zhaoliangbin42.github.io/ai-markdone/en/manual/export/) | Save selected replies as Markdown, PDF, PNG or an offline Markdown ZIP with image attachments. |
-| [Prompts and settings](https://zhaoliangbin42.github.io/ai-markdone/en/manual/settings/) | Reuse prompts and adjust input behavior, controls, fonts, themes and accents; back up Library manually. |
+| [Prompts and settings](https://zhaoliangbin42.github.io/ai-markdone/en/manual/settings/) | Reuse prompts, adjust input behavior, controls, fonts, themes and accents, and manage Library backups. |
 
 <details>
 <summary>See Settings</summary>
@@ -59,7 +59,7 @@ Feature overview inside the extension lists all entry points and shortcuts. The 
 2. **Mark what matters:** select a passage to annotate or highlight it; click a formula to copy LaTeX. Insert notes into the input box, review them, then send the follow-up yourself.
 3. **Organize and adjust:** open Library and Settings from the lower-right AI-MarkDone icon or the browser extension icon. New installations show the directory by default; existing settings are preserved.
 
-Selected Markdown: use `Cmd/Ctrl + Shift + C` on the ChatGPT page, or `Cmd/Ctrl + C` inside Reader. When Enter-to-newline is enabled in Input enhancement, Enter inserts a new line and `Cmd/Ctrl + Enter` sends.
+To copy a selection as Markdown on ChatGPT or in Reader, use the selection toolbar or press `Cmd/Ctrl + Shift + C` by default. To change the shortcut, open Settings → Buttons & shortcuts → Keyboard shortcuts. When Enter-to-newline is enabled in Input enhancement, Enter inserts a new line and `Cmd/Ctrl + Enter` sends.
 
 ## FAQ
 
@@ -71,7 +71,9 @@ Selected Markdown: use `Cmd/Ctrl + Shift + C` on the ChatGPT page, or `Cmd/Ctrl 
 - Annotations submit only when you choose Save. Clicking outside keeps the window open; closing it or refreshing discards unsaved edits.
 - The Excerpt tray is temporary and clears on refresh.
 
-Library backups include saved bookmarks, highlights, annotations and their folders. Prompts, settings and drafts are excluded. Export preferences separately as a settings file. [Google Drive backup](https://zhaoliangbin42.github.io/ai-markdone/en/manual/google-drive-backup/) is manual, not automatic synchronization.
+Library backups include saved bookmarks, highlights, annotations and folders. Prompts, settings and drafts are excluded. Export preferences separately as a settings file.
+
+[Google Drive backup](https://zhaoliangbin42.github.io/ai-markdone/en/manual/google-drive-backup/) is manual. Connect your account under Settings → Data & backup. Each backup creates a separate file. To bring in items from another browser, choose its backup and preview the merge. Conflicts keep the local version.
 
 </details>
 
@@ -95,14 +97,14 @@ The directory adds replies as the website loads them; unavailable history may no
 
 ## Changelog
 
-### 6.3.0
+### 6.5.5
 
-Version 6.3.0 release notes are being prepared; release downloads and store availability follow separately.
+Version 6.5.5 is being prepared. Store availability may vary.
 
-- Choose from six Reader themes, jump by number and preview all pages.
-- Preview AI replies in the directory and choose link, formula and image export options.
-- Insert and optionally delete annotations from a movable, resizable input-side window.
-- Save new annotations to the local Library in verified conversations, with improvements to timestamps and default settings.
+- Choose where the reply outline appears, how it opens and which heading levels it shows.
+- Insert or delete individual annotations or a selection. Export filenames include message numbers.
+- Explore the updated Reader, Library and Settings, and fit long formulas in the preview.
+- Switch conversations without an automatic reload. Refresh the directory manually when you need more history.
 
 [Release notes](./RELEASE_NOTES.md) · [Full changelog](./CHANGELOG.md)
 
@@ -123,7 +125,7 @@ Build output: `dist-chrome/` and `dist-firefox/`. Read [AGENTS.md](./AGENTS.md) 
 
 Chrome: open `chrome://extensions/`, enable Developer mode, choose Load unpacked and select `dist-chrome/`. You can also extract an available Chrome package from [Releases][releases] and load it manually.
 
-Firefox: open `about:debugging#/runtime/this-firefox` and temporarily load `dist-firefox/manifest.json`. [Temporary add-ons are removed on restart](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/); use the store version for everyday installation.
+Firefox: open `about:debugging#/runtime/this-firefox` and temporarily load `dist-firefox/manifest.json`. The Firefox ZIP is an unsigned development build; [temporary add-ons are removed on restart](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/). Use Firefox Add-ons for regular installation.
 
 </details>
 

@@ -3,5 +3,6 @@ export type MessageMetadata = Readonly<{ createdAt?: number; updatedAt?: number;
 
 export interface MessageMetadataSource {
     read(conversationId: string, messageId: string): MessageMetadata | null;
+    readMany?(conversationId: string, messageIds: readonly string[]): ReadonlyMap<string, MessageMetadata>;
     subscribe(listener: () => void): () => void;
 }

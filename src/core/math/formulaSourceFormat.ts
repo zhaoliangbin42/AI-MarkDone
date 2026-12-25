@@ -84,7 +84,10 @@ function visitMarkdownAst(
     visitor: (node: MarkdownAstNode, ancestors: MarkdownAstNode[]) => void,
 ): void {
     visitor(node, ancestors);
-    node.children?.forEach((child) => visitMarkdownAst(child, [...ancestors, node], visitor));
+    if (!node.children?.length) return;
+    ancestors.push(node);
+    for (const child of node.children) visitMarkdownAst(child, ancestors, visitor);
+    ancestors.pop();
 }
 
 function isInsideTable(ancestors: MarkdownAstNode[]): boolean {
@@ -95,7 +98,18 @@ function isInsideTable(ancestors: MarkdownAstNode[]): boolean {
     ));
 }
 
+function continueDisplayFormula(source: string, formatted: string): string | null {
+    const lastLineStart = source.lastIndexOf('\n');
+    if (lastLineStart < 0) return null;
+    const opening = /^\${2,}/.exec(source)?.[0];
+    const closing = /^([ \t>]*)(\${2,})[ \t\r]*$/.exec(source.slice(lastLineStart + 1));
+    if (!opening || !closing || closing[2].length < opening.length) return null;
+    // The closing fence proves the actual continuation of the quote/list.
+    return formatted.replace(/\n/g, `\n${closing[1]}`);
+}
+
 export function rewriteMarkdownFormulaSources(markdown: string, format: FormulaSourceFormat): string {
+    if (!markdown || !markdown.includes('$')) return markdown;
     try {
         const normalizedFormat = normalizeFormulaSourceFormat(format);
         const tree = unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(markdown || '') as MarkdownAstNode;
@@ -105,28 +119,13 @@ export function rewriteMarkdownFormulaSources(markdown: string, format: FormulaS
             const start = node.position?.start?.offset;
             const end = node.position?.end?.offset;
             if (typeof start !== 'number' || typeof end !== 'number' || end <= start) return;
-            if (typeof node.value !== 'string') return;
-
-            if (node.type === 'inlineMath') {
-                replacements.push({
-                    start,
-                    end,
-                    value: formatFormulaSource(node.value, false, normalizedFormat, {
-                        forceInline: isInsideTable(ancestors),
-                    }),
-                });
-                return;
-            }
-
-            if (node.type === 'math') {
-                replacements.push({
-                    start,
-                    end,
-                    value: formatFormulaSource(node.value, true, normalizedFormat, {
-                        forceInline: isInsideTable(ancestors),
-                    }),
-                });
-            }
+            if (typeof node.value !== 'string' || (node.type !== 'math' && node.type !== 'inlineMath')) return;
+            const display = node.type === 'math';
+            const formatted = formatFormulaSource(node.value, display, normalizedFormat, { forceInline: isInsideTable(ancestors) });
+            if (!formatted) return;
+            const inContainer = display && ancestors.some(ancestor => ancestor.type === 'blockquote' || ancestor.type === 'listItem');
+            const value = inContainer ? continueDisplayFormula(markdown.slice(start, end), formatted) : formatted;
+            if (value !== null) replacements.push({ start, end, value });
         });
 
         let result = markdown;

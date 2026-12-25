@@ -1,6 +1,6 @@
 (() => {
   const BRIDGE_KEY = '__AIMD_CHATGPT_CONVERSATION_BRIDGE__';
-  const BRIDGE_VERSION = 11;
+  const BRIDGE_VERSION = 12;
   const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
   const MAX_GRAPH_OBJECTS = 256;
   const MAX_GRAPH_DEPTH = 4;
@@ -415,6 +415,28 @@
     return createdAt !== undefined || updatedAt !== undefined ? { createdAt, updatedAt } : null;
   }
 
+  function directoryTimesFor(conversationId, messageIds) {
+    if (getCurrentConversationId() !== conversationId || !Array.isArray(messageIds) || messageIds.length > 10000) return [];
+    const wanted = new Set(messageIds.filter(id => typeof id === 'string'));
+    const times = [];
+    const collectTimes = (mapping) => {
+      if (!mapping) return;
+      for (const entry of Object.values(mapping)) {
+        const message = nodeMessage(entry);
+        if (!wanted.has(message?.id) || !isDisplayableMessage(message, 'assistant')) continue;
+        const time = message.create_time * 1000;
+        if (typeof message.create_time === 'number' && Number.isFinite(time) && time > 0 && time <= 8.64e15) {
+          times.push([message.id, time]);
+          wanted.delete(message.id);
+          if (!wanted.size) break;
+        }
+      }
+    };
+    collectTimes(graphsByConversation.get(conversationId)?.mapping);
+    if (wanted.size) collectTimes(cachedHostConversation(conversationId)?.mapping);
+    return times;
+  }
+
   function dispatchResponse(detail, asString) {
     window.dispatchEvent(new CustomEvent(RESPONSE_EVENT, { detail: encodeDetail(detail, asString) }));
   }
@@ -425,6 +447,10 @@
     if (!detail?.requestId || !detail?.conversationId) return;
     if (detail.type === 'metadata') {
       dispatchResponse({ requestId: detail.requestId, ok: true, metadata: metadataFor(detail.conversationId, detail.messageId) }, asString);
+      return;
+    }
+    if (detail.type === 'directory-times') {
+      dispatchResponse({ requestId: detail.requestId, ok: true, times: directoryTimesFor(detail.conversationId, detail.messageIds) }, asString);
       return;
     }
     if (detail.type !== 'peek') {

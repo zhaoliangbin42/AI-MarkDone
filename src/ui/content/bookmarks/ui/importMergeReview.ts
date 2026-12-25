@@ -14,38 +14,61 @@ export type ImportMergeReviewModal = {
     kind: 'info' | 'warning';
 };
 
-export function buildImportMergeReviewModalBody(result: ImportMergeReviewResult): ImportMergeReviewModal {
+function addMergeNotice(body: HTMLElement, message: string): void {
+    let notice = body.querySelector<HTMLElement>(':scope > .merge-entry');
+    if (!notice) {
+        notice = document.createElement('div');
+        notice.className = 'merge-entry aimd-material-card';
+        body.prepend(notice);
+    }
+    const line = document.createElement('p');
+    line.textContent = message;
+    notice.append(line);
+}
+
+export function buildImportMergeReviewModalBody(result: ImportMergeReviewResult, phase: 'preview' | 'result' = 'result'): ImportMergeReviewModal {
+    const preview = phase === 'preview';
     const body = document.createElement('div');
     body.className = 'import-merge-review';
     const summarySection = document.createElement('section');
     summarySection.className = 'merge-section merge-section--summary';
     const summaryHeading = document.createElement('div');
     summaryHeading.className = 'merge-section__heading';
-    summaryHeading.textContent = t('importMergeSummaryHeading');
+    summaryHeading.textContent = t(preview ? 'cloudBackupWillAdd' : 'importMergeSummaryHeading');
     const summary = document.createElement('div');
     summary.className = 'merge-summary';
 
     const items = [
-        { label: t('importMergeSummaryImported'), value: String(result.imported ?? 0) },
-        { label: t('importMergeSummarySkippedDuplicates'), value: String(result.skippedDuplicates ?? 0) },
-        { label: t('importMergeSummaryRenamedTitles'), value: String(result.renamed ?? 0) },
-        { label: t('importMergeSummaryFolderFallbacks'), value: String(result.folderCreateFailures ?? 0) },
+        { label: t(preview ? 'bookmarks' : 'importMergeSummaryImported'), value: result.imported ?? 0 },
+        ...(preview ? [] : [
+            { label: t('importMergeSummarySkippedDuplicates'), value: result.skippedDuplicates },
+            { label: t('importMergeSummaryRenamedTitles'), value: result.renamed },
+            { label: t('importMergeSummaryFolderFallbacks'), value: result.folderCreateFailures },
+        ].filter(item => item.value)),
     ];
 
     for (const item of items) {
         const article = document.createElement('article');
         article.className = 'merge-summary-item aimd-material-card';
+        if (preview) article.dataset.role = 'planned-bookmarks';
         const label = document.createElement('span');
         label.className = 'merge-summary-item__label';
         label.textContent = item.label;
         const value = document.createElement('strong');
-        value.textContent = item.value;
+        value.textContent = String(item.value);
         article.append(label, value);
         summary.appendChild(article);
     }
 
     summarySection.append(summaryHeading, summary);
     body.appendChild(summarySection);
+
+    if (preview) {
+        const notes = [...(result.warnings ?? [])];
+        if (result.skippedDuplicates) notes.push(t('cloudBackupWillSkip', String(result.skippedDuplicates)));
+        if (notes.length) addMergeNotice(body, notes.join(' '));
+        return { body, kind: 'info' };
+    }
 
     const detailSection = document.createElement('section');
     detailSection.className = 'merge-section merge-section--detail';
@@ -61,16 +84,16 @@ export function buildImportMergeReviewModalBody(result: ImportMergeReviewResult)
             detail: t('importMergeImportedBookmarksDetail', String(result.imported ?? 0)),
             status: 'import',
         },
-        {
+        ...(result.skippedDuplicates ? [{
             title: t('importMergeDuplicateBookmarksTitle'),
             detail: t('importMergeDuplicateBookmarksDetail', String(result.skippedDuplicates ?? 0)),
             status: 'duplicate',
-        },
-        {
+        }] : []),
+        ...(result.renamed ? [{
             title: t('importMergeRenamedTitlesTitle'),
             detail: t('importMergeRenamedTitlesDetail', String(result.renamed ?? 0)),
             status: 'rename',
-        },
+        }] : []),
         ...warningMessages.map((warning) => ({ title: t('importMergeWarningTitle'), detail: warning, status: 'normal' as const })),
     ];
 
@@ -113,6 +136,7 @@ export function appendLibraryImportSummary(body: HTMLElement, counts: LibraryRes
         [t('cloudBackupMarkFolders'), counts.folders.added],
         [t('cloudBackupConversationNames'), counts.conversations.added],
     ] as const) {
+        if (!count) continue;
         const item = document.createElement('article');
         item.className = 'merge-summary-item aimd-material-card';
         const name = document.createElement('span'); name.className = 'merge-summary-item__label'; name.textContent = label;
@@ -121,10 +145,6 @@ export function appendLibraryImportSummary(body: HTMLElement, counts: LibraryRes
         summary?.append(item);
     }
     const conflicts = counts.highlights.conflict + counts.annotations.conflict + counts.folders.conflict + counts.conversations.conflict;
-    if (conflicts) {
-        const note = document.createElement('p');
-        note.textContent = t('cloudBackupLibraryConflicts', String(conflicts));
-        body.append(note);
-    }
+    if (conflicts) addMergeNotice(body, t('cloudBackupLibraryConflicts', String(conflicts)));
     return conflicts;
 }

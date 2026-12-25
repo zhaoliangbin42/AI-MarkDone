@@ -11,7 +11,8 @@ import {
 import { STORAGE_KEYS } from '../../../contracts/storage';
 import { backgroundStorageQueue } from '../../../drivers/background/storage/asyncQueue';
 import { localStoragePort } from '../../../drivers/background/storage/localStoragePort';
-import { browser, browserCompat } from '../../../drivers/shared/browser';
+import { backgroundBrowser } from '../../../drivers/background/browserOperations';
+import { browser } from '../../../drivers/shared/browser';
 import { isChatGPTPageUrl } from '../../../contracts/chatgptHosts';
 import { buildChatGPTMessageUrl } from '../../../contracts/chatgptMessageUrl';
 import { handleAnnotationDraftRequest } from './annotationDrafts';
@@ -76,30 +77,6 @@ function conversationIdFromUrl(url: string): string | null {
     } catch {
         return null;
     }
-}
-
-async function createTab(url: string): Promise<number | null> {
-    const tabs = browserCompat.tabs as any;
-    if (!tabs?.create) return null;
-    return new Promise<number | null>((resolve, reject) => {
-        let settled = false;
-        const finish = (value: number | null, error?: unknown) => {
-            if (settled) return;
-            settled = true;
-            if (error) reject(error);
-            else resolve(value);
-        };
-        try {
-            const result = tabs.create({ url }, (tab: { id?: number }) => finish(typeof tab?.id === 'number' ? tab.id : null));
-            if (result && typeof result.then === 'function') {
-                result.then((tab: { id?: number }) => finish(typeof tab?.id === 'number' ? tab.id : null)).catch((error: unknown) => finish(null, error));
-            } else if (result && typeof result.id === 'number') {
-                finish(result.id);
-            }
-        } catch (error) {
-            finish(null, error);
-        }
-    });
 }
 
 async function savePendingIntent(tabId: number, payload: ReaderAnnotationNavigatePayload): Promise<void> {
@@ -223,7 +200,7 @@ export async function handleReaderAnnotationRequest(request: ExtRequest): Promis
                 }
                 const targetUrl = new URL(buildChatGPTMessageUrl(lastKnownUrl, assistantMessageId) ?? lastKnownUrl);
                 targetUrl.hash = '';
-                const tabId = await createTab(targetUrl.toString());
+                const tabId = await backgroundBrowser.createTab(targetUrl.toString());
                 if (tabId === null) return { response: err(request.id, request.type, 'SOURCE_UNAVAILABLE', 'Could not open the conversation tab') };
                 // Opening the source succeeded; focus persistence is best-effort.
                 try { await savePendingIntent(tabId, { document, annotationId, ...(assistantMessageId ? { assistantMessageId } : {}) }); } catch { /* Keep the opened tab. */ }

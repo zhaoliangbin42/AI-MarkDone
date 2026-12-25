@@ -1,4 +1,4 @@
-import type { ChatTurn } from './saveMessagesTypes';
+import type { ChatTurn, TranslateFn } from './saveMessagesTypes';
 import type { ExportDocumentV1 } from './imageExportContracts';
 
 export type BuildMessageExportDocumentOptions = {
@@ -40,4 +40,17 @@ export function selectMessageExportPositions(turns: readonly ChatTurn[], selecte
     return Array.from(new Set(selectedIndices))
         .filter(index => Number.isInteger(index) && index >= 0 && index < turns.length)
         .sort((left, right) => left - right);
+}
+
+export function buildVisualMessageDocument(
+    turns: readonly ChatTurn[],
+    selectedIndices: readonly number[],
+    title: string,
+    t: TranslateFn,
+): ExportDocumentV1 | null {
+    return buildMessageExportDocument(turns, selectedIndices, {
+        title,
+        labels: { user: t('pdfUserLabel'), assistant: t('pdfAssistantLabel') },
+        formatHeading: ordinal => t('pdfMessagePrefix', String(ordinal)),
+    });
 }

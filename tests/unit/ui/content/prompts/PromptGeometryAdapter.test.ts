@@ -17,6 +17,7 @@ describe('PromptGeometryAdapter', () => {
         const geometry = new PromptGeometryAdapter(() => composer);
         geometry.position({ mode: 'autocomplete', host, root, anchor: composer, promptCount: 10, hasStatus: false });
         const popupTop = Number.parseFloat(host.style.top), popupHeight = root.getBoundingClientRect().height;
+        expect(root.hasAttribute('data-compact-candidates')).toBe(popupHeight < 180);
         expect(popupTop).toBeGreaterThanOrEqual(frame.top);
         expect(popupTop + popupHeight).toBeLessThanOrEqual(frame.top + frame.height);
         expect(popupTop + popupHeight <= frame.caretTop || popupTop >= frame.caretTop + 16).toBe(true);

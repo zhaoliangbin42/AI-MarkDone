@@ -6,7 +6,7 @@ import {
 } from '../../../style/appearance';
 import { AppearanceScope } from '../../../style/appearanceScope';
 import type { UserThemeOverrides } from '../../../style/tokens';
-import { ensureStyle } from '../../../style/shadow';
+import { ensureStyle, releaseRootStyles } from '../../../style/shadow';
 import { TooltipDelegate } from '../../../utils/tooltip';
 import { createIcon } from './Icon';
 import { getSurfaceMaterialCss } from './styles/surfaceMaterialCss';
@@ -70,7 +70,6 @@ export class ToolbarHoverActionPortal {
         this.host.className = 'aimd-toolbar-hover-action-host';
         this.host.setAttribute('data-aimd-role', 'toolbar-hover-actions');
         this.host.dataset.open = '0';
-        this.host.setAttribute('data-aimd-theme', theme);
         this.shadow = this.host.attachShadow({ mode: 'open' });
         this.appearanceScope = AppearanceScope.forShadowRoot(this.shadow, {
             styleId: 'aimd-toolbar-hover-action-tokens',
@@ -128,10 +127,23 @@ export class ToolbarHoverActionPortal {
     containsEvent(event: Event): boolean { return event.composedPath().includes(this.host); }
     hasFocus(): boolean { return this.shadow.activeElement !== null; }
 
+    refreshActionLabels(actions: readonly Pick<ToolbarHoverPortalAction, 'id' | 'label' | 'tooltip'>[]): void {
+        this.tooltipDelegate.hide();
+        for (const button of this.shadow.querySelectorAll<HTMLButtonElement>('[data-role="toolbar-hover-action"]')) {
+            const action = actions.find(candidate => candidate.id === button.dataset.action);
+            if (!action) continue;
+            button.dataset.tooltip = action.tooltip || action.label;
+            button.setAttribute('aria-label', action.label);
+            const label = button.querySelector<HTMLElement>('.toolbar-hover-action__label');
+            if (label) label.textContent = action.label;
+            else if (button.classList.contains('toolbar-hover-action--text')) button.textContent = action.label;
+        }
+        if (this.isOpen()) this.scheduleReposition();
+    }
+
     setAppearance(snapshot: AppearanceSnapshot): void {
         if (areAppearanceSnapshotsEqual(this.appearance, snapshot)) return;
         this.appearance = snapshot;
-        this.host.dataset.aimdTheme = snapshot.theme;
         this.appearanceScope.apply(snapshot);
     }
 
@@ -183,6 +195,7 @@ export class ToolbarHoverActionPortal {
         this.close();
         this.tooltipDelegate.disconnect();
         this.appearanceScope.dispose();
+        releaseRootStyles(this.shadow);
     }
 
     private positionToAnchor(rect: DOMRect): void {

@@ -165,6 +165,7 @@ export class ConversationNavigationCoordinator implements ConversationNavigation
         if (
             input.source !== 'directory'
             && input.source !== 'stepper'
+            && input.source !== 'highlight'
             && this.active?.key === key
             && !this.active.controller.signal.aborted
         ) return this.active.promise;
